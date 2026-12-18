@@ -954,7 +954,11 @@ export const useTeamStore = defineStore('teams', () => {
           console.warn('Distance filtering failed, falling back to basic search:', distanceError)
           // Fall back to basic search without distance
         } else {
-          return { data: distanceFilteredData || [], error: null }
+          const teamsWithSport = (distanceFilteredData || []).map(team => ({
+            ...team,
+            sport: team.sport || { name: team.sport_name || 'Unknown' }
+          }))
+          return { data: teamsWithSport, error: null }
         }
       }
 

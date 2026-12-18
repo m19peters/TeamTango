@@ -1,0 +1,13 @@
+{
+  "name": "TeamTango",
+  "install": "bash .cursor/install.sh",
+  "start": "bash .cursor/start.sh",
+  "ports": [
+    {
+      "name": "vite",
+      "port": 5173
+    }
+  ],
+  "chromeExecutablePath": "/usr/local/bin/google-chrome",
+  "enable_testing": true
+}

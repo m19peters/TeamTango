@@ -1,0 +1,570 @@
+-- TeamTango schema for a blank Supabase project.
+-- Safe to re-run: objects are created only when missing, and policies are replaced.
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- ---------------------------------------------------------------------------
+-- Sports
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.sports (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  name VARCHAR(50) NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+INSERT INTO public.sports (name) VALUES
+  ('Hockey'),
+  ('Baseball'),
+  ('Basketball'),
+  ('Football'),
+  ('Soccer'),
+  ('Lacrosse'),
+  ('Softball'),
+  ('Volleyball')
+ON CONFLICT (name) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- Profiles
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.user_profiles (
+  id UUID REFERENCES auth.users(id) ON DELETE CASCADE PRIMARY KEY,
+  email VARCHAR(255) NOT NULL,
+  first_name VARCHAR(100),
+  last_name VARCHAR(100),
+  phone VARCHAR(20),
+  theme_preference VARCHAR(10) DEFAULT 'system'
+    CHECK (theme_preference IN ('light', 'dark', 'system')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- Teams
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.teams (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  sport_id UUID REFERENCES public.sports(id),
+  age_group VARCHAR(10),
+  skill_level VARCHAR(20) CHECK (skill_level IN ('Beginner', 'Intermediate', 'Advanced', 'Elite')) NOT NULL,
+  phone VARCHAR(20),
+  city VARCHAR(50),
+  state VARCHAR(2),
+  zip VARCHAR(10),
+  home_venue VARCHAR(100),
+  venue_address TEXT,
+  description TEXT,
+  logo_url TEXT,
+  status VARCHAR(20) DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive')),
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  latitude DECIMAL(10, 8),
+  longitude DECIMAL(11, 8),
+  geocoded_at TIMESTAMPTZ,
+  geocoding_failed BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- Availability
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.team_availability (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  date DATE NOT NULL,
+  time TIME,
+  duration DECIMAL(3,1),
+  all_day BOOLEAN NOT NULL DEFAULT FALSE,
+  type VARCHAR(20) CHECK (type IN ('available', 'travel', 'unavailable')) NOT NULL,
+  notes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (team_id, date)
+);
+
+-- ---------------------------------------------------------------------------
+-- Match requests and messages
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.match_requests (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  requesting_team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  target_team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  preferred_dates TEXT,
+  message TEXT,
+  response_message TEXT,
+  status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  CONSTRAINT different_teams CHECK (requesting_team_id <> target_team_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.team_messages (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  match_request_id UUID REFERENCES public.match_requests(id) ON DELETE CASCADE NOT NULL,
+  sender_team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  receiver_team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  message TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at TIMESTAMPTZ,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- Likes and dislikes
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.team_interactions (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  target_team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  interaction_type VARCHAR(20) NOT NULL CHECK (interaction_type IN ('like', 'dislike')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (user_team_id, target_team_id),
+  CONSTRAINT different_interaction_teams CHECK (user_team_id <> target_team_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- Indexes
+-- ---------------------------------------------------------------------------
+
+CREATE INDEX IF NOT EXISTS idx_teams_user_id ON public.teams(user_id);
+CREATE INDEX IF NOT EXISTS idx_teams_sport_id ON public.teams(sport_id);
+CREATE INDEX IF NOT EXISTS idx_teams_skill_level ON public.teams(skill_level);
+CREATE INDEX IF NOT EXISTS idx_teams_location ON public.teams(city, state);
+CREATE INDEX IF NOT EXISTS idx_teams_active ON public.teams(active);
+
+CREATE INDEX IF NOT EXISTS idx_team_availability_team_id ON public.team_availability(team_id);
+CREATE INDEX IF NOT EXISTS idx_team_availability_date ON public.team_availability(date);
+CREATE INDEX IF NOT EXISTS idx_team_availability_type ON public.team_availability(type);
+
+CREATE INDEX IF NOT EXISTS idx_match_requests_requesting_team ON public.match_requests(requesting_team_id);
+CREATE INDEX IF NOT EXISTS idx_match_requests_target_team ON public.match_requests(target_team_id);
+CREATE INDEX IF NOT EXISTS idx_match_requests_status ON public.match_requests(status);
+
+CREATE INDEX IF NOT EXISTS idx_team_messages_request ON public.team_messages(match_request_id);
+CREATE INDEX IF NOT EXISTS idx_team_messages_sender ON public.team_messages(sender_team_id);
+CREATE INDEX IF NOT EXISTS idx_team_messages_receiver ON public.team_messages(receiver_team_id);
+
+CREATE INDEX IF NOT EXISTS idx_team_interactions_user_team ON public.team_interactions(user_team_id);
+CREATE INDEX IF NOT EXISTS idx_team_interactions_target_team ON public.team_interactions(target_team_id);
+
+-- ---------------------------------------------------------------------------
+-- Updated-at triggers
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.update_updated_at_column()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS update_user_profiles_updated_at ON public.user_profiles;
+CREATE TRIGGER update_user_profiles_updated_at
+  BEFORE UPDATE ON public.user_profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_teams_updated_at ON public.teams;
+CREATE TRIGGER update_teams_updated_at
+  BEFORE UPDATE ON public.teams
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_match_requests_updated_at ON public.match_requests;
+CREATE TRIGGER update_match_requests_updated_at
+  BEFORE UPDATE ON public.match_requests
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_team_interactions_updated_at ON public.team_interactions;
+CREATE TRIGGER update_team_interactions_updated_at
+  BEFORE UPDATE ON public.team_interactions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.user_profiles (id, email)
+  VALUES (NEW.id, COALESCE(NEW.email, ''))
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+-- Views used by the app
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE VIEW public.team_interaction_stats
+WITH (security_invoker = true) AS
+SELECT
+  target_team_id,
+  COUNT(*) FILTER (WHERE interaction_type = 'like') AS like_count,
+  COUNT(*) FILTER (WHERE interaction_type = 'dislike') AS dislike_count,
+  COUNT(*) AS total_interactions
+FROM public.team_interactions
+GROUP BY target_team_id;
+
+CREATE OR REPLACE VIEW public.team_conversations
+WITH (security_invoker = true) AS
+SELECT
+  mr.id AS match_request_id,
+  mr.requesting_team_id,
+  mr.target_team_id,
+  mr.status,
+  mr.message AS initial_message,
+  COALESCE(last_msg.message, mr.message) AS last_message,
+  COALESCE(last_msg.sent_at, mr.updated_at, mr.created_at) AS last_activity_at,
+  requesting_team.name AS requesting_team_name,
+  target_team.name AS target_team_name,
+  requesting_sport.name AS requesting_team_sport,
+  target_sport.name AS target_team_sport,
+  requesting_team.active AS requesting_team_active,
+  target_team.active AS target_team_active,
+  (
+    SELECT COUNT(*)
+    FROM public.team_messages unread
+    WHERE unread.match_request_id = mr.id
+      AND unread.receiver_team_id = mr.requesting_team_id
+      AND unread.is_read = FALSE
+  ) AS requesting_team_unread_count,
+  (
+    SELECT COUNT(*)
+    FROM public.team_messages unread
+    WHERE unread.match_request_id = mr.id
+      AND unread.receiver_team_id = mr.target_team_id
+      AND unread.is_read = FALSE
+  ) AS target_team_unread_count
+FROM public.match_requests mr
+JOIN public.teams requesting_team ON requesting_team.id = mr.requesting_team_id
+JOIN public.teams target_team ON target_team.id = mr.target_team_id
+LEFT JOIN public.sports requesting_sport ON requesting_sport.id = requesting_team.sport_id
+LEFT JOIN public.sports target_sport ON target_sport.id = target_team.sport_id
+LEFT JOIN LATERAL (
+  SELECT tm.message, tm.sent_at
+  FROM public.team_messages tm
+  WHERE tm.match_request_id = mr.id
+  ORDER BY tm.sent_at DESC
+  LIMIT 1
+) last_msg ON TRUE;
+
+-- ---------------------------------------------------------------------------
+-- Distance search
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.teams_within_distance(
+  user_lat DOUBLE PRECISION,
+  user_lng DOUBLE PRECISION,
+  max_distance_miles DOUBLE PRECISION,
+  sport_ids UUID[] DEFAULT NULL,
+  user_id_to_exclude UUID DEFAULT NULL,
+  age_group_filter TEXT DEFAULT NULL,
+  skill_level_filter TEXT DEFAULT NULL,
+  city_filter TEXT DEFAULT NULL,
+  state_filter TEXT DEFAULT NULL,
+  sport_name_filter TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  id UUID,
+  user_id UUID,
+  name VARCHAR,
+  sport_id UUID,
+  age_group VARCHAR,
+  skill_level VARCHAR,
+  phone VARCHAR,
+  city VARCHAR,
+  state VARCHAR,
+  zip VARCHAR,
+  home_venue VARCHAR,
+  venue_address TEXT,
+  description TEXT,
+  logo_url TEXT,
+  status VARCHAR,
+  active BOOLEAN,
+  latitude DECIMAL,
+  longitude DECIMAL,
+  geocoded_at TIMESTAMPTZ,
+  geocoding_failed BOOLEAN,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  sport_name TEXT,
+  distance DOUBLE PRECISION
+)
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT
+    t.id,
+    t.user_id,
+    t.name,
+    t.sport_id,
+    t.age_group,
+    t.skill_level,
+    t.phone,
+    t.city,
+    t.state,
+    t.zip,
+    t.home_venue,
+    t.venue_address,
+    t.description,
+    t.logo_url,
+    t.status,
+    t.active,
+    t.latitude,
+    t.longitude,
+    t.geocoded_at,
+    t.geocoding_failed,
+    t.created_at,
+    t.updated_at,
+    s.name::TEXT AS sport_name,
+    (
+      3959 * ACOS(
+        LEAST(1, GREATEST(-1,
+          COS(RADIANS(user_lat)) * COS(RADIANS(t.latitude::DOUBLE PRECISION)) *
+          COS(RADIANS(t.longitude::DOUBLE PRECISION) - RADIANS(user_lng)) +
+          SIN(RADIANS(user_lat)) * SIN(RADIANS(t.latitude::DOUBLE PRECISION))
+        ))
+      )
+    ) AS distance
+  FROM public.teams t
+  LEFT JOIN public.sports s ON s.id = t.sport_id
+  WHERE t.active = TRUE
+    AND t.status = 'Active'
+    AND t.latitude IS NOT NULL
+    AND t.longitude IS NOT NULL
+    AND (user_id_to_exclude IS NULL OR t.user_id <> user_id_to_exclude)
+    AND (sport_ids IS NULL OR t.sport_id = ANY (sport_ids))
+    AND (age_group_filter IS NULL OR t.age_group = age_group_filter)
+    AND (skill_level_filter IS NULL OR t.skill_level = skill_level_filter)
+    AND (city_filter IS NULL OR t.city ILIKE '%' || city_filter || '%')
+    AND (state_filter IS NULL OR t.state ILIKE '%' || state_filter || '%')
+    AND (sport_name_filter IS NULL OR s.name = sport_name_filter)
+    AND (
+      3959 * ACOS(
+        LEAST(1, GREATEST(-1,
+          COS(RADIANS(user_lat)) * COS(RADIANS(t.latitude::DOUBLE PRECISION)) *
+          COS(RADIANS(t.longitude::DOUBLE PRECISION) - RADIANS(user_lng)) +
+          SIN(RADIANS(user_lat)) * SIN(RADIANS(t.latitude::DOUBLE PRECISION))
+        ))
+      )
+    ) <= max_distance_miles
+  ORDER BY distance ASC
+  LIMIT 50;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_availability ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.match_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_interactions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view own profile" ON public.user_profiles;
+CREATE POLICY "Users can view own profile" ON public.user_profiles
+  FOR SELECT USING (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Users can update own profile" ON public.user_profiles;
+CREATE POLICY "Users can update own profile" ON public.user_profiles
+  FOR UPDATE USING (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Users can insert own profile" ON public.user_profiles;
+CREATE POLICY "Users can insert own profile" ON public.user_profiles
+  FOR INSERT WITH CHECK (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Anyone can view teams" ON public.teams;
+CREATE POLICY "Anyone can view teams" ON public.teams
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Users can manage own teams" ON public.teams;
+CREATE POLICY "Users can manage own teams" ON public.teams
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Anyone can view team availability" ON public.team_availability;
+CREATE POLICY "Anyone can view team availability" ON public.team_availability
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Team owners can manage availability" ON public.team_availability;
+CREATE POLICY "Team owners can manage availability" ON public.team_availability
+  FOR ALL USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_availability.team_id
+        AND teams.user_id = auth.uid()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_availability.team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can view match requests for their teams" ON public.match_requests;
+CREATE POLICY "Users can view match requests for their teams" ON public.match_requests
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE (teams.id = match_requests.requesting_team_id OR teams.id = match_requests.target_team_id)
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can create match requests from their teams" ON public.match_requests;
+CREATE POLICY "Users can create match requests from their teams" ON public.match_requests
+  FOR INSERT WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = match_requests.requesting_team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can update match requests for their teams" ON public.match_requests;
+CREATE POLICY "Users can update match requests for their teams" ON public.match_requests
+  FOR UPDATE USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE (teams.id = match_requests.requesting_team_id OR teams.id = match_requests.target_team_id)
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can view messages for their teams" ON public.team_messages;
+CREATE POLICY "Users can view messages for their teams" ON public.team_messages
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE (teams.id = team_messages.sender_team_id OR teams.id = team_messages.receiver_team_id)
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can send messages from their teams" ON public.team_messages;
+CREATE POLICY "Users can send messages from their teams" ON public.team_messages
+  FOR INSERT WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_messages.sender_team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Users can update messages for their teams" ON public.team_messages;
+CREATE POLICY "Users can update messages for their teams" ON public.team_messages
+  FOR UPDATE USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_messages.receiver_team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Authenticated users can view team interactions" ON public.team_interactions;
+CREATE POLICY "Authenticated users can view team interactions" ON public.team_interactions
+  FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Users can manage interactions for their teams" ON public.team_interactions;
+CREATE POLICY "Users can manage interactions for their teams" ON public.team_interactions
+  FOR ALL USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_interactions.user_team_id
+        AND teams.user_id = auth.uid()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_interactions.user_team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+GRANT SELECT ON public.sports TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.user_profiles TO authenticated;
+GRANT SELECT ON public.teams TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.teams TO authenticated;
+GRANT SELECT ON public.team_availability TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.team_availability TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.match_requests TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.team_messages TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.team_interactions TO authenticated;
+GRANT SELECT ON public.team_conversations TO authenticated;
+GRANT SELECT ON public.team_interaction_stats TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.teams_within_distance TO authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Storage for team logos
+-- ---------------------------------------------------------------------------
+
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('team-logos', 'team-logos', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Authenticated users can upload team logos" ON storage.objects;
+CREATE POLICY "Authenticated users can upload team logos"
+ON storage.objects FOR INSERT
+TO authenticated
+WITH CHECK (bucket_id = 'team-logos');
+
+DROP POLICY IF EXISTS "Users can update own team logos" ON storage.objects;
+CREATE POLICY "Users can update own team logos"
+ON storage.objects FOR UPDATE
+TO authenticated
+USING (bucket_id = 'team-logos' AND auth.uid()::text = (storage.foldername(name))[1]);
+
+DROP POLICY IF EXISTS "Users can delete own team logos" ON storage.objects;
+CREATE POLICY "Users can delete own team logos"
+ON storage.objects FOR DELETE
+TO authenticated
+USING (bucket_id = 'team-logos' AND auth.uid()::text = (storage.foldername(name))[1]);
+
+DROP POLICY IF EXISTS "Anyone can view team logos" ON storage.objects;
+CREATE POLICY "Anyone can view team logos"
+ON storage.objects FOR SELECT
+TO public
+USING (bucket_id = 'team-logos');
+
+-- ---------------------------------------------------------------------------
+-- Realtime for chat
+-- ---------------------------------------------------------------------------
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'team_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.team_messages;
+  END IF;
+END;
+$$;
