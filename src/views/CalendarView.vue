@@ -930,12 +930,7 @@ const saveGame = async () => {
   const teamId = viewingAsTeamStore.selectedTeamId
   if (!teamId) return
   loading.value = true
-  const gameYear = Number(String(gameForm.date).slice(0, 4))
-  const season = scheduleStore.seasons.find(item => item.year === gameYear) || scheduleStore.currentSeason()
-  const result = await scheduleStore.saveGame(teamId, {
-    ...gameForm,
-    seasonId: season?.id || null
-  }, editingGame.value?.id || null)
+  const result = await scheduleStore.saveGame(teamId, gameForm, editingGame.value?.id || null)
   loading.value = false
   if (!result.error) {
     closeGameModal()

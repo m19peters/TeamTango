@@ -149,9 +149,9 @@
                   <span class="font-medium text-gray-500 dark:text-gray-400">Matches:</span>
                   <span class="ml-1 text-gray-900 dark:text-gray-100">{{ team.totalMatches || 0 }}</span>
                 </div>
-                <div class="md:col-span-2">
-                  <span class="font-medium text-gray-500 dark:text-gray-400">Seasons:</span>
-                  <span class="ml-1 text-gray-900 dark:text-gray-100">{{ seasonLabel(team.id) }}</span>
+                <div>
+                  <span class="font-medium text-gray-500 dark:text-gray-400">Season:</span>
+                  <span class="ml-1 text-gray-900 dark:text-gray-100">{{ seasonLabel(team) }}</span>
                 </div>
               </div>
 
@@ -670,48 +670,38 @@
               ></textarea>
             </div>
 
-            <div class="border-t border-gray-200 dark:border-slate-700 pt-4">
-              <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100 mb-1">Seasons</h4>
-              <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">
-                Type a season name and choose this year or next year. A team can have more than one season.
-              </p>
-              <p v-if="!editingTeam" class="text-sm text-gray-500 dark:text-gray-400 mb-3">
-                Save the team first, then add seasons while editing it. You can also add one season now.
-              </p>
-              <div v-if="editingTeam && teamSeasons.length" class="space-y-2 mb-3">
-                <div
-                  v-for="season in teamSeasons"
-                  :key="season.id"
-                  class="flex items-center justify-between gap-2 bg-gray-50 dark:bg-slate-700 rounded-lg px-3 py-2"
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Season</label>
+                <input
+                  v-model="teamForm.season"
+                  type="text"
+                  required
+                  maxlength="80"
+                  :class="[
+                    'input-field',
+                    validationErrors.season ? 'border-red-300 focus:border-red-500 focus:ring-red-500' : ''
+                  ]"
+                  placeholder="Fall, Winter, or another name"
+                  @blur="() => validateField('season', teamForm.season)"
+                />
+                <p v-if="validationErrors.season" class="mt-1 text-sm text-red-600">
+                  {{ validationErrors.season }}
+                </p>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Year</label>
+                <select
+                  v-model="teamForm.seasonYear"
+                  required
+                  class="input-field"
                 >
-                  <span class="text-sm text-gray-900 dark:text-gray-100">{{ season.name }} · {{ season.year }}</span>
-                  <div class="flex gap-2">
-                    <button type="button" class="btn btn-secondary text-xs px-2 py-1" @click="editSeason(season)">Edit</button>
-                    <button type="button" class="btn text-xs px-2 py-1 bg-red-100 text-red-700" @click="removeSeason(season)">Delete</button>
-                  </div>
-                </div>
+                  <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
+                </select>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div class="sm:col-span-2">
-                  <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Season</label>
-                  <input v-model="seasonForm.name" type="text" maxlength="80" class="input-field" placeholder="Fall, Winter, or another name" />
-                </div>
-                <div>
-                  <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Year</label>
-                  <select v-model="seasonForm.year" class="input-field">
-                    <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
-                  </select>
-                </div>
-              </div>
-              <button
-                v-if="editingTeam"
-                type="button"
-                class="btn btn-secondary mt-3"
-                :disabled="seasonSaving"
-                @click="saveTeamSeason"
-              >
-                {{ seasonSaving ? 'Saving...' : (editingSeasonId ? 'Update Season' : 'Add Season') }}
-              </button>
+              <p class="sm:col-span-3 text-sm text-gray-600 dark:text-gray-300">
+                A later season is a new team. Mark this team inactive when the season ends.
+              </p>
             </div>
 
             <div class="flex space-x-3 pt-6 pb-4">
@@ -943,11 +933,11 @@ import { useDashboardStore } from '../stores/dashboard.js'
 import { useInteractionsStore } from '../stores/interactions.js'
 import { useMessagesStore } from '../stores/messages.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
-import { useScheduleStore } from '../stores/schedule.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useRouter } from 'vue-router'
 import MessageView from './MessageView.vue'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
+import { allowedSeasonYears, seasonLabel } from '../data/seasonOptions.js'
 
 const teamStore = useTeamStore()
 const notificationStore = useNotificationStore()
@@ -956,19 +946,10 @@ const dashboardStore = useDashboardStore()
 const interactionsStore = useInteractionsStore()
 const messagesStore = useMessagesStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
-const scheduleStore = useScheduleStore()
 const tournamentStore = useTournamentStore()
 const router = useRouter()
 
-const teamSeasons = ref([])
-const seasonsByTeam = ref({})
-const seasonSaving = ref(false)
-const editingSeasonId = ref(null)
-const seasonYears = scheduleStore.allowedSeasonYears()
-const seasonForm = reactive({
-  name: '',
-  year: seasonYears[0]
-})
+const seasonYears = computed(() => allowedSeasonYears(editingTeam.value?.season_year))
 
 const showTournamentModal = ref(false)
 const editingTournamentId = ref(null)
@@ -1054,6 +1035,8 @@ const teamForm = reactive({
   homeVenue: '',
   venueAddress: '',
   description: '',
+  season: '',
+  seasonYear: allowedSeasonYears()[0],
   logo: null
 })
 
@@ -1169,7 +1152,7 @@ const validateForm = () => {
   let isValid = true
   
   // Required fields validation
-  const requiredFields = ['name', 'sport', 'ageGroup', 'skillLevel', 'phone', 'city', 'state', 'zip', 'homeVenue']
+  const requiredFields = ['name', 'sport', 'ageGroup', 'skillLevel', 'phone', 'city', 'state', 'zip', 'homeVenue', 'season']
   
   requiredFields.forEach(field => {
     if (!validateField(field, teamForm[field])) {
@@ -1182,7 +1165,9 @@ const validateForm = () => {
 
 const resetForm = () => {
   Object.keys(teamForm).forEach(key => {
-    teamForm[key] = key === 'logo' ? null : ''
+    if (key === 'logo') teamForm[key] = null
+    else if (key === 'seasonYear') teamForm[key] = allowedSeasonYears()[0]
+    else teamForm[key] = ''
   })
   
   // Reset logo state
@@ -1253,58 +1238,6 @@ const onLogoError = (event) => {
   currentLogoUrl.value = null
 }
 
-const resetSeasonForm = () => {
-  editingSeasonId.value = null
-  seasonForm.name = ''
-  seasonForm.year = seasonYears[0]
-}
-
-const seasonLabel = (teamId) => {
-  const seasons = seasonsByTeam.value[teamId] || []
-  if (!seasons.length) return 'None yet'
-  return seasons.map(season => `${season.name} (${season.year})`).join(', ')
-}
-
-const refreshSeasons = async () => {
-  const result = await scheduleStore.loadSeasonsForTeams(teams.value.map(team => team.id))
-  const grouped = {}
-  for (const season of result.data) {
-    if (!grouped[season.team_id]) grouped[season.team_id] = []
-    grouped[season.team_id].push(season)
-  }
-  seasonsByTeam.value = grouped
-  if (editingTeam.value) {
-    teamSeasons.value = grouped[editingTeam.value.id] || []
-  }
-}
-
-const editSeason = (season) => {
-  editingSeasonId.value = season.id
-  seasonForm.name = season.name
-  seasonForm.year = season.year
-}
-
-const saveTeamSeason = async () => {
-  if (!editingTeam.value) return
-  seasonSaving.value = true
-  const result = await scheduleStore.saveSeason(editingTeam.value.id, seasonForm, editingSeasonId.value)
-  seasonSaving.value = false
-  if (!result.error) {
-    resetSeasonForm()
-    await refreshSeasons()
-  }
-}
-
-const removeSeason = async (season) => {
-  if (!editingTeam.value) return
-  if (!confirm(`Remove ${season.name}?`)) return
-  const result = await scheduleStore.deleteSeason(editingTeam.value.id, season.id)
-  if (!result.error) {
-    resetSeasonForm()
-    await refreshSeasons()
-  }
-}
-
 const resetTournamentForm = () => {
   tournamentForm.name = ''
   tournamentForm.sportId = ''
@@ -1367,8 +1300,6 @@ const tournamentLocation = (tournament) => {
 const closeModal = () => {
   showCreateModal.value = false
   editingTeam.value = null
-  teamSeasons.value = []
-  resetSeasonForm()
   resetForm()
 }
 
@@ -1392,6 +1323,8 @@ const editTeam = (team) => {
     homeVenue: team.home_venue || '',
     venueAddress: team.venue_address || '',
     description: team.description || '',
+    season: team.season || '',
+    seasonYear: team.season_year || allowedSeasonYears()[0],
     logo: null // Reset logo form field
   })
   
@@ -1410,9 +1343,6 @@ const editTeam = (team) => {
     logoInput.value.value = ''
   }
 
-  resetSeasonForm()
-  teamSeasons.value = seasonsByTeam.value[team.id] || []
-  
   // Debug: Log the form data after assignment
   console.log('Form after assignment:', { ...teamForm })
 }
@@ -1441,10 +1371,6 @@ const saveTeam = async () => {
       if (result.error) {
         throw new Error(result.error.message)
       }
-      if (seasonForm.name.trim()) {
-        const seasonResult = await scheduleStore.saveSeason(editingTeam.value.id, seasonForm, editingSeasonId.value)
-        if (seasonResult.error) throw new Error(seasonResult.error.message)
-      }
       notificationStore.success('Team Updated', 'Your team has been successfully updated.')
     } else {
       // Create new team
@@ -1452,17 +1378,12 @@ const saveTeam = async () => {
       if (result.error) {
         throw new Error(result.error.message)
       }
-      if (seasonForm.name.trim()) {
-        const seasonResult = await scheduleStore.saveSeason(result.data.id, seasonForm)
-        if (seasonResult.error) throw new Error(seasonResult.error.message)
-      }
       notificationStore.success('Team Created', 'Your team has been successfully created.')
     }
     
     closeModal()
     // Force refresh teams after creation/update
     await teamStore.loadUserTeams()
-    await refreshSeasons()
   } catch (error) {
     console.error('Error saving team:', error)
     notificationStore.error('Save Failed', error.message)
@@ -1598,7 +1519,6 @@ const toggleLike = async (item) => {
 
 onMounted(async () => {
   await loadTeams()
-  await refreshSeasons()
   await tournamentStore.loadMyTournaments()
   // Initialize dashboard
   dashboardStore.initialize()
