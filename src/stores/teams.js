@@ -6,6 +6,40 @@ import { useNotificationStore } from './notifications.js'
 import { geocodeAddress } from '../services/geocoding.js'
 import { skillDistance } from '../data/sportOptions.js'
 
+const PUBLIC_TEAM_COLUMNS = `
+  id,
+  user_id,
+  name,
+  sport_id,
+  age_group,
+  skill_level,
+  city,
+  state,
+  zip,
+  home_venue,
+  description,
+  logo_url,
+  status,
+  active,
+  latitude,
+  longitude,
+  geocoded_at,
+  geocoding_failed,
+  created_at,
+  updated_at
+`
+
+const PUBLIC_TEAM_SELECT = `
+  ${PUBLIC_TEAM_COLUMNS},
+  sport:sports(*)
+`
+
+const MATCH_REQUEST_TEAM_SELECT = `
+  *,
+  requesting_team:teams!requesting_team_id(${PUBLIC_TEAM_SELECT}),
+  target_team:teams!target_team_id(${PUBLIC_TEAM_SELECT})
+`
+
 export const useTeamStore = defineStore('teams', () => {
   // State
   const teams = ref([])
@@ -44,6 +78,52 @@ export const useTeamStore = defineStore('teams', () => {
 
   const getSportByName = (sportName) => {
     return sports.value.find(sport => sport.name === sportName)
+  }
+
+  const attachOwnPrivateFields = async (teamRows) => {
+    if (!teamRows?.length) return teamRows || []
+
+    const { data, error } = await supabase.rpc('get_own_team_private_fields')
+    if (error) {
+      console.warn('Could not load private team fields:', error)
+      return teamRows
+    }
+
+    const privateById = Object.fromEntries((data || []).map(row => [row.id, row]))
+    return teamRows.map(team => ({
+      ...team,
+      phone: privateById[team.id]?.phone ?? null,
+      venue_address: privateById[team.id]?.venue_address ?? null
+    }))
+  }
+
+  const todayDateString = () => new Date().toISOString().split('T')[0]
+
+  const getTeamIdsMatchingAvailability = async (availability) => {
+    if (!availability) return null
+
+    const { data, error } = await supabase
+      .from('team_availability')
+      .select('team_id, type')
+      .gte('date', todayDateString())
+      .in('type', availability === 'host' ? ['available'] : availability === 'travel' ? ['travel'] : ['available', 'travel'])
+
+    if (error) throw error
+
+    const typesByTeam = {}
+    for (const row of data || []) {
+      if (!typesByTeam[row.team_id]) typesByTeam[row.team_id] = new Set()
+      typesByTeam[row.team_id].add(row.type)
+    }
+
+    return Object.entries(typesByTeam)
+      .filter(([, types]) => {
+        if (availability === 'host') return types.has('available')
+        if (availability === 'travel') return types.has('travel')
+        if (availability === 'both') return types.has('available') && types.has('travel')
+        return true
+      })
+      .map(([teamId]) => teamId)
   }
 
   // Geocoding helper function
@@ -204,13 +284,12 @@ export const useTeamStore = defineStore('teams', () => {
       const { data, error } = await supabase
         .from('teams')
         .insert([newTeam])
-        .select(`
-          *,
-          sport:sports(*)
-        `)
+        .select(PUBLIC_TEAM_SELECT)
         .single()
 
       if (error) throw error
+      data.phone = teamData.phone
+      data.venue_address = teamData.venueAddress
 
       // Handle logo upload if provided
       let logoUrl = null
@@ -327,13 +406,12 @@ export const useTeamStore = defineStore('teams', () => {
         .update(dbUpdateData)
         .eq('id', teamId)
         .eq('user_id', authStore.user.id) // Security: only update own teams
-        .select(`
-          *,
-          sport:sports(*)
-        `)
+        .select(PUBLIC_TEAM_SELECT)
         .single()
 
       if (error) throw error
+      data.phone = updateData.phone
+      data.venue_address = updateData.venueAddress
 
       // Update local teams array
       const index = teams.value.findIndex(team => team.id === teamId)
@@ -410,24 +488,7 @@ export const useTeamStore = defineStore('teams', () => {
       const { data, error } = await supabase
         .from('teams')
         .select(`
-          id,
-          name,
-          sport_id,
-          age_group,
-          skill_level,
-          phone,
-          city,
-          state,
-          zip,
-          home_venue,
-          venue_address,
-          description,
-          logo_url,
-          status,
-          user_id,
-          created_at,
-          updated_at,
-          active,
+          ${PUBLIC_TEAM_COLUMNS},
           sport:sports(*)
         `)
         .eq('user_id', authStore.user.id)
@@ -436,7 +497,7 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (error) throw error
 
-      return { data: data || [], error: null }
+      return { data: await attachOwnPrivateFields(data || []), error: null }
     } catch (error) {
       console.error('Error loading inactive teams:', error)
       notificationStore.error('Loading Failed', 'Failed to load inactive teams.')
@@ -453,24 +514,7 @@ export const useTeamStore = defineStore('teams', () => {
       const { data, error } = await supabase
         .from('teams')
         .select(`
-          id,
-          name,
-          sport_id,
-          age_group,
-          skill_level,
-          phone,
-          city,
-          state,
-          zip,
-          home_venue,
-          venue_address,
-          description,
-          logo_url,
-          status,
-          user_id,
-          created_at,
-          updated_at,
-          active,
+          ${PUBLIC_TEAM_COLUMNS},
           sport:sports(*),
           match_requests_made:match_requests!requesting_team_id(count),
           match_requests_received:match_requests!target_team_id(count)
@@ -481,13 +525,14 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (error) throw error
 
-      teams.value = data.map(team => ({
+      const teamsWithPrivateFields = await attachOwnPrivateFields(data || [])
+      teams.value = teamsWithPrivateFields.map(team => ({
         ...team,
         // Add computed fields for the UI
         totalMatches: (team.match_requests_made?.[0]?.count || 0) + (team.match_requests_received?.[0]?.count || 0)
       }))
 
-      return { data, error: null }
+      return { data: teams.value, error: null }
     } catch (error) {
       console.error('Error loading teams:', error)
       notificationStore.error('Loading Failed', 'Failed to load your teams.')
@@ -502,14 +547,19 @@ export const useTeamStore = defineStore('teams', () => {
       const { data, error } = await supabase
         .from('teams')
         .select(`
-          *,
-          sport:sports(*),
+          ${PUBLIC_TEAM_SELECT},
           availability:team_availability(*)
         `)
         .eq('id', teamId)
         .single()
 
       if (error) throw error
+
+      if (data?.user_id === authStore.user?.id) {
+        const [teamWithPrivateFields] = await attachOwnPrivateFields([data])
+        return { data: teamWithPrivateFields, error: null }
+      }
+
       return { data, error: null }
     } catch (error) {
       console.error('Error fetching team:', error)
@@ -668,11 +718,7 @@ export const useTeamStore = defineStore('teams', () => {
         // Return the existing match request instead of creating a new one
         const { data: existingRequest, error: fetchError } = await supabase
           .from('match_requests')
-          .select(`
-            *,
-            requesting_team:teams!requesting_team_id(*),
-            target_team:teams!target_team_id(*)
-          `)
+          .select(MATCH_REQUEST_TEAM_SELECT)
           .eq('id', existingRequests[0].id)
           .single()
 
@@ -698,11 +744,7 @@ export const useTeamStore = defineStore('teams', () => {
           preferred_dates: requestData.preferredDates,
           message: requestData.message
         }])
-        .select(`
-          *,
-          requesting_team:teams!requesting_team_id(*),
-          target_team:teams!target_team_id(*)
-        `)
+        .select(MATCH_REQUEST_TEAM_SELECT)
         .single()
 
       if (error) throw error
@@ -817,11 +859,7 @@ export const useTeamStore = defineStore('teams', () => {
     try {
       let query = supabase
         .from('match_requests')
-        .select(`
-          *,
-          requesting_team:teams!requesting_team_id(*),
-          target_team:teams!target_team_id(*)
-        `)
+        .select(MATCH_REQUEST_TEAM_SELECT)
         .order('created_at', { ascending: false })
 
       if (type === 'sent') {
@@ -859,11 +897,7 @@ export const useTeamStore = defineStore('teams', () => {
         .from('match_requests')
         .update(updateData)
         .eq('id', requestId)
-        .select(`
-          *,
-          requesting_team:teams!requesting_team_id(*),
-          target_team:teams!target_team_id(*)
-        `)
+        .select(MATCH_REQUEST_TEAM_SELECT)
         .single()
 
       if (error) throw error
@@ -886,15 +920,21 @@ export const useTeamStore = defineStore('teams', () => {
   // Discovery/Search Functions
   const searchTeams = async (filters = {}, userTeamSports = [], userTeamCoordinates = null) => {
     try {
+      const availabilityTeamIds = await getTeamIdsMatchingAvailability(filters.availability)
+      if (availabilityTeamIds && availabilityTeamIds.length === 0) {
+        return { data: [], error: null }
+      }
+
       let query = supabase
         .from('teams')
-        .select(`
-          *,
-          sport:sports(*)
-        `)
+        .select(PUBLIC_TEAM_SELECT)
         .neq('user_id', authStore.user?.id) // Don't show own teams
         .eq('status', 'Active')
         .eq('active', true) // Only show active teams
+
+      if (availabilityTeamIds) {
+        query = query.in('id', availabilityTeamIds)
+      }
 
       // IMPORTANT: Only show teams from sports that the user's teams play
       // This ensures volleyball teams never see hockey teams, etc.
@@ -948,17 +988,21 @@ export const useTeamStore = defineStore('teams', () => {
             skill_level_filter: filters.skillLevel || null,
             city_filter: filters.city || null,
             state_filter: filters.state || null,
-            sport_name_filter: filters.sport || null
+            sport_name_filter: filters.sport || null,
+            availability_filter: filters.availability || null
           })
         
         if (distanceError) {
           console.warn('Distance filtering failed, falling back to basic search:', distanceError)
           // Fall back to basic search without distance
         } else {
-          const teamsWithSport = (distanceFilteredData || []).map(team => ({
-            ...team,
-            sport: team.sport || { name: team.sport_name || 'Unknown' }
-          }))
+          const allowedIds = availabilityTeamIds ? new Set(availabilityTeamIds) : null
+          const teamsWithSport = (distanceFilteredData || [])
+            .filter(team => !allowedIds || allowedIds.has(team.id))
+            .map(team => ({
+              ...team,
+              sport: team.sport || { name: team.sport_name || 'Unknown' }
+            }))
           return { data: teamsWithSport, error: null }
         }
       }

@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS public.teams (
   skill_level VARCHAR(40) NOT NULL,
   phone VARCHAR(20),
   city VARCHAR(50),
-  state VARCHAR(2),
+  state VARCHAR(100),
   zip VARCHAR(10),
   home_venue VARCHAR(100),
   venue_address TEXT,
@@ -274,7 +274,34 @@ LEFT JOIN LATERAL (
 -- Distance search
 -- ---------------------------------------------------------------------------
 
-CREATE OR REPLACE FUNCTION public.teams_within_distance(
+DROP FUNCTION IF EXISTS public.teams_within_distance(
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  UUID[],
+  UUID,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT
+);
+
+DROP FUNCTION IF EXISTS public.teams_within_distance(
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  UUID[],
+  UUID,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT
+);
+
+CREATE FUNCTION public.teams_within_distance(
   user_lat DOUBLE PRECISION,
   user_lng DOUBLE PRECISION,
   max_distance_miles DOUBLE PRECISION,
@@ -284,7 +311,8 @@ CREATE OR REPLACE FUNCTION public.teams_within_distance(
   skill_level_filter TEXT DEFAULT NULL,
   city_filter TEXT DEFAULT NULL,
   state_filter TEXT DEFAULT NULL,
-  sport_name_filter TEXT DEFAULT NULL
+  sport_name_filter TEXT DEFAULT NULL,
+  availability_filter TEXT DEFAULT NULL
 )
 RETURNS TABLE (
   id UUID,
@@ -293,12 +321,10 @@ RETURNS TABLE (
   sport_id UUID,
   age_group VARCHAR,
   skill_level VARCHAR,
-  phone VARCHAR,
   city VARCHAR,
   state VARCHAR,
   zip VARCHAR,
   home_venue VARCHAR,
-  venue_address TEXT,
   description TEXT,
   logo_url TEXT,
   status VARCHAR,
@@ -322,12 +348,10 @@ AS $$
     t.sport_id,
     t.age_group,
     t.skill_level,
-    t.phone,
     t.city,
     t.state,
     t.zip,
     t.home_venue,
-    t.venue_address,
     t.description,
     t.logo_url,
     t.status,
@@ -362,6 +386,46 @@ AS $$
     AND (state_filter IS NULL OR t.state ILIKE '%' || state_filter || '%')
     AND (sport_name_filter IS NULL OR s.name = sport_name_filter)
     AND (
+      availability_filter IS NULL
+      OR (
+        availability_filter = 'host'
+        AND EXISTS (
+          SELECT 1
+          FROM public.team_availability a
+          WHERE a.team_id = t.id
+            AND a.type = 'available'
+            AND a.date >= CURRENT_DATE
+        )
+      )
+      OR (
+        availability_filter = 'travel'
+        AND EXISTS (
+          SELECT 1
+          FROM public.team_availability a
+          WHERE a.team_id = t.id
+            AND a.type = 'travel'
+            AND a.date >= CURRENT_DATE
+        )
+      )
+      OR (
+        availability_filter = 'both'
+        AND EXISTS (
+          SELECT 1
+          FROM public.team_availability a
+          WHERE a.team_id = t.id
+            AND a.type = 'available'
+            AND a.date >= CURRENT_DATE
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM public.team_availability a
+          WHERE a.team_id = t.id
+            AND a.type = 'travel'
+            AND a.date >= CURRENT_DATE
+        )
+      )
+    )
+    AND (
       3959 * ACOS(
         LEAST(1, GREATEST(-1,
           COS(RADIANS(user_lat)) * COS(RADIANS(t.latitude::DOUBLE PRECISION)) *
@@ -372,6 +436,22 @@ AS $$
     ) <= max_distance_miles
   ORDER BY distance ASC
   LIMIT 50;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_own_team_private_fields()
+RETURNS TABLE (
+  id UUID,
+  phone VARCHAR,
+  venue_address TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT t.id, t.phone, t.venue_address
+  FROM public.teams t
+  WHERE t.user_id = auth.uid();
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -509,7 +589,29 @@ CREATE POLICY "Users can manage interactions for their teams" ON public.team_int
 
 GRANT SELECT ON public.sports TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.user_profiles TO authenticated;
-GRANT SELECT ON public.teams TO anon, authenticated;
+REVOKE ALL ON TABLE public.teams FROM anon, authenticated;
+GRANT SELECT (
+  id,
+  user_id,
+  name,
+  sport_id,
+  age_group,
+  skill_level,
+  city,
+  state,
+  zip,
+  home_venue,
+  description,
+  logo_url,
+  status,
+  active,
+  latitude,
+  longitude,
+  geocoded_at,
+  geocoding_failed,
+  created_at,
+  updated_at
+) ON public.teams TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.teams TO authenticated;
 GRANT SELECT ON public.team_availability TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.team_availability TO authenticated;
@@ -518,7 +620,34 @@ GRANT SELECT, INSERT, UPDATE ON public.team_messages TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.team_interactions TO authenticated;
 GRANT SELECT ON public.team_conversations TO authenticated;
 GRANT SELECT ON public.team_interaction_stats TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.teams_within_distance TO authenticated;
+REVOKE ALL ON FUNCTION public.teams_within_distance(
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  UUID[],
+  UUID,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT
+) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.teams_within_distance(
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  UUID[],
+  UUID,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT
+) TO authenticated;
+REVOKE ALL ON FUNCTION public.get_own_team_private_fields() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_own_team_private_fields() TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Storage for team logos
@@ -594,3 +723,6 @@ END $$;
 
 ALTER TABLE public.teams
   ALTER COLUMN skill_level TYPE VARCHAR(40);
+
+ALTER TABLE public.teams
+  ALTER COLUMN state TYPE VARCHAR(100);
