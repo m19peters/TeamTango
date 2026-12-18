@@ -687,35 +687,29 @@ const hasExistingConversation = (team) => {
   )
 }
 
-// Enhanced message button logic - shows for both existing conversations AND liked teams
+// Teams can message any other team. A like is no longer required.
 const getMessageButtonStatus = (team) => {
-  // First check if there's an existing conversation WITH MESSAGES - this takes precedence
-  if (hasExistingConversation(team)) return 'pending' // Show as "Messages" to navigate to conversation
-  
-  // Check if team is liked (show Send Message button)
-  const interactionType = getUserInteractionType(team)
-  if (interactionType === 'like') return 'liked'
-  
-  // Don't show button for match requests without actual conversations
-  // This prevents showing "Messages" when there are no actual messages
-  
-  return null
+  if (viewingAsTeamStore.selectedTeamId && messagesStore.isBlockedPair(viewingAsTeamStore.selectedTeamId, team.id)) {
+    return null
+  }
+
+  if (hasExistingConversation(team)) return 'pending'
+  return 'message'
 }
 
 const getMessageButtonText = (team) => {
   const status = getMessageButtonStatus(team)
   
-  if (status === 'liked') return 'Send Message'
-  if (status === 'pending') return 'Messages' // Only for actual conversations
+  if (status === 'message') return 'Send Message'
+  if (status === 'pending') return 'Messages'
   
-  // For any other status, don't show button
   return ''
 }
 
 const getMessageButtonClass = (team) => {
   const status = getMessageButtonStatus(team)
   
-  if (status === 'liked') {
+  if (status === 'message') {
     return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 hover:bg-green-200 dark:hover:bg-green-800 cursor-pointer'
   }
   
@@ -729,8 +723,7 @@ const getMessageButtonClass = (team) => {
 const handleMessageButton = async (team) => {
   const status = getMessageButtonStatus(team)
   
-  if (status === 'liked') {
-    // Open the send message modal for liked teams (no existing conversation)
+  if (status === 'message') {
     selectedTeam.value = team
     showMessageModal.value = true
   } else if (status === 'pending') {
@@ -791,15 +784,7 @@ const handleLike = async (team) => {
 
   // No previous interaction, proceed with like
   await setInteraction(team, 'like')
-  
-  // Show success notification
-      notificationStore.success('Liked! 👍', `You liked ${team.name}. You can now send a message!`)
-  
-      // After successful like, show message modal after a small delay
-    setTimeout(() => {
-      selectedTeam.value = team
-      showMessageModal.value = true
-    }, 800) // Give time for the like to register and button to update
+  notificationStore.success('Liked! 👍', `You liked ${team.name}.`)
 }
 
 // Handle dislike action
@@ -1119,7 +1104,8 @@ onMounted(async () => {
   await Promise.all([
     loadUserData(),
     interactionsStore.initialize(),
-    messagesStore.loadConversations() // Load conversations to check for existing chats
+    messagesStore.loadConversations(),
+    messagesStore.loadBlocks()
   ])
   await loadTeams()
 })
@@ -1133,7 +1119,8 @@ const messagePreview = computed(() => {
 // Watch for viewing team changes and reload teams
 watch(() => viewingAsTeamStore.selectedTeamId, () => {
   loadTeams()
-  messagesStore.loadConversations() // Reload conversations for the new team context
+  messagesStore.loadConversations()
+  messagesStore.loadBlocks()
 }, { immediate: false })
 </script>
 

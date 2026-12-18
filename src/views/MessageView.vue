@@ -8,6 +8,7 @@ import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import MessageDisplay from '../components/MessageDisplay.vue'
 import { formatMessageWithDates, createMessagePreview, getTeamIdsFromConversation } from '../utils/messageUtils.js'
+import { useNotificationStore } from '../stores/notifications.js'
 
 // Props
 const props = defineProps({
@@ -21,9 +22,14 @@ const messagesStore = useMessagesStore()
 const teamStore = useTeamStore()
 const authStore = useAuthStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const notificationStore = useNotificationStore()
 
 // Local state
 const newMessage = ref('')
+const showReportModal = ref(false)
+const reportReason = ref('spam')
+const reportDetails = ref('')
+const reporting = ref(false)
 const selectedDates = ref([])
 const messagesContainer = ref(null)
 const showMobileChat = ref(false)
@@ -109,6 +115,32 @@ const selectConversation = async (conversation) => {
 const backToConversationList = () => {
   showMobileChat.value = false
   messagesStore.setCurrentConversation(null)
+}
+
+const openReportModal = () => {
+  reportReason.value = 'spam'
+  reportDetails.value = ''
+  showReportModal.value = true
+}
+
+const submitReport = async () => {
+  if (!currentConversation.value || !viewingAsTeamStore.selectedTeamId) {
+    notificationStore.error('Report Failed', 'Select a team and conversation first.')
+    return
+  }
+
+  reporting.value = true
+  const result = await messagesStore.reportConversation(
+    currentConversation.value,
+    viewingAsTeamStore.selectedTeamId,
+    reportReason.value,
+    reportDetails.value
+  )
+  reporting.value = false
+  if (!result.error) {
+    showReportModal.value = false
+    showMobileChat.value = false
+  }
 }
 
 const sendMessage = async () => {
@@ -345,7 +377,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                       {{ getOtherTeam(currentConversation).name.charAt(0) }}
                     </span>
                   </div>
-                  <div>
+                  <div class="flex-1 min-w-0">
                     <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
                       {{ getOtherTeam(currentConversation).name }}
                     </h3>
@@ -356,6 +388,13 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                       </span>
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    class="ml-auto text-sm text-red-600 dark:text-red-400 hover:underline"
+                    @click="openReportModal"
+                  >
+                    Report
+                  </button>
                 </div>
               </div>
 
@@ -519,6 +558,29 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showReportModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Report this team</h3>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+          Reporting saves the complaint and blocks further messages between these teams.
+        </p>
+        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Reason</label>
+        <select v-model="reportReason" class="input-field mb-4">
+          <option value="spam">Spam</option>
+          <option value="harassment">Harassment</option>
+          <option value="other">Other</option>
+        </select>
+        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Details (optional)</label>
+        <textarea v-model="reportDetails" rows="3" class="input-field mb-4" placeholder="What happened?"></textarea>
+        <div class="flex space-x-3">
+          <button type="button" class="btn btn-secondary flex-1" @click="showReportModal = false">Cancel</button>
+          <button type="button" class="btn btn-primary flex-1" :disabled="reporting" @click="submitReport">
+            {{ reporting ? 'Reporting...' : 'Submit Report' }}
+          </button>
         </div>
       </div>
     </div>
