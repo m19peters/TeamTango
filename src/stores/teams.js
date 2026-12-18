@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
+import { useMessagesStore } from './messages.js'
 import { geocodeAddress } from '../services/geocoding.js'
 import { skillDistance } from '../data/sportOptions.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
@@ -728,6 +729,12 @@ export const useTeamStore = defineStore('teams', () => {
   // Match Request Management
   const sendMatchRequest = async (requestData) => {
     try {
+      const messagesStore = useMessagesStore()
+      await messagesStore.loadBlocks()
+      if (messagesStore.isBlockedPair(requestData.requestingTeamId, requestData.targetTeamId)) {
+        throw new Error('This conversation is blocked after a report.')
+      }
+
       // Check if a match request already exists between these teams (in either direction)
       const { data: existingRequests, error: checkError } = await supabase
         .from('match_requests')
@@ -771,7 +778,6 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (error) throw error
 
-      notificationStore.success('Match Request Sent! 🎉', 'Your match request has been sent successfully.')
       return { data, error: null }
     } catch (error) {
       console.error('Error sending match request:', error)

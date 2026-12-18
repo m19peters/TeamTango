@@ -10,6 +10,7 @@ export const useMessagesStore = defineStore('messages', () => {
   const conversations = ref([])
   const messages = ref([])
   const currentConversation = ref(null)
+  const blocks = ref([])
   const loading = ref(false)
   const sendingMessage = ref(false)
   const subscription = ref(null)
@@ -56,6 +57,35 @@ export const useMessagesStore = defineStore('messages', () => {
       : conversation.target_team_id
   }
 
+  const isBlockedPair = (teamId, otherTeamId) => {
+    return blocks.value.some(block =>
+      (block.blocker_team_id === teamId && block.blocked_team_id === otherTeamId) ||
+      (block.blocker_team_id === otherTeamId && block.blocked_team_id === teamId)
+    )
+  }
+
+  const loadBlocks = async () => {
+    if (!userTeamIds.value.length) {
+      blocks.value = []
+      return { data: [], error: null }
+    }
+
+    try {
+      const ids = userTeamIds.value.join(',')
+      const { data, error } = await supabase
+        .from('team_blocks')
+        .select('*')
+        .or(`blocker_team_id.in.(${ids}),blocked_team_id.in.(${ids})`)
+
+      if (error) throw error
+      blocks.value = data || []
+      return { data: blocks.value, error: null }
+    } catch (error) {
+      console.error('Error loading team blocks:', error)
+      return { data: [], error }
+    }
+  }
+
   const getOtherTeamFromConversation = (conversation) => {
     const userTeamId = getUserTeamIdFromConversation(conversation)
     return userTeamId === conversation.requesting_team_id 
@@ -78,6 +108,8 @@ export const useMessagesStore = defineStore('messages', () => {
     try {
       loading.value = true
 
+      await loadBlocks()
+
       const { data, error } = await supabase
         .from('team_conversations')
         .select('*')
@@ -85,7 +117,13 @@ export const useMessagesStore = defineStore('messages', () => {
 
       if (error) throw error
 
-      conversations.value = data || []
+      conversations.value = (data || []).filter(conversation => {
+        const userTeamId = getUserTeamIdFromConversation(conversation)
+        const otherTeamId = userTeamId === conversation.requesting_team_id
+          ? conversation.target_team_id
+          : conversation.requesting_team_id
+        return !isBlockedPair(userTeamId, otherTeamId)
+      })
       return { data, error: null }
     } catch (error) {
       console.error('Error loading conversations:', error)
@@ -126,6 +164,10 @@ export const useMessagesStore = defineStore('messages', () => {
   const sendMessage = async (matchRequestId, senderTeamId, receiverTeamId, messageText) => {
     try {
       sendingMessage.value = true
+
+      if (isBlockedPair(senderTeamId, receiverTeamId)) {
+        throw new Error('This conversation is blocked after a report.')
+      }
 
       const { data, error } = await supabase
         .from('team_messages')
@@ -343,9 +385,51 @@ export const useMessagesStore = defineStore('messages', () => {
   }
 
   // Clear store
+  const reportConversation = async (conversation, reporterTeamId, reason, details = '') => {
+    try {
+      const reportedTeamId = reporterTeamId === conversation.requesting_team_id
+        ? conversation.target_team_id
+        : conversation.requesting_team_id
+
+      const { error: reportError } = await supabase
+        .from('team_reports')
+        .insert([{
+          reporter_team_id: reporterTeamId,
+          reported_team_id: reportedTeamId,
+          match_request_id: conversation.match_request_id,
+          reason,
+          details: details.trim() || null
+        }])
+
+      if (reportError && reportError.code !== '23505') throw reportError
+
+      const { error: blockError } = await supabase
+        .from('team_blocks')
+        .insert([{
+          blocker_team_id: reporterTeamId,
+          blocked_team_id: reportedTeamId
+        }])
+
+      if (blockError && blockError.code !== '23505') throw blockError
+
+      if (currentConversation.value?.match_request_id === conversation.match_request_id) {
+        currentConversation.value = null
+      }
+
+      await loadConversations()
+      notificationStore.success('Report Sent', 'The report was saved and this conversation is blocked.')
+      return { error: null }
+    } catch (error) {
+      console.error('Error reporting conversation:', error)
+      notificationStore.error('Report Failed', error.message)
+      return { error }
+    }
+  }
+
   const clearMessages = () => {
     conversations.value = []
     messages.value = []
+    blocks.value = []
     currentConversation.value = null
     cleanupSubscription()
   }
@@ -355,6 +439,7 @@ export const useMessagesStore = defineStore('messages', () => {
     conversations,
     messages,
     currentConversation,
+    blocks,
     loading,
     sendingMessage,
 
@@ -365,6 +450,9 @@ export const useMessagesStore = defineStore('messages', () => {
 
     // Actions
     loadConversations,
+    loadBlocks,
+    isBlockedPair,
+    reportConversation,
     loadMessagesForConversation,
     sendMessage,
     markMessagesAsRead,
