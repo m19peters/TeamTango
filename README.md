@@ -87,14 +87,11 @@ TeamTango is a comprehensive mobile-first application that connects youth sports
    ```
 
 3. **Database Setup**
-   Run the provided SQL scripts in your Supabase SQL Editor:
+   Run the current schema in your Supabase SQL Editor:
    ```bash
-   # Run these in order:
-   database/setup.sql
-   database/setup_storage.sql
-   database/add_team_logo_migration.sql
-   database/add_theme_preference_migration.sql
+   database/schema.sql
    ```
+   The older files in `database/` are kept for history. New projects should use `database/schema.sql`.
 
 4. **Start Development Server**
    ```bash
