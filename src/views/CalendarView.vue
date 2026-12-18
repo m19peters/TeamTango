@@ -26,6 +26,13 @@
               >
                 + Add Game
               </button>
+              <router-link
+                to="/export"
+                class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
+                :class="{ 'pointer-events-none opacity-50': !viewingAsTeamStore.selectedTeam }"
+              >
+                Export Schedule
+              </router-link>
               <button 
                 @click="openAddAvailabilityModal"
                 class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
@@ -163,7 +170,11 @@
                   <span v-if="event.displayTime && event.displayTime !== 'No time specified'"> at {{ event.displayTime }}</span>
                   <span v-if="event.duration && event.displayTime !== 'All Day' && event.type !== 'travel' && event.kind !== 'game'"> ({{ event.duration }}h)</span>
                 </p>
-                <p v-if="event.kind === 'game' && event.location" class="text-xs text-gray-500 dark:text-gray-500">{{ event.location }}</p>
+                <p v-if="event.kind === 'game'" class="text-xs text-gray-500 dark:text-gray-500">
+                  {{ event.home_or_away === 'away' ? 'Away' : 'Home' }}
+                  <span v-if="event.duration_minutes"> · {{ event.duration_minutes }} min</span>
+                  <span v-if="event.location"> · {{ event.location }}</span>
+                </p>
                 <p class="text-xs text-gray-500 dark:text-gray-500">{{ event.team }}</p>
               </div>
               <div class="flex space-x-2">
@@ -188,9 +199,9 @@
 
     <!-- Add/Edit Game Modal -->
     <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
-        <div class="p-6">
-          <div class="flex items-center justify-between mb-6">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
+        <div class="px-6 pt-6">
+          <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
               {{ editingGame ? 'Edit Game' : 'Add Game' }}
             </h3>
@@ -200,7 +211,9 @@
               </svg>
             </button>
           </div>
-          <form @submit.prevent="saveGame" class="space-y-4">
+        </div>
+          <form @submit.prevent="saveGame" class="flex flex-col min-h-0 flex-1">
+            <div class="px-6 space-y-4 overflow-y-auto min-h-0">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Opponent</label>
               <input v-model="gameForm.opponentName" type="text" required maxlength="100" class="input-field" placeholder="Opponent team name" />
@@ -213,22 +226,35 @@
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Time</label>
               <input v-model="gameForm.time" type="time" class="input-field" />
             </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Home or Away</label>
+                <select v-model="gameForm.homeOrAway" required class="input-field">
+                  <option value="home">Home</option>
+                  <option value="away">Away</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Duration (minutes)</label>
+                <input v-model.number="gameForm.durationMinutes" type="number" min="1" max="720" required class="input-field" />
+              </div>
+            </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Location</label>
               <input v-model="gameForm.location" type="text" maxlength="120" class="input-field" placeholder="Rink, field, or city" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Notes</label>
-              <textarea v-model="gameForm.notes" rows="3" class="input-field" placeholder="Home or away, tournament, or other details"></textarea>
+              <textarea v-model="gameForm.notes" rows="2" class="input-field" placeholder="Tournament or other details"></textarea>
             </div>
-            <div class="flex space-x-3 pt-4 pb-4">
+            </div>
+            <div class="flex space-x-3 p-6 border-t border-gray-200 dark:border-slate-700">
               <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">Cancel</button>
               <button type="submit" :disabled="loading" class="btn btn-primary flex-1">
                 {{ loading ? 'Saving...' : (editingGame ? 'Update Game' : 'Add Game') }}
               </button>
             </div>
           </form>
-        </div>
       </div>
     </div>
 
@@ -645,6 +671,8 @@ const gameForm = reactive({
   opponentName: '',
   date: '',
   time: '',
+  homeOrAway: 'home',
+  durationMinutes: 60,
   location: '',
   notes: ''
 })
@@ -910,6 +938,8 @@ const resetGameForm = () => {
   gameForm.opponentName = ''
   gameForm.date = getTodayDate()
   gameForm.time = ''
+  gameForm.homeOrAway = 'home'
+  gameForm.durationMinutes = 60
   gameForm.location = ''
   gameForm.notes = ''
 }
@@ -944,6 +974,8 @@ const editEvent = (event) => {
     gameForm.opponentName = event.opponent_name || ''
     gameForm.date = event.date || ''
     gameForm.time = event.time && event.time.length >= 5 ? event.time.slice(0, 5) : (event.time || '')
+    gameForm.homeOrAway = event.home_or_away === 'away' ? 'away' : 'home'
+    gameForm.durationMinutes = event.duration_minutes || 60
     gameForm.location = event.location || ''
     gameForm.notes = event.notes || ''
     showGameModal.value = true

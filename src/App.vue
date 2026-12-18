@@ -175,7 +175,7 @@ onUnmounted(() => {
           <router-link 
             to="/calendar" 
             class="nav-link"
-            :class="$route.name === 'Calendar' ? 'nav-link-active' : 'nav-link-inactive'"
+            :class="$route.name === 'Calendar' || $route.name === 'Export' ? 'nav-link-active' : 'nav-link-inactive'"
           >
             <svg class="w-5 h-5 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -218,7 +218,7 @@ onUnmounted(() => {
 
               <router-link 
                 to="/calendar" 
-                :class="$route.name === 'Calendar' ? 'text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100'"
+                :class="$route.name === 'Calendar' || $route.name === 'Export' ? 'text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100'"
                 class="px-3 py-2 text-sm font-medium transition-colors"
               >
                 Calendar

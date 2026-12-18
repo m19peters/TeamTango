@@ -36,6 +36,15 @@ export const useScheduleStore = defineStore('schedule', () => {
       if (!gameData.date) throw new Error('Game date is required')
       if (!gameData.opponentName?.trim()) throw new Error('Opponent name is required')
 
+      const durationMinutes = gameData.durationMinutes === '' || gameData.durationMinutes == null
+        ? 60
+        : Number(gameData.durationMinutes)
+      if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 720) {
+        throw new Error('Duration must be between 1 and 720 minutes')
+      }
+
+      const homeOrAway = gameData.homeOrAway === 'away' ? 'away' : 'home'
+
       const payload = {
         team_id: teamId,
         date: gameData.date,
@@ -43,6 +52,8 @@ export const useScheduleStore = defineStore('schedule', () => {
         opponent_name: gameData.opponentName.trim(),
         location: gameData.location?.trim() || null,
         notes: gameData.notes?.trim() || null,
+        home_or_away: homeOrAway,
+        duration_minutes: durationMinutes,
         updated_at: new Date().toISOString()
       }
 

@@ -101,6 +101,8 @@ CREATE TABLE IF NOT EXISTS public.team_games (
   opponent_name VARCHAR(100) NOT NULL,
   location VARCHAR(120),
   notes TEXT,
+  home_or_away VARCHAR(10) CHECK (home_or_away IS NULL OR home_or_away IN ('home', 'away')),
+  duration_minutes INTEGER CHECK (duration_minutes IS NULL OR (duration_minutes BETWEEN 1 AND 720)),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -1175,3 +1177,32 @@ ALTER TABLE public.teams
 
 ALTER TABLE public.teams
   ADD COLUMN IF NOT EXISTS season_year INTEGER;
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS home_or_away VARCHAR(10);
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_home_or_away_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_home_or_away_check
+      CHECK (home_or_away IS NULL OR home_or_away IN ('home', 'away'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_duration_minutes_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_duration_minutes_check
+      CHECK (duration_minutes IS NULL OR (duration_minutes BETWEEN 1 AND 720));
+  END IF;
+END $$;

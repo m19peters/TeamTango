@@ -9,6 +9,7 @@ import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
 import TeamManagementView from './views/TeamManagementView.vue'
 import CalendarView from './views/CalendarView.vue'
+import ExportView from './views/ExportView.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
 import MessageView from './views/MessageView.vue'
 
@@ -23,6 +24,7 @@ const router = createRouter({
     { path: '/login', name: 'Login', component: LoginView },
     { path: '/teams', name: 'Teams', component: TeamManagementView, meta: { requiresAuth: true } },
     { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true } },
+    { path: '/export', name: 'Export', component: ExportView, meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true } },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
     { path: '/tournaments', redirect: '/teams', meta: { requiresAuth: true } },
