@@ -99,3 +99,26 @@ export function skillDistance(sportName, left, right) {
   if (leftIndex === -1 || rightIndex === -1) return null
   return Math.abs(leftIndex - rightIndex)
 }
+
+function parseAgeNumber(ageGroup) {
+  if (!ageGroup) return null
+  if (ageGroup === '18+' || /high school/i.test(ageGroup)) return 18
+  if (/tee ball/i.test(ageGroup)) return 5
+  const match = String(ageGroup).match(/(\d+)/)
+  return match ? parseInt(match[1], 10) : null
+}
+
+export function ageDistance(sportName, left, right) {
+  if (!left || !right) return 99
+  if (left === right) return 0
+  const ages = getSportAgeGroups(sportName)
+  const leftIndex = ages.indexOf(left)
+  const rightIndex = ages.indexOf(right)
+  if (leftIndex !== -1 && rightIndex !== -1) {
+    return Math.abs(leftIndex - rightIndex)
+  }
+  const leftAge = parseAgeNumber(left)
+  const rightAge = parseAgeNumber(right)
+  if (leftAge == null || rightAge == null) return 99
+  return Math.abs(leftAge - rightAge)
+}

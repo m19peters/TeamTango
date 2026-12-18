@@ -418,7 +418,7 @@ import { calculateDistance } from '../services/geocoding.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
-import { getSportAgeGroups, getSportLevels, skillDistance, withCurrentValue } from '../data/sportOptions.js'
+import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
 
 const authStore = useAuthStore()
 const teamStore = useTeamStore()
@@ -493,11 +493,8 @@ const getUserTeamSports = () => {
   return yourTeams.value.map(team => team.sport_id).filter(Boolean)
 }
 
-// Get match team for filtering
-const getMatchTeam = () => {
-  if (!primaryFilters.value.matchTeam) return null
-  return yourTeams.value.find(team => team.id === primaryFilters.value.matchTeam)
-}
+// Discover sorts against the team currently selected in "Discovering as"
+const getMatchTeam = () => viewingAsTeamStore.selectedTeam
 
 // Calculate match reasons between two teams
 const calculateMatchReasons = (theirTeam, userTeam) => {
@@ -588,18 +585,9 @@ const sortTeams = (teams) => {
     }
 
     if (matchTeam) {
-      // 2. Absolute age difference between their teams sport
-      const getAgeNumber = (ageGroup) => {
-        if (ageGroup === '18+') return 18
-        return parseInt(ageGroup?.replace('U', '') || '0')
-      }
-      
-      const userAge = getAgeNumber(matchTeam.age_group)
-      const aAge = getAgeNumber(a.age_group)
-      const bAge = getAgeNumber(b.age_group)
-      
-      const aDiff = Math.abs(userAge - aAge)
-      const bDiff = Math.abs(userAge - bAge)
+      // 2. Absolute age difference against the viewing team
+      const aDiff = ageDistance(matchTeam.sport?.name, matchTeam.age_group, a.age_group)
+      const bDiff = ageDistance(matchTeam.sport?.name, matchTeam.age_group, b.age_group)
       
       if (aDiff !== bDiff) {
         return aDiff - bDiff
