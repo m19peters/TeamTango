@@ -945,11 +945,69 @@ export const useTeamStore = defineStore('teams', () => {
     }
   }
 
+  const getOpenDates = async (teamId) => {
+    const { data, error } = await supabase
+      .from('team_availability')
+      .select('date, type')
+      .eq('team_id', teamId)
+      .gte('date', todayDateString())
+      .in('type', ['available', 'travel'])
+      .order('date', { ascending: true })
+
+    if (error) throw error
+    return data || []
+  }
+
+  const compatibleOverlap = (viewerType, otherType) => {
+    return (viewerType === 'available' && otherType === 'travel')
+      || (viewerType === 'travel' && otherType === 'available')
+  }
+
+  // Teams that can host when this team travels, or travel when this team hosts, on the same date.
+  const getCompatibleOpponentOverlaps = async (teamId) => {
+    const openDates = await getOpenDates(teamId)
+    if (openDates.length === 0) {
+      return { hasOpenDates: false, overlapsByTeam: {} }
+    }
+
+    const dates = [...new Set(openDates.map(row => row.date))]
+    const viewerByDate = {}
+    for (const row of openDates) {
+      viewerByDate[row.date] = row.type
+    }
+
+    const { data, error } = await supabase
+      .from('team_availability')
+      .select('team_id, date, type')
+      .in('date', dates)
+      .in('type', ['available', 'travel'])
+      .neq('team_id', teamId)
+
+    if (error) throw error
+
+    const overlapsByTeam = {}
+    for (const row of data || []) {
+      if (!compatibleOverlap(viewerByDate[row.date], row.type)) continue
+      if (!overlapsByTeam[row.team_id]) overlapsByTeam[row.team_id] = []
+      overlapsByTeam[row.team_id].push({
+        date: row.date,
+        viewerType: viewerByDate[row.date],
+        otherType: row.type
+      })
+    }
+
+    return { hasOpenDates: true, openDates, overlapsByTeam }
+  }
+
   // Discovery/Search Functions
   const searchTeams = async (filters = {}, userTeamSports = [], userTeamCoordinates = null) => {
     try {
       const availabilityTeamIds = await getTeamIdsMatchingAvailability(filters.availability)
       if (availabilityTeamIds && availabilityTeamIds.length === 0) {
+        return { data: [], error: null }
+      }
+
+      if (filters.teamIds && filters.teamIds.length === 0) {
         return { data: [], error: null }
       }
 
@@ -962,6 +1020,10 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (availabilityTeamIds) {
         query = query.in('id', availabilityTeamIds)
+      }
+
+      if (filters.teamIds) {
+        query = query.in('id', filters.teamIds)
       }
 
       // IMPORTANT: Only show teams from sports that the user's teams play
@@ -1025,8 +1087,10 @@ export const useTeamStore = defineStore('teams', () => {
           // Fall back to basic search without distance
         } else {
           const allowedIds = availabilityTeamIds ? new Set(availabilityTeamIds) : null
+          const overlapIds = filters.teamIds ? new Set(filters.teamIds) : null
           const teamsWithSport = (distanceFilteredData || [])
             .filter(team => !allowedIds || allowedIds.has(team.id))
+            .filter(team => !overlapIds || overlapIds.has(team.id))
             .map(team => ({
               ...team,
               sport: team.sport || { name: team.sport_name || 'Unknown' }
@@ -1362,6 +1426,8 @@ export const useTeamStore = defineStore('teams', () => {
     // Discovery
     searchTeams,
     searchTeamsForTournament,
+    getOpenDates,
+    getCompatibleOpponentOverlaps,
     
     // Geocoding utilities
     geocodeTeamLocation,

@@ -7,7 +7,7 @@
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover Teams</h1>
             <p class="text-gray-600 dark:text-gray-300">
-              {{ viewingAsTeamStore.discoveringAsTournament ? 'Find teams available for this tournament' : 'Find teams to play against and build connections' }}
+              {{ viewingAsTeamStore.discoveringAsTournament ? 'Find teams available for this tournament' : 'Find teams and tournaments that fit this team' }}
             </p>
           </div>
           
@@ -135,14 +135,14 @@
           <svg class="w-16 h-16 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
-          <h3 class="text-lg font-medium mb-2">No teams found</h3>
-          <p class="text-sm">Try adjusting your filters or check back later for new teams.</p>
+          <h3 class="text-lg font-medium mb-2">No matches found</h3>
+          <p class="text-sm">{{ emptySearchMessage }}</p>
         </div>
       </div>
 
       <!-- Teams List -->
       <div v-else class="space-y-6">
-        <div v-for="team in teams" :key="team.id" 
+        <div v-for="team in teams" :key="`${team.kind || 'team'}-${team.id}`" 
              class="team-card bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 overflow-hidden hover:shadow-xl transition-all duration-300">
           
           <!-- Team Header -->
@@ -161,13 +161,17 @@
                 
                 <!-- Team Info -->
                 <div class="flex-1 min-w-0">
-                  <h3 class="text-xl font-bold text-gray-900 dark:text-gray-100 mb-2">{{ team.name }}</h3>
+                  <h3 class="text-xl font-bold text-gray-900 dark:text-gray-100 mb-2">
+                    {{ team.name }}
+                    <span v-if="team.kind === 'tournament'" class="ml-2 align-middle text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Tournament</span>
+                  </h3>
                   <div class="space-y-1">
                   <div class="flex items-center text-gray-600 dark:text-gray-400">
                     <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
                     </svg>
-                    <span class="font-medium">{{ team.sport?.name }} • {{ team.age_group }} • {{ team.skill_level }}<template v-if="team.season"> • {{ seasonLabel(team) }}</template></span>
+                    <span v-if="team.kind === 'tournament'" class="font-medium">{{ team.sport?.name || 'Sport not set' }} • {{ team.start_date }} to {{ team.end_date }}</span>
+                    <span v-else class="font-medium">{{ team.sport?.name }} • {{ team.age_group }} • {{ team.skill_level }}<template v-if="team.season"> • {{ seasonLabel(team) }}</template></span>
                   </div>
                                      <div class="flex items-center text-gray-600 dark:text-gray-400">
                      <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -184,7 +188,7 @@
               </div>
 
               <!-- Like/Dislike Stats -->
-              <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex items-center space-x-3 text-sm">
+              <div v-if="!viewingAsTeamStore.discoveringAsTournament && team.kind !== 'tournament'" class="flex items-center space-x-3 text-sm">
                 <div class="flex items-center text-green-600 dark:text-green-400">
                   <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                     <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
@@ -230,7 +234,7 @@
 
           <!-- Action Buttons -->
           <div class="p-6 pt-0">
-            <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex space-x-3">
+            <div v-if="!viewingAsTeamStore.discoveringAsTournament && team.kind !== 'tournament'" class="flex space-x-3">
               <!-- Dislike Button -->
               <button 
                 @click="handleDislike(team)"
@@ -341,7 +345,7 @@
             </div>
 
             <!-- Availability Picker -->
-            <div v-if="!viewingAsTeamStore.discoveringAsTournament && viewingAsTeamStore.selectedTeam && selectedTeam">
+            <div v-if="!viewingAsTeamStore.discoveringAsTournament && selectedTeam?.kind !== 'tournament' && viewingAsTeamStore.selectedTeam && selectedTeam">
               <AvailabilityPicker 
                 :team-ids="[viewingAsTeamStore.selectedTeamId, selectedTeam.id]"
                 v-model="selectedDates"
@@ -471,6 +475,24 @@ const viewingSportName = computed(() => {
   }
   return viewingAsTeamStore.selectedTeam?.sport?.name || ''
 })
+
+const searchUsesOpenDates = ref(false)
+
+const emptySearchMessage = computed(() => {
+  if (viewingAsTeamStore.discoveringAsTournament) {
+    return 'No teams have host or travel availability on this tournament’s dates.'
+  }
+  if (searchUsesOpenDates.value) {
+    return 'No teams or tournaments share an open date with this team. Add host or travel dates on Calendar, or adjust the filters.'
+  }
+  return 'Try adjusting your filters or check back later for new teams.'
+})
+
+const overlapDescription = (slot) => {
+  const you = slot.viewerType === 'travel' ? 'travel' : 'host'
+  const them = slot.otherType === 'travel' ? 'travel' : 'host'
+  return `Open on ${slot.date}: you can ${you}, they can ${them}`
+}
 
 const discoverAgeGroups = computed(() =>
   withCurrentValue(
@@ -610,6 +632,10 @@ const sortTeams = (teams) => {
       return bHasSameSport - aHasSameSport
     }
 
+    if ((b.overlapCount || 0) !== (a.overlapCount || 0)) {
+      return (b.overlapCount || 0) - (a.overlapCount || 0)
+    }
+
     if (matchTeam) {
       // 2. Absolute age difference against the viewing team
       const aDiff = ageDistance(matchTeam.sport?.name, matchTeam.age_group, a.age_group)
@@ -620,7 +646,11 @@ const sortTeams = (teams) => {
       }
 
       // 3. Proximity difference (if coordinates available)
-      if (matchTeam.latitude && matchTeam.longitude) {
+      if (a.kind === 'tournament' || b.kind === 'tournament') {
+        const aDistance = a.distance ?? 999999
+        const bDistance = b.distance ?? 999999
+        if (aDistance !== bDistance) return aDistance - bDistance
+      } else if (matchTeam.latitude && matchTeam.longitude) {
         const aDistance = (a.distance !== undefined) ? a.distance : 
           (a.latitude && a.longitude) ? 
             calculateDistance(matchTeam.latitude, matchTeam.longitude, a.latitude, a.longitude) : 
@@ -702,6 +732,12 @@ const getRequestStatusClass = (status) => {
 
 // Check if there's an existing conversation with actual messages
 const hasExistingConversation = (team) => {
+  if (team.kind === 'tournament') {
+    return tournamentMessagesStore.conversations.some(conv =>
+      conv.tournament_id === team.id && conv.team_id === viewingAsTeamStore.selectedTeamId
+    )
+  }
+
   if (viewingAsTeamStore.discoveringAsTournament) {
     const tournamentId = viewingAsTeamStore.selectedTournamentId
     return tournamentMessagesStore.conversations.some(conv =>
@@ -721,6 +757,13 @@ const hasExistingConversation = (team) => {
 
 // Teams can message any other team. A like is no longer required.
 const getMessageButtonStatus = (team) => {
+  if (team.kind === 'tournament') {
+    if (!viewingAsTeamStore.selectedTeamId) return null
+    if (tournamentMessagesStore.isBlocked(team.id, viewingAsTeamStore.selectedTeamId)) return null
+    if (hasExistingConversation(team)) return 'pending'
+    return 'message'
+  }
+
   if (viewingAsTeamStore.discoveringAsTournament) {
     const tournament = viewingAsTeamStore.selectedTournament
     if (!tournament?.published) return null
@@ -779,8 +822,12 @@ const handleMessageButton = async (team) => {
 const navigateToMessages = async (team) => {
   try {
     // Find the conversation for this team
-    if (viewingAsTeamStore.discoveringAsTournament) {
+    if (team.kind === 'tournament' || viewingAsTeamStore.discoveringAsTournament) {
       await tournamentMessagesStore.loadConversations()
+      if (team.kind === 'tournament') {
+        await router.push('/messages')
+        return
+      }
       const conversation = tournamentMessagesStore.conversations.find(conv =>
         conv.tournament_id === viewingAsTeamStore.selectedTournamentId && conv.team_id === team.id
       )
@@ -999,10 +1046,16 @@ const loadTeams = async () => {
       }
     }
 
+    const overlap = await teamStore.getCompatibleOpponentOverlaps(selectedTeam.id)
+    searchUsesOpenDates.value = overlap.hasOpenDates
+
     // Build filter object combining advanced filters (no sport filter needed since we use selectedTeam.sport)
     const combinedFilters = {
       ...advancedFilters.value,
       showInteracted: primaryFilters.value.showInteracted
+    }
+    if (overlap.hasOpenDates) {
+      combinedFilters.teamIds = Object.keys(overlap.overlapsByTeam)
     }
 
     const result = await teamStore.searchTeams(combinedFilters, userTeamSports, userTeamCoordinates)
@@ -1012,11 +1065,21 @@ const loadTeams = async () => {
     // Process teams
     let processedTeams = result.data.map(team => {
       const stats = interactionsStore.getTeamStats(team.id)
+      const overlaps = overlap.overlapsByTeam[team.id] || []
       
       return {
         ...team,
+        kind: 'team',
         stats,
-        matchReasons: calculateMatchReasons(team, selectedTeam)
+        overlapCount: overlaps.length,
+        matchReasons: [
+          ...overlaps.slice(0, 1).map(slot => ({
+            type: 'overlap',
+            icon: '📅',
+            description: overlapDescription(slot)
+          })),
+          ...calculateMatchReasons(team, selectedTeam)
+        ]
       }
     })
 
@@ -1051,8 +1114,39 @@ const loadTeams = async () => {
       )
     }
 
+    const hideTournaments = Boolean(
+      advancedFilters.value.ageGroup
+      || advancedFilters.value.skillLevel
+      || advancedFilters.value.interactionFilter
+      || !primaryFilters.value.showInteracted
+    )
+
+    let tournamentMatches = []
+    if (!hideTournaments) {
+      const tournamentResult = await tournamentStore.searchPublishedTournamentsForTeam(
+        selectedTeam,
+        advancedFilters.value,
+        overlap.hasOpenDates ? overlap.openDates : null
+      )
+      if (tournamentResult.error) throw tournamentResult.error
+      tournamentMatches = (tournamentResult.data || []).map(tournament => ({
+        ...tournament,
+        kind: 'tournament',
+        sport: tournament.sports || { name: 'Sport not set' },
+        stats: { like_count: 0, dislike_count: 0 },
+        overlapCount: tournament.overlappingDates?.length || 0,
+        matchReasons: [{
+          type: 'tournament',
+          icon: '🏆',
+          description: tournament.overlappingDates?.length
+            ? `Your team is open on ${tournament.overlappingDates.join(', ')}`
+            : `Upcoming ${tournament.sports?.name || ''} tournament`.trim()
+        }]
+      }))
+    }
+
     // Sort teams according to specifications
-    teams.value = sortTeams(processedTeams)
+    teams.value = sortTeams([...processedTeams, ...tournamentMatches])
     
     // Cache team data for dashboard
     dashboardStore.cacheTeamData(teams.value)
@@ -1090,6 +1184,20 @@ const sendMessage = async () => {
     // Store team name before closing modal (to avoid null reference)
     const targetTeamName = selectedTeam.value?.name || 'the team'
     
+    if (selectedTeam.value?.kind === 'tournament') {
+      const invite = messageData.value.message.trim() || `${viewingAsTeamStore.selectedTeam?.name || 'Our team'} is interested in ${selectedTeam.value.name}.`
+      const result = await tournamentMessagesStore.startConversationFromTeam(
+        selectedTeam.value.id,
+        viewingAsTeamStore.selectedTeamId,
+        invite
+      )
+      if (result.error) throw result.error
+      notificationStore.success('Message Sent! 🎉', `Your message has been sent to ${targetTeamName}.`)
+      closeMessageModal()
+      router.push('/messages')
+      return
+    }
+
     if (viewingAsTeamStore.discoveringAsTournament) {
       const tournament = viewingAsTeamStore.selectedTournament
       if (!tournament?.published) {

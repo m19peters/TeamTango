@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
+import { geocodeAddress, calculateDistance } from '../services/geocoding.js'
 
 export const useTournamentStore = defineStore('tournaments', () => {
   const tournaments = ref([])
@@ -80,6 +81,70 @@ export const useTournamentStore = defineStore('tournaments', () => {
     }
   }
 
+  const searchPublishedTournamentsForTeam = async (team, filters = {}, openDates = null) => {
+    try {
+      const today = new Date().toISOString().split('T')[0]
+      let query = supabase
+        .from('tournaments')
+        .select('*, sports(name)')
+        .eq('published', true)
+        .neq('user_id', authStore.user?.id)
+        .gte('end_date', today)
+        .order('start_date', { ascending: true })
+
+      if (team?.sport_id) {
+        query = query.or(`sport_id.eq.${team.sport_id},sport_id.is.null`)
+      }
+
+      const { data, error } = await query.limit(50)
+      if (error) throw error
+
+      let tournaments = data || []
+      if (openDates) {
+        const dates = new Set(openDates.map(row => row.date))
+        tournaments = tournaments.filter(tournament => {
+          for (const date of dates) {
+            if (date >= tournament.start_date && date <= tournament.end_date) return true
+          }
+          return false
+        }).map(tournament => ({
+          ...tournament,
+          overlappingDates: [...dates].filter(date => date >= tournament.start_date && date <= tournament.end_date).sort()
+        }))
+      }
+
+      if (filters.teamName) {
+        const searchTerm = filters.teamName.toLowerCase()
+        tournaments = tournaments.filter(tournament => tournament.name.toLowerCase().includes(searchTerm))
+      }
+
+      const origin = team?.latitude && team?.longitude
+        ? { latitude: team.latitude, longitude: team.longitude }
+        : null
+
+      const withDistance = []
+      for (const tournament of tournaments) {
+        let distance = null
+        if (origin && tournament.city && tournament.state) {
+          const geocoded = await geocodeAddress(`${tournament.city}, ${tournament.state}`)
+          if (geocoded?.latitude && geocoded?.longitude) {
+            distance = calculateDistance(origin.latitude, origin.longitude, geocoded.latitude, geocoded.longitude)
+          }
+        }
+        if (filters.distance && origin) {
+          const maxDistance = parseInt(filters.distance, 10)
+          if (distance === null || distance > maxDistance) continue
+        }
+        withDistance.push({ ...tournament, distance })
+      }
+
+      return { data: withDistance, error: null }
+    } catch (error) {
+      console.error('Error searching tournaments for team:', error)
+      return { data: null, error }
+    }
+  }
+
   const deleteTournament = async (tournamentId) => {
     const userId = authStore.user?.id
     try {
@@ -106,6 +171,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
     loading,
     loadMyTournaments,
     saveTournament,
+    searchPublishedTournamentsForTeam,
     deleteTournament
   }
 })
