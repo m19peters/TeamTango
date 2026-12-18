@@ -2,54 +2,74 @@
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0">
     <!-- Header -->
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div class="flex flex-col gap-4">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
-            <p class="text-gray-600 dark:text-gray-300">Enter games, practices, and other events, and mark host, travel, or unavailable dates</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">Enter games, practices, and other events, and mark host, travel, or unavailable dates</p>
           </div>
           
-          <div class="flex flex-col lg:flex-row lg:items-end gap-3">
+          <div class="flex flex-col sm:flex-row sm:items-end gap-2">
             <!-- Viewing As Team Selector -->
-            <div class="w-full lg:w-auto">
+            <div class="w-full sm:w-auto">
               <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
                 Calendar for
               </label>
               <ViewingAsTeamSelector />
             </div>
             
-            <div class="flex flex-col sm:flex-row flex-wrap gap-2 w-full lg:w-auto">
-              <button
-                @click="openAddGameModal"
-                class="btn btn-primary w-full sm:w-auto justify-center"
-                :disabled="!viewingAsTeamStore.selectedTeam"
-              >
-                + Add Event
-              </button>
+            <div class="flex items-center gap-2">
+              <div class="relative add-menu-root" ref="addMenuRef">
+                <button
+                  type="button"
+                  class="btn btn-primary inline-flex items-center justify-center"
+                  :disabled="!viewingAsTeamStore.selectedTeam"
+                  :aria-expanded="showAddMenu"
+                  aria-haspopup="menu"
+                  @click="toggleAddMenu"
+                >
+                  + Add
+                </button>
+                <div
+                  v-if="showAddMenu"
+                  class="absolute left-0 sm:left-auto sm:right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-20 py-1"
+                  role="menu"
+                >
+                  <button
+                    type="button"
+                    class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                    role="menuitem"
+                    @click="chooseAdd('event')"
+                  >
+                    Event
+                  </button>
+                  <button
+                    type="button"
+                    class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                    role="menuitem"
+                    @click="chooseAdd('availability')"
+                  >
+                    Availability
+                  </button>
+                </div>
+              </div>
               <button
                 type="button"
-                class="btn btn-secondary w-full sm:w-auto justify-center"
-                :disabled="!viewingAsTeamStore.selectedTeam"
-                @click="openExportModal"
-              >
-                Export
-              </button>
-              <button 
-                @click="openAddAvailabilityModal"
-                class="btn btn-secondary w-full sm:w-auto justify-center"
-                :disabled="!viewingAsTeamStore.selectedTeam"
-              >
-                + Add Availability
-              </button>
-              <button
-                type="button"
-                class="btn btn-secondary w-full sm:w-auto inline-flex items-center justify-center"
+                class="btn btn-secondary inline-flex items-center justify-center"
                 @click="showAdvancedFilters = !showAdvancedFilters"
               >
                 <svg class="w-4 h-4 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
                 </svg>
                 Advanced Filters
+              </button>
+              <button
+                type="button"
+                class="px-2 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100 disabled:opacity-50"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+                @click="openExportModal"
+              >
+                Export
               </button>
             </div>
           </div>
@@ -202,9 +222,23 @@
         <div class="p-4">
           <div v-if="listEvents.length === 0" class="text-center py-8">
             <p class="text-gray-500 dark:text-gray-400">No events match this view</p>
-            <div class="flex flex-col sm:flex-row gap-2 justify-center mt-4">
-              <button @click="openAddGameModal" class="btn btn-primary">Add Event</button>
-              <button @click="openAddAvailabilityModal" class="btn btn-secondary">Add Availability</button>
+            <div class="relative inline-block mt-4 add-menu-root">
+              <button
+                type="button"
+                class="btn btn-primary"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+                @click="toggleAddMenu"
+              >
+                + Add
+              </button>
+              <div
+                v-if="showAddMenu"
+                class="absolute left-1/2 -translate-x-1/2 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-20 py-1 text-left"
+                role="menu"
+              >
+                <button type="button" class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700" role="menuitem" @click="chooseAdd('event')">Event</button>
+                <button type="button" class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700" role="menuitem" @click="chooseAdd('availability')">Availability</button>
+              </div>
             </div>
           </div>
           <div v-else class="space-y-3">
@@ -270,9 +304,23 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
             <p class="text-gray-500 dark:text-gray-400">No upcoming events or availability</p>
-            <div class="flex flex-col sm:flex-row gap-2 justify-center mt-4">
-              <button @click="openAddGameModal" class="btn btn-primary">Add Event</button>
-              <button @click="openAddAvailabilityModal" class="btn btn-secondary">Add Availability</button>
+            <div class="relative inline-block mt-4 add-menu-root">
+              <button
+                type="button"
+                class="btn btn-primary"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+                @click="toggleAddMenu"
+              >
+                + Add
+              </button>
+              <div
+                v-if="showAddMenu"
+                class="absolute left-1/2 -translate-x-1/2 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-20 py-1 text-left"
+                role="menu"
+              >
+                <button type="button" class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700" role="menuitem" @click="chooseAdd('event')">Event</button>
+                <button type="button" class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700" role="menuitem" @click="chooseAdd('availability')">Availability</button>
+              </div>
             </div>
           </div>
 
@@ -826,7 +874,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useNotificationStore } from '../stores/notifications.js'
@@ -842,6 +890,8 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const showAddAvailabilityModal = ref(false)
 const showGameModal = ref(false)
 const showExportModal = ref(false)
+const showAddMenu = ref(false)
+const addMenuRef = ref(null)
 const showAdvancedFilters = ref(false)
 const viewMode = ref('calendar')
 const eventTypeFilter = ref('')
@@ -1066,6 +1116,7 @@ const getTodayDate = () => {
 }
 
 const openAddAvailabilityModal = () => {
+  closeAddMenu()
   editingEvent.value = null
   // Reset the form first
   resetFormForType()
@@ -1155,7 +1206,32 @@ const resetGameForm = () => {
   gameForm.opponentScore = ''
 }
 
+const toggleAddMenu = () => {
+  if (!viewingAsTeamStore.selectedTeam) return
+  showAddMenu.value = !showAddMenu.value
+}
+
+const closeAddMenu = () => {
+  showAddMenu.value = false
+}
+
+const chooseAdd = (kind) => {
+  closeAddMenu()
+  if (kind === 'availability') {
+    openAddAvailabilityModal()
+    return
+  }
+  openAddGameModal()
+}
+
+const onDocumentClick = (event) => {
+  if (!showAddMenu.value) return
+  if (event.target.closest?.('.add-menu-root')) return
+  closeAddMenu()
+}
+
 const openAddGameModal = () => {
+  closeAddMenu()
   editingGame.value = null
   recordingOutcome.value = false
   resetGameForm()
@@ -1164,6 +1240,7 @@ const openAddGameModal = () => {
 
 const openExportModal = () => {
   if (!viewingAsTeamStore.selectedTeam) return
+  closeAddMenu()
   showExportModal.value = true
 }
 
@@ -1599,8 +1676,13 @@ const formatDateShort = (dateStr) => {
 };
 
 onMounted(async () => {
+  document.addEventListener('click', onDocumentClick)
   await teamStore.loadUserTeams()
   await loadTeamCalendar()
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick)
 })
 
 // Watch for viewing team changes and reload calendar

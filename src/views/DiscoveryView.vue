@@ -2,7 +2,7 @@
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0 transition-colors duration-300">
     <!-- Header -->
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover Teams</h1>
@@ -38,7 +38,7 @@
             
             <button
               @click="showAdvancedFilters = !showAdvancedFilters"
-              class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
+              class="btn btn-secondary shrink-0 w-full sm:w-auto inline-flex items-center justify-center"
             >
               <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />

@@ -308,7 +308,7 @@ watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTourn
   <div :class="props.isModal ? 'h-full bg-gray-50 dark:bg-slate-900' : 'min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0'">
     <!-- Header -->
     <div v-if="!props.isModal" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Team Messages</h1>
