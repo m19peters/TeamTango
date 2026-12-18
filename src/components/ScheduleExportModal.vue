@@ -5,7 +5,7 @@
         <div>
           <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Export</h3>
           <p class="text-sm text-gray-600 dark:text-gray-400">
-            Scheduled games only. Open dates and player RSVPs are not included.
+            Scheduled games, practices, and other events. Open dates and player RSVPs are not included. Game-only files leave practices and other events out.
           </p>
         </div>
         <button
@@ -23,7 +23,7 @@
       <div class="px-6 pb-4 overflow-y-auto min-h-0 space-y-4">
         <div v-if="viewingAsTeamStore.selectedTeam" class="text-sm text-gray-700 dark:text-gray-300">
           {{ viewingAsTeamStore.selectedTeam.name }}
-          · {{ games.length }} scheduled game{{ games.length === 1 ? '' : 's' }}
+          · {{ games.length }} scheduled event{{ games.length === 1 ? '' : 's' }}
         </div>
 
         <ul v-if="warnings.length" class="space-y-1 text-sm text-amber-800 dark:text-amber-200">

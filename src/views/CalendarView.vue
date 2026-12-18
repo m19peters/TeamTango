@@ -3,32 +3,32 @@
     <!-- Header -->
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
+        <div class="flex flex-col gap-4">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
-            <p class="text-gray-600 dark:text-gray-300">Enter games and mark host, travel, or unavailable dates</p>
+            <p class="text-gray-600 dark:text-gray-300">Enter games, practices, and other events, and mark host, travel, or unavailable dates</p>
           </div>
           
-          <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
+          <div class="flex flex-col lg:flex-row lg:items-end gap-3">
             <!-- Viewing As Team Selector -->
-            <div class="w-full sm:w-auto">
+            <div class="w-full lg:w-auto">
               <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
                 Calendar for
               </label>
               <ViewingAsTeamSelector />
             </div>
             
-            <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <div class="flex flex-col sm:flex-row flex-wrap gap-2 w-full lg:w-auto">
               <button
                 @click="openAddGameModal"
-                class="btn btn-primary shrink-0 w-full sm:w-auto justify-center"
+                class="btn btn-primary w-full sm:w-auto justify-center"
                 :disabled="!viewingAsTeamStore.selectedTeam"
               >
-                + Add Game
+                + Add Event
               </button>
               <button
                 type="button"
-                class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
+                class="btn btn-secondary w-full sm:w-auto justify-center"
                 :disabled="!viewingAsTeamStore.selectedTeam"
                 @click="openExportModal"
               >
@@ -36,10 +36,20 @@
               </button>
               <button 
                 @click="openAddAvailabilityModal"
-                class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
+                class="btn btn-secondary w-full sm:w-auto justify-center"
                 :disabled="!viewingAsTeamStore.selectedTeam"
               >
                 + Add Availability
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary w-full sm:w-auto inline-flex items-center justify-center"
+                @click="showAdvancedFilters = !showAdvancedFilters"
+              >
+                <svg class="w-4 h-4 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
+                </svg>
+                Advanced Filters
               </button>
             </div>
           </div>
@@ -47,10 +57,51 @@
       </div>
     </div>
 
+    <div v-if="showAdvancedFilters" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Advanced Search</h3>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div>
+            <label for="event-type-filter" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Event Type</label>
+            <select id="event-type-filter" v-model="eventTypeFilter" class="input-field">
+              <option value="">All Types</option>
+              <option value="game">Game</option>
+              <option value="practice">Practice</option>
+              <option value="other">Other</option>
+              <option value="available">Available to Host</option>
+              <option value="travel">Available to Travel</option>
+              <option value="unavailable">Unavailable</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Calendar Content -->
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+        <div class="inline-flex rounded-lg border border-gray-200 dark:border-slate-600 overflow-hidden w-full sm:w-auto">
+          <button
+            type="button"
+            class="flex-1 sm:flex-none px-4 py-2 text-sm font-medium"
+            :class="viewMode === 'calendar' ? 'bg-primary-600 text-white' : 'bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200'"
+            @click="viewMode = 'calendar'"
+          >
+            Calendar
+          </button>
+          <button
+            type="button"
+            class="flex-1 sm:flex-none px-4 py-2 text-sm font-medium"
+            :class="viewMode === 'list' ? 'bg-primary-600 text-white' : 'bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200'"
+            @click="viewMode = 'list'"
+          >
+            List
+          </button>
+        </div>
+      </div>
+
       <!-- Calendar Navigation -->
-      <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6">
+      <div v-if="viewMode === 'calendar'" class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6">
         <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-slate-700">
           <button 
             @click="previousMonth"
@@ -111,7 +162,7 @@
                     @click="handleEventClick(event)"
                   >
                     <span class="flex-1 truncate">
-                      {{ event.title || event.type }}
+                      {{ eventChipLabel(event) }}
                     </span>
                     <!-- Desktop-only delete button -->
                     <button 
@@ -135,25 +186,92 @@
         </div>
         <div class="px-4 pb-4 flex flex-wrap gap-3 text-xs">
           <span class="px-2 py-1 rounded bg-purple-100 text-purple-800">Game</span>
+          <span class="px-2 py-1 rounded bg-amber-100 text-amber-800">Practice</span>
+          <span class="px-2 py-1 rounded bg-slate-200 text-slate-800">Other</span>
           <span class="px-2 py-1 rounded bg-green-100 text-green-800">Available to Host</span>
           <span class="px-2 py-1 rounded bg-blue-100 text-blue-800">Available to Travel</span>
           <span class="px-2 py-1 rounded bg-red-100 text-red-800">Unavailable</span>
         </div>
       </div>
 
-      <!-- Upcoming Events -->
-      <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700">
+      <!-- List view -->
+      <div v-if="viewMode === 'list'" class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6">
         <div class="p-4 border-b border-gray-200 dark:border-slate-700">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Upcoming Games and Availability</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event List</h3>
+        </div>
+        <div class="p-4">
+          <div v-if="listEvents.length === 0" class="text-center py-8">
+            <p class="text-gray-500 dark:text-gray-400">No events match this view</p>
+            <div class="flex flex-col sm:flex-row gap-2 justify-center mt-4">
+              <button @click="openAddGameModal" class="btn btn-primary">Add Event</button>
+              <button @click="openAddAvailabilityModal" class="btn btn-secondary">Add Availability</button>
+            </div>
+          </div>
+          <div v-else class="space-y-3">
+            <div
+              v-for="event in listEvents"
+              :key="event.kind + '-' + event.id"
+              class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-gray-50 dark:bg-slate-700 rounded-lg"
+            >
+              <div class="flex-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span class="text-xs px-2 py-1 rounded" :class="getEventTypeClass(event.type)">{{ eventTypeLabel(event) }}</span>
+                  <h4 class="font-medium text-gray-900 dark:text-gray-100">{{ event.title }}</h4>
+                </div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">
+                  {{ event.formattedDate }}
+                  <span v-if="event.displayTime && event.displayTime !== 'No time specified'"> at {{ event.displayTime }}</span>
+                  <span v-if="event.duration && event.displayTime !== 'All Day' && event.type !== 'travel' && event.kind !== 'game'"> ({{ event.duration }}h)</span>
+                </p>
+                <p v-if="event.kind === 'game'" class="text-xs text-gray-500 dark:text-gray-400">
+                  <span v-if="event.type === 'game'">{{ event.home_or_away === 'away' ? 'Away' : 'Home' }}</span>
+                  <span v-if="event.duration_minutes">{{ event.type === 'game' ? ' · ' : '' }}{{ event.duration_minutes }} min</span>
+                  <span v-if="event.location"> · {{ event.location }}</span>
+                </p>
+                <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
+                  {{ formatOutcome(event) }}
+                </p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ event.team }}</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-if="event.kind === 'game' && event.type === 'game'"
+                  @click="recordOutcome(event)"
+                  class="btn btn-secondary text-xs px-2 py-1"
+                >
+                  Record outcome
+                </button>
+                <button 
+                  @click="editEvent(event)"
+                  class="btn btn-secondary text-xs px-2 py-1"
+                >
+                  Edit
+                </button>
+                <button 
+                  @click="deleteEvent(event)"
+                  class="btn text-xs px-2 py-1 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-200 dark:hover:bg-red-800"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Upcoming Events -->
+      <div v-if="viewMode === 'calendar'" class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700">
+        <div class="p-4 border-b border-gray-200 dark:border-slate-700">
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Upcoming Events and Availability</h3>
         </div>
         <div class="p-4">
           <div v-if="upcomingEvents.length === 0" class="text-center py-8">
             <svg class="w-12 h-12 mx-auto mb-4 text-gray-300 dark:text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            <p class="text-gray-500 dark:text-gray-400">No upcoming games or availability</p>
+            <p class="text-gray-500 dark:text-gray-400">No upcoming events or availability</p>
             <div class="flex flex-col sm:flex-row gap-2 justify-center mt-4">
-              <button @click="openAddGameModal" class="btn btn-primary">Add Game</button>
+              <button @click="openAddGameModal" class="btn btn-primary">Add Event</button>
               <button @click="openAddAvailabilityModal" class="btn btn-secondary">Add Availability</button>
             </div>
           </div>
@@ -162,7 +280,7 @@
             <div 
               v-for="event in upcomingEvents.slice(0, 12)" 
               :key="event.kind + '-' + event.id"
-              class="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-700 rounded-lg"
+              class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-gray-50 dark:bg-slate-700 rounded-lg"
             >
               <div class="flex-1">
                 <h4 class="font-medium text-gray-900 dark:text-gray-100">{{ event.title }}</h4>
@@ -171,14 +289,24 @@
                   <span v-if="event.displayTime && event.displayTime !== 'No time specified'"> at {{ event.displayTime }}</span>
                   <span v-if="event.duration && event.displayTime !== 'All Day' && event.type !== 'travel' && event.kind !== 'game'"> ({{ event.duration }}h)</span>
                 </p>
-                <p v-if="event.kind === 'game'" class="text-xs text-gray-500 dark:text-gray-500">
-                  {{ event.home_or_away === 'away' ? 'Away' : 'Home' }}
-                  <span v-if="event.duration_minutes"> · {{ event.duration_minutes }} min</span>
+                <p v-if="event.kind === 'game'" class="text-xs text-gray-500 dark:text-gray-400">
+                  <span v-if="event.type === 'game'">{{ event.home_or_away === 'away' ? 'Away' : 'Home' }}</span>
+                  <span v-if="event.duration_minutes">{{ event.type === 'game' ? ' · ' : '' }}{{ event.duration_minutes }} min</span>
                   <span v-if="event.location"> · {{ event.location }}</span>
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-500">{{ event.team }}</p>
+                <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
+                  {{ formatOutcome(event) }}
+                </p>
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ event.team }}</p>
               </div>
-              <div class="flex space-x-2">
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-if="event.kind === 'game' && event.type === 'game'"
+                  @click="recordOutcome(event)"
+                  class="btn btn-secondary text-xs px-2 py-1"
+                >
+                  Record outcome
+                </button>
                 <button 
                   @click="editEvent(event)"
                   class="btn btn-secondary text-xs px-2 py-1"
@@ -206,7 +334,7 @@
         <div class="px-6 pt-6">
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
-              {{ editingGame ? 'Edit Game' : 'Add Game' }}
+              {{ editingGame ? (recordingOutcome ? 'Record Outcome' : 'Edit Event') : 'Add Event' }}
             </h3>
             <button @click="closeGameModal" class="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300">
               <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -218,43 +346,77 @@
           <form @submit.prevent="saveGame" class="flex flex-col min-h-0 flex-1">
             <div class="px-6 space-y-4 overflow-y-auto min-h-0">
             <div>
+              <label for="scheduled-event-type" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Event type</label>
+              <select id="scheduled-event-type" v-model="gameForm.eventType" required class="input-field" :disabled="recordingOutcome">
+                <option value="game">Game</option>
+                <option value="practice">Practice</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div v-if="gameForm.eventType === 'game'">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Opponent</label>
-              <input v-model="gameForm.opponentName" type="text" required maxlength="100" class="input-field" placeholder="Opponent team name" />
+              <input v-model="gameForm.opponentName" type="text" required maxlength="100" class="input-field" placeholder="Opponent team name" :disabled="recordingOutcome" />
+            </div>
+            <div v-else>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Title</label>
+              <input v-model="gameForm.title" type="text" :required="gameForm.eventType === 'other'" maxlength="120" class="input-field" :placeholder="gameForm.eventType === 'practice' ? 'Practice' : 'Event title'" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Date</label>
-              <input v-model="gameForm.date" type="date" required class="input-field" />
+              <input v-model="gameForm.date" type="date" required class="input-field" :disabled="recordingOutcome" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Time</label>
-              <input v-model="gameForm.time" type="time" class="input-field" />
+              <input v-model="gameForm.time" type="time" class="input-field" :disabled="recordingOutcome" />
             </div>
             <div class="grid grid-cols-2 gap-4">
-              <div>
+              <div v-if="gameForm.eventType === 'game'">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Home or Away</label>
-                <select v-model="gameForm.homeOrAway" required class="input-field">
+                <select v-model="gameForm.homeOrAway" required class="input-field" :disabled="recordingOutcome">
                   <option value="home">Home</option>
                   <option value="away">Away</option>
                 </select>
               </div>
-              <div>
+              <div :class="gameForm.eventType === 'game' ? '' : 'col-span-2'">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Duration (minutes)</label>
-                <input v-model.number="gameForm.durationMinutes" type="number" min="1" max="720" required class="input-field" />
+                <input v-model.number="gameForm.durationMinutes" type="number" min="1" max="720" required class="input-field" :disabled="recordingOutcome" />
               </div>
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Location</label>
-              <input v-model="gameForm.location" type="text" maxlength="120" class="input-field" placeholder="Rink, field, or city" />
+              <input v-model="gameForm.location" type="text" maxlength="120" class="input-field" placeholder="Rink, field, or city" :disabled="recordingOutcome" />
+            </div>
+            <div v-if="gameForm.eventType === 'game'" class="space-y-4 rounded-lg border border-gray-200 dark:border-slate-600 p-3">
+              <p class="text-sm font-medium text-gray-700 dark:text-gray-300">Game outcome</p>
+              <div>
+                <label for="game-outcome" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Result</label>
+                <select id="game-outcome" v-model="gameForm.outcome" class="input-field">
+                  <option value="">Not recorded</option>
+                  <option value="win">Win</option>
+                  <option value="loss">Loss</option>
+                  <option value="tie">Tie</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label for="team-score" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Our score</label>
+                  <input id="team-score" v-model="gameForm.teamScore" type="number" min="0" class="input-field" placeholder="Optional" />
+                </div>
+                <div>
+                  <label for="opponent-score" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Opponent score</label>
+                  <input id="opponent-score" v-model="gameForm.opponentScore" type="number" min="0" class="input-field" placeholder="Optional" />
+                </div>
+              </div>
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Notes</label>
-              <textarea v-model="gameForm.notes" rows="2" class="input-field" placeholder="Tournament or other details"></textarea>
+              <textarea v-model="gameForm.notes" rows="2" class="input-field" placeholder="Tournament or other details" :disabled="recordingOutcome"></textarea>
             </div>
             </div>
             <div class="flex space-x-3 p-6 border-t border-gray-200 dark:border-slate-700">
               <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">Cancel</button>
               <button type="submit" :disabled="loading" class="btn btn-primary flex-1">
-                {{ loading ? 'Saving...' : (editingGame ? 'Update Game' : 'Add Game') }}
+                {{ loading ? 'Saving...' : (recordingOutcome ? 'Save outcome' : (editingGame ? 'Update Event' : 'Add Event')) }}
               </button>
             </div>
           </form>
@@ -561,15 +723,23 @@
             <div>
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Type</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">
-                {{ selectedEventForDetail.kind === 'game' ? 'Scheduled Game' :
-                   selectedEventForDetail.type === 'available' ? 'Available to Host' : 
-                   selectedEventForDetail.type === 'travel' ? 'Available to Travel' : 'Unavailable' }}
+                {{ eventTypeLabel(selectedEventForDetail) }}
               </p>
             </div>
 
-            <div v-if="selectedEventForDetail.kind === 'game'">
+            <div v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.type === 'game'">
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Opponent</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.opponent_name }}</p>
+            </div>
+
+            <div v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.type !== 'game'">
+              <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Title</p>
+              <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.title }}</p>
+            </div>
+
+            <div v-if="formatOutcome(selectedEventForDetail)">
+              <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Outcome</p>
+              <p class="text-lg text-gray-900 dark:text-gray-100">{{ formatOutcome(selectedEventForDetail) }}</p>
             </div>
 
             <div v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.location">
@@ -629,6 +799,13 @@
             >
               Close
             </button>
+            <button
+              v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.type === 'game'"
+              @click="recordOutcome(selectedEventForDetail); closeEventDetailModal()"
+              class="btn btn-secondary flex-1"
+            >
+              Outcome
+            </button>
             <button 
               @click="editEvent(selectedEventForDetail); closeEventDetailModal()"
               class="btn btn-primary flex-1"
@@ -665,21 +842,30 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const showAddAvailabilityModal = ref(false)
 const showGameModal = ref(false)
 const showExportModal = ref(false)
+const showAdvancedFilters = ref(false)
+const viewMode = ref('calendar')
+const eventTypeFilter = ref('')
 const editingEvent = ref(null)
 const editingGame = ref(null)
+const recordingOutcome = ref(false)
 const showEventDetailModal = ref(false)
 const selectedEventForDetail = ref(null)
 const currentDate = ref(new Date())
 const events = ref([])
 const loading = ref(false)
 const gameForm = reactive({
+  eventType: 'game',
+  title: '',
   opponentName: '',
   date: '',
   time: '',
   homeOrAway: 'home',
   durationMinutes: 60,
   location: '',
-  notes: ''
+  notes: '',
+  outcome: '',
+  teamScore: '',
+  opponentScore: ''
 })
 
 // Use teams from store
@@ -729,7 +915,7 @@ const calendarDays = computed(() => {
   // Add days of the current month
   for (let day = 1; day <= daysInMonth.value; day++) {
     const dateStr = `${currentYear.value}-${String(currentMonth.value + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    const dayEvents = events.value.filter(event => event.date === dateStr)
+    const dayEvents = filteredEvents.value.filter(event => event.date === dateStr)
     
     days.push({
       day,
@@ -743,32 +929,47 @@ const calendarDays = computed(() => {
   return days
 })
 
-// Since we're only loading one team's calendar now, no filtering needed
-const filteredEvents = computed(() => events.value)
+const filteredEvents = computed(() => {
+  if (!eventTypeFilter.value) return events.value
+  return events.value.filter(event => event.type === eventTypeFilter.value)
+})
+
+const formatEventForList = (event) => ({
+  ...event,
+  formattedDate: new Date(event.date).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  }),
+  displayTime: event.time ? new Date('2000-01-01T' + String(event.time).slice(0, 8)).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit'
+  }) : (event.all_day ? 'All Day' : 'No time specified')
+})
+
+const listEvents = computed(() => {
+  return [...filteredEvents.value]
+    .sort((a, b) => {
+      const dateCmp = String(a.date).localeCompare(String(b.date))
+      if (dateCmp !== 0) return dateCmp
+      return String(a.time || '').localeCompare(String(b.time || ''))
+    })
+    .map(formatEventForList)
+})
 
 const upcomingEvents = computed(() => {
   // Get today's date at midnight for proper comparison
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   
-  return events.value
+  return filteredEvents.value
     .filter(event => {
       const eventDate = new Date(event.date)
       eventDate.setHours(0, 0, 0, 0)
       return eventDate >= today
     })
     .sort((a, b) => new Date(a.date) - new Date(b.date))
-    .map(event => ({
-      ...event,
-      formattedDate: new Date(event.date).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric'
-      }),
-      displayTime: event.time ? new Date('2000-01-01T' + String(event.time).slice(0, 8)).toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit'
-      }) : (event.all_day ? 'All Day' : 'No time specified')
-    }))
+    .map(formatEventForList)
 })
 
 // Computed property for date range preview
@@ -940,6 +1141,8 @@ const resetFormForType = () => {
 }
 
 const resetGameForm = () => {
+  gameForm.eventType = 'game'
+  gameForm.title = ''
   gameForm.opponentName = ''
   gameForm.date = getTodayDate()
   gameForm.time = ''
@@ -947,10 +1150,14 @@ const resetGameForm = () => {
   gameForm.durationMinutes = 60
   gameForm.location = ''
   gameForm.notes = ''
+  gameForm.outcome = ''
+  gameForm.teamScore = ''
+  gameForm.opponentScore = ''
 }
 
 const openAddGameModal = () => {
   editingGame.value = null
+  recordingOutcome.value = false
   resetGameForm()
   showGameModal.value = true
 }
@@ -967,7 +1174,33 @@ const closeExportModal = () => {
 const closeGameModal = () => {
   showGameModal.value = false
   editingGame.value = null
+  recordingOutcome.value = false
   resetGameForm()
+}
+
+const fillScheduledForm = (event) => {
+  editingGame.value = event
+  gameForm.eventType = event.event_type || event.type || 'game'
+  gameForm.title = event.title_raw || (event.type === 'practice' || event.type === 'other' ? (event.title || '') : '')
+  gameForm.opponentName = event.opponent_name || ''
+  gameForm.date = event.date || ''
+  gameForm.time = event.time && event.time.length >= 5 ? event.time.slice(0, 5) : (event.time || '')
+  gameForm.homeOrAway = event.home_or_away === 'away' ? 'away' : 'home'
+  gameForm.durationMinutes = event.duration_minutes || 60
+  gameForm.location = event.location || ''
+  gameForm.notes = event.notes || ''
+  gameForm.outcome = event.outcome || ''
+  gameForm.teamScore = event.team_score ?? ''
+  gameForm.opponentScore = event.opponent_score ?? ''
+}
+
+const recordOutcome = (event) => {
+  recordingOutcome.value = true
+  fillScheduledForm(event)
+  showGameModal.value = true
+  requestAnimationFrame(() => {
+    document.getElementById('game-outcome')?.scrollIntoView({ block: 'center' })
+  })
 }
 
 const saveGame = async () => {
@@ -984,14 +1217,8 @@ const saveGame = async () => {
 
 const editEvent = (event) => {
   if (event.kind === 'game') {
-    editingGame.value = event
-    gameForm.opponentName = event.opponent_name || ''
-    gameForm.date = event.date || ''
-    gameForm.time = event.time && event.time.length >= 5 ? event.time.slice(0, 5) : (event.time || '')
-    gameForm.homeOrAway = event.home_or_away === 'away' ? 'away' : 'home'
-    gameForm.durationMinutes = event.duration_minutes || 60
-    gameForm.location = event.location || ''
-    gameForm.notes = event.notes || ''
+    recordingOutcome.value = false
+    fillScheduledForm(event)
     showGameModal.value = true
     return
   }
@@ -1188,18 +1415,54 @@ const getEventTitle = (type, teamName) => {
     case 'travel': return `Available to Travel - ${teamName}`
     case 'unavailable': return `Unavailable - ${teamName}`
     case 'game': return `Game`
+    case 'practice': return 'Practice'
+    case 'other': return 'Other'
     default: return teamName
   }
 }
 
-const mapGameEvent = (game, teamName) => ({
-  ...game,
-  kind: 'game',
-  type: 'game',
-  team: teamName,
-  title: `Game vs ${game.opponent_name}`,
-  all_day: !game.time
-})
+const eventTypeLabel = (event) => {
+  if (!event) return ''
+  if (event.kind === 'game') {
+    if (event.type === 'practice') return 'Practice'
+    if (event.type === 'other') return 'Other'
+    return 'Game'
+  }
+  if (event.type === 'available') return 'Available to Host'
+  if (event.type === 'travel') return 'Available to Travel'
+  if (event.type === 'unavailable') return 'Unavailable'
+  return event.type
+}
+
+const formatOutcome = (event) => {
+  if (!event || event.kind !== 'game' || event.type !== 'game') return ''
+  const labels = { win: 'Win', loss: 'Loss', tie: 'Tie' }
+  const result = labels[event.outcome] || ''
+  const hasScore = event.team_score != null && event.opponent_score != null
+  const score = hasScore ? `${event.team_score}-${event.opponent_score}` : ''
+  return [result, score].filter(Boolean).join(' ')
+}
+
+const eventChipLabel = (event) => {
+  const outcome = formatOutcome(event)
+  return outcome ? `${event.title || event.type} · ${outcome}` : (event.title || event.type)
+}
+
+const mapGameEvent = (game, teamName) => {
+  const type = game.event_type || 'game'
+  const title = type === 'game'
+    ? `Game vs ${game.opponent_name}`
+    : (game.title || (type === 'practice' ? 'Practice' : 'Other'))
+  return {
+    ...game,
+    kind: 'game',
+    type,
+    team: teamName,
+    title,
+    title_raw: game.title || '',
+    all_day: !game.time
+  }
+}
 
 const loadTeamCalendar = async () => {
   try {
@@ -1258,7 +1521,9 @@ const getEventTypeClass = (type) => {
     available: 'bg-green-100 text-green-800 border-green-200',
     travel: 'bg-blue-100 text-blue-800 border-blue-200',
     unavailable: 'bg-red-100 text-red-800 border-red-200',
-    game: 'bg-purple-100 text-purple-800 border-purple-200'
+    game: 'bg-purple-100 text-purple-800 border-purple-200',
+    practice: 'bg-amber-100 text-amber-800 border-amber-200',
+    other: 'bg-slate-200 text-slate-800 border-slate-300'
   }
   return classes[type] || classes.available
 }

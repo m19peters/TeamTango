@@ -264,8 +264,25 @@ function homeAwayLabel(game) {
   return isAway(game) ? 'Away' : 'Home'
 }
 
+function isGame(event) {
+  return !event?.event_type || event.event_type === 'game'
+}
+
+function eventKind(event) {
+  return event?.event_type === 'practice' || event?.event_type === 'other' ? event.event_type : 'game'
+}
+
+function eventTitle(team, event) {
+  if (eventKind(event) === 'game') return `${team.name} vs ${event.opponent_name}`
+  return event.title || (eventKind(event) === 'practice' ? 'Practice' : 'Event')
+}
+
 function gameTitle(team, game) {
-  return `${team.name} vs ${game.opponent_name}`
+  return eventTitle(team, game)
+}
+
+function onlyGames(events) {
+  return (events || []).filter(isGame)
 }
 
 function locationOf(game, team) {
@@ -302,13 +319,14 @@ export function normalizeGames(games) {
 
 export function exportWarnings(team, games) {
   const warnings = []
+  const scheduledGames = onlyGames(games)
   const missingTime = games.filter((game) => !game.time).length
-  const missingSide = games.filter((game) => game.home_or_away !== 'home' && game.home_or_away !== 'away').length
+  const missingSide = scheduledGames.filter((game) => game.home_or_away !== 'home' && game.home_or_away !== 'away').length
   const missingDuration = games.filter((game) => !game.duration_minutes).length
-  if (!games.length) warnings.push('This team has no scheduled games to export. Open dates are not included.')
-  if (missingTime) warnings.push(`${missingTime} game${missingTime === 1 ? '' : 's'} ${missingTime === 1 ? 'has' : 'have'} no start time.`)
+  if (!games.length) warnings.push('This team has no scheduled events to export. Open dates are not included.')
+  if (missingTime) warnings.push(`${missingTime} event${missingTime === 1 ? '' : 's'} ${missingTime === 1 ? 'has' : 'have'} no start time.`)
   if (missingSide) warnings.push(`${missingSide} game${missingSide === 1 ? '' : 's'} ${missingSide === 1 ? 'has' : 'have'} no home or away value. Export treats those games as home.`)
-  if (missingDuration) warnings.push(`${missingDuration} game${missingDuration === 1 ? '' : 's'} ${missingDuration === 1 ? 'has' : 'have'} no duration. Export uses 60 minutes.`)
+  if (missingDuration) warnings.push(`${missingDuration} event${missingDuration === 1 ? '' : 's'} ${missingDuration === 1 ? 'has' : 'have'} no duration. Export uses 60 minutes.`)
   if (!team?.name) warnings.push('Select a team before exporting.')
   return warnings
 }
@@ -329,6 +347,7 @@ function sportsEngineSportManagement(team, games) {
     const duration = durationMinutes(game)
     const start = formatMilitary(game.time) || 'TBD'
     const end = game.time ? addMinutesToTime(game.time, duration) : ''
+    const gameEvent = isGame(game)
     return [
       formatMdY(game.date),
       start,
@@ -340,15 +359,15 @@ function sportsEngineSportManagement(team, games) {
       '',
       '',
       '0',
-      'Game',
+      gameEvent ? 'Game' : (eventKind(game) === 'practice' ? 'Practice' : 'Event'),
       '',
       '',
       '',
-      isAway(game) ? '0' : '1',
+      gameEvent ? (isAway(game) ? '0' : '1') : '',
       '',
       '',
-      game.opponent_name,
-      '1',
+      gameEvent ? game.opponent_name : '',
+      gameEvent ? '1' : '0',
       '',
       String(game.id || '').replace(/-/g, '').slice(0, 12),
       '',
@@ -372,6 +391,20 @@ function sportsEngineSeasonManagement(team, games) {
     const duration = durationMinutes(game)
     const start = formatAmPm(game.time)
     const end = game.time ? formatAmPm(addMinutesToTime(game.time, duration)) : ''
+    if (!isGame(game)) {
+      return [
+        'Event',
+        formatMdY(game.date),
+        start,
+        end,
+        eventTitle(team, game),
+        '',
+        locationOf(game, team),
+        'Scheduled',
+        String(duration),
+        team.name
+      ]
+    }
     const homeTeam = isAway(game) ? `Outside Opponent > ${game.opponent_name}` : team.name
     const awayTeam = isAway(game) ? team.name : `Outside Opponent > ${game.opponent_name}`
     return [
@@ -401,21 +434,22 @@ function teamSnapClassic(team, games) {
     const duration = durationMinutes(game)
     const hours = Math.floor(duration / 60)
     const minutes = duration % 60
+    const gameEvent = isGame(game)
     return [
       formatMdY(game.date),
       formatAmPm(game.time),
       `${hours}:${String(minutes).padStart(2, '0')}`,
       '',
-      '',
-      game.opponent_name,
+      gameEvent ? '' : eventTitle(team, game),
+      gameEvent ? game.opponent_name : '',
       '',
       '',
       '',
       locationOf(game, team),
-      team.venue_address && !isAway(game) ? team.venue_address : '',
+      team.venue_address && gameEvent && !isAway(game) ? team.venue_address : '',
       '',
       '',
-      isAway(game) ? 'a' : 'h',
+      gameEvent ? (isAway(game) ? 'a' : 'h') : '',
       '',
       '',
       game.notes || ''
@@ -426,7 +460,7 @@ function teamSnapClassic(team, games) {
 
 function gameChangerCsv(team, games) {
   const headers = ['date', 'time', 'home', 'away', 'location', 'duration']
-  const rows = games.map((game) => [
+  const rows = onlyGames(games).map((game) => [
     formatMdY(game.date),
     formatAmPm(game.time),
     isAway(game) ? game.opponent_name : team.name,
@@ -441,19 +475,22 @@ function benchAppTeamCsv(team, games) {
   const headers = [
     'Type', 'Game Type', 'Title', 'Away', 'Home', 'Date', 'Time', 'Duration', 'Location', 'Address', 'Notes'
   ]
-  const rows = games.map((game) => [
-    'GAME',
-    'REGULAR',
-    '',
-    isAway(game) ? team.name : game.opponent_name,
-    isAway(game) ? game.opponent_name : team.name,
-    game.date,
-    formatAmPm(game.time),
-    String(durationMinutes(game)),
-    locationOf(game, team),
-    team.venue_address && !isAway(game) ? team.venue_address : '',
-    game.notes || ''
-  ])
+  const rows = games.map((game) => {
+    const gameEvent = isGame(game)
+    return [
+      gameEvent ? 'GAME' : (eventKind(game) === 'practice' ? 'PRACTICE' : 'EVENT'),
+      gameEvent ? 'REGULAR' : '',
+      gameEvent ? '' : eventTitle(team, game),
+      gameEvent ? (isAway(game) ? team.name : game.opponent_name) : '',
+      gameEvent ? (isAway(game) ? game.opponent_name : team.name) : team.name,
+      game.date,
+      formatAmPm(game.time),
+      String(durationMinutes(game)),
+      locationOf(game, team),
+      team.venue_address && (!gameEvent || !isAway(game)) ? team.venue_address : '',
+      game.notes || ''
+    ]
+  })
   return { headers, rows }
 }
 
@@ -465,20 +502,21 @@ function crossbarTeamSheet(team, games) {
   const rows = games.map((game) => {
     const duration = durationMinutes(game)
     const end = game.time ? formatAmPm(addMinutesToTime(game.time, duration)) : ''
+    const gameEvent = isGame(game)
     return [
-      'Game',
+      gameEvent ? 'Game' : (eventKind(game) === 'practice' ? 'Practice' : 'Other'),
       formatMdY(game.date, false),
       formatAmPm(game.time),
       end,
       String(duration),
       locationOf(game, team),
-      !isAway(game) ? (team.venue_address || '') : '',
-      !isAway(game) ? (team.city || '') : '',
-      !isAway(game) ? (team.state || '') : '',
-      !isAway(game) ? (team.zip || '') : '',
-      '',
-      homeAwayLabel(game),
-      game.opponent_name,
+      (gameEvent ? !isAway(game) : true) ? (team.venue_address || '') : '',
+      (gameEvent ? !isAway(game) : true) ? (team.city || '') : '',
+      (gameEvent ? !isAway(game) : true) ? (team.state || '') : '',
+      (gameEvent ? !isAway(game) : true) ? (team.zip || '') : '',
+      gameEvent ? '' : eventTitle(team, game),
+      gameEvent ? homeAwayLabel(game) : '',
+      gameEvent ? game.opponent_name : '',
       game.notes || ''
     ]
   })
@@ -489,7 +527,7 @@ function crossbarClubSheet(team, games) {
   const headers = [
     'Facility', 'Rink', 'Date', 'Start Time', 'End Time', 'Duration', 'Team1', 'Opponent'
   ]
-  const rows = games.filter((game) => !isAway(game)).map((game) => {
+  const rows = onlyGames(games).filter((game) => !isAway(game)).map((game) => {
     const duration = durationMinutes(game)
     const end = game.time ? formatAmPm(addMinutesToTime(game.time, duration)) : ''
     return [
@@ -518,7 +556,7 @@ function spondPasteRows(team, games) {
       '',
       game.date,
       game.time ? addMinutesToTime(game.time, duration) : '',
-      gameTitle(team, game),
+      eventTitle(team, game),
       game.notes || '',
       locationOf(game, team)
     ]
@@ -534,13 +572,13 @@ export function buildIcs(team, games) {
     const endTime = game.time ? `${addMinutesToTime(game.time, duration)}:00` : '01:00:00'
     const lines = [
       'BEGIN:VEVENT',
-      `UID:${game.id || `${team.id}-${game.date}-${game.opponent_name}`}@teamtango`,
+      `UID:${game.id || `${team.id}-${game.date}-${eventTitle(team, game)}`}@teamtango`,
       `DTSTAMP:${stamp}`,
       `DTSTART:${icsLocal(game.date, startTime)}`,
       `DTEND:${icsLocal(game.date, endTime)}`,
-      `SUMMARY:${icsEscape(gameTitle(team, game))}`,
+      `SUMMARY:${icsEscape(eventTitle(team, game))}`,
       `LOCATION:${icsEscape(locationOf(game, team))}`,
-      `DESCRIPTION:${icsEscape([homeAwayLabel(game), game.notes].filter(Boolean).join(' · '))}`,
+      `DESCRIPTION:${icsEscape([isGame(game) ? homeAwayLabel(game) : '', game.notes].filter(Boolean).join(' · '))}`,
       'END:VEVENT'
     ]
     return lines.join('\r\n')
@@ -559,9 +597,12 @@ export function buildIcs(team, games) {
 }
 
 export function hejaManualList(team, games) {
-  if (!games.length) return 'No scheduled games.'
+  if (!games.length) return 'No scheduled events.'
   return games.map((game, index) => {
     const time = formatAmPm(game.time) || 'time not set'
+    if (!isGame(game)) {
+      return `${index + 1}. ${formatMdY(game.date)} ${time} · ${eventTitle(team, game)} · ${locationOf(game, team) || 'location not set'}`
+    }
     return `${index + 1}. ${formatMdY(game.date)} ${time} · ${homeAwayLabel(game)} vs ${game.opponent_name} · ${locationOf(game, team) || 'location not set'}`
   }).join('\n')
 }
@@ -573,6 +614,7 @@ export const PLATFORM_EXPORTS = [
     path: 'Team staff upload an .xls or .xlsx file on the team Schedule page. Club schedulers upload a facility spreadsheet. League iCal URLs are accepted only from named league products.',
     notes: [
       'The team upload columns come from the Crossbar team schedule upload preview.',
+      'The team file includes games, practices, and other events. The club facility file includes home games only.',
       'TeamTango does not publish a league iCal URL, and Crossbar does not document accepting an arbitrary calendar feed.',
       'Club scheduler Team1 needs a Crossbar upload code. Leave it blank and assign the team in Crossbar if you do not have the code.'
     ],
@@ -588,6 +630,7 @@ export const PLATFORM_EXPORTS = [
     notes: [
       'Sport Management games need a SportsEngine Team1_ID. Fill that ID after download.',
       'Season Management expects Division Name > Team Name. TeamTango does not store a SportsEngine division, so the file uses the team name and Outside Opponent > opponent.',
+      'These CSVs stay game files. Practices and other events are left out because the documented game columns require opponent teams.',
       'Use the file that matches the organization type. The two time formats are not interchangeable.'
     ],
     files: [
@@ -601,6 +644,7 @@ export const PLATFORM_EXPORTS = [
     path: 'Classic TeamSnap team admins import a CSV from Schedule, Import, Schedule from File. TeamSnap ONE does not document a file import.',
     notes: [
       'This file uses the Classic team template columns, without the first column the template says to delete.',
+      'A row with no opponent is treated as a practice. Other events use the Name column and leave Opponent Name blank.',
       'Team and organization templates are not interchangeable. This is the team file.',
       'If the team is on TeamSnap ONE, add events in that product. No ONE import file is documented.'
     ],
@@ -614,7 +658,7 @@ export const PLATFORM_EXPORTS = [
     path: 'An organization admin uploads a CSV of head-to-head games. Coaches cannot run this import. Teams in the file must already belong to the organization.',
     notes: [
       'Columns are date, time, home, away, location, duration.',
-      'The import creates head-to-head games. It is not a practice or team-event import.',
+      'The import creates head-to-head games. It is not a practice or team-event import. Practices and other events are left out of this file.',
       'Team names must match the GameChanger organization. TBD opponents need a placeholder team named TBD.'
     ],
     files: [
@@ -640,7 +684,7 @@ export const PLATFORM_EXPORTS = [
     name: 'Heja',
     path: 'Heja documents adding events by hand. It does not document a file import, an inbound calendar, or a public API.',
     notes: [
-      'Use the list below to add each game in Heja with title, date, time, location, and opponent.',
+      'Use the list below to add each game, practice, or other event in Heja with title, date, time, location, and opponent when it is a game.',
       'Heja publishes an outbound calendar link. That link exports a Heja schedule. It does not import one.'
     ],
     files: [
@@ -653,7 +697,7 @@ export const PLATFORM_EXPORTS = [
     path: 'Managers import CSV, Excel, or ICS from Schedule, Add, Import Schedule. BenchApp also accepts an inbound iCal, ICS, or WebCal URL.',
     notes: [
       'The team spreadsheet uses the league columns without Division, because BenchApp says the team template differs only by that column.',
-      'Columns are read by position. Dates use YYYY-MM-DD.',
+      'Type uses GAME, PRACTICE, or EVENT. Columns are read by position. Dates use YYYY-MM-DD.',
       'TeamTango does not host a live BenchApp sync URL. Download the ICS file for a one-time import. Ongoing calendar sync is a BenchApp PRO feature on their side.'
     ],
     files: [
@@ -666,6 +710,7 @@ export const PLATFORM_EXPORTS = [
 
 export function buildExport(fileId, team, games) {
   const ordered = normalizeGames(games)
+  const gameOnly = onlyGames(ordered)
   const base = fileBase(team, fileId)
 
   if (fileId === 'crossbar-team-xlsx') {
@@ -687,12 +732,12 @@ export function buildExport(fileId, team, games) {
   }
 
   if (fileId === 'sportsengine-sport-csv') {
-    const sheet = sportsEngineSportManagement(team, ordered)
+    const sheet = sportsEngineSportManagement(team, gameOnly)
     return { filename: `${base}.csv`, mime: 'text/csv;charset=utf-8', text: toCsv(sheet.headers, sheet.rows) }
   }
 
   if (fileId === 'sportsengine-season-csv') {
-    const sheet = sportsEngineSeasonManagement(team, ordered)
+    const sheet = sportsEngineSeasonManagement(team, gameOnly)
     return { filename: `${base}.csv`, mime: 'text/csv;charset=utf-8', text: toCsv(sheet.headers, sheet.rows) }
   }
 

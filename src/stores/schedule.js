@@ -3,6 +3,27 @@ import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from './notifications.js'
 
+const EVENT_TYPES = ['game', 'practice', 'other']
+const OUTCOMES = ['win', 'loss', 'tie']
+
+const isBlank = (value) => value === '' || value == null
+
+const parseOptionalScore = (value, label) => {
+  if (isBlank(value)) return null
+  const score = Number(value)
+  if (!Number.isInteger(score) || score < 0) {
+    throw new Error(`${label} must be a whole number of 0 or more`)
+  }
+  return score
+}
+
+const scheduledEventLabel = (event) => {
+  const type = event.event_type || 'game'
+  if (type === 'practice') return 'Practice'
+  if (type === 'other') return event.title || 'Event'
+  return `Game against ${event.opponent_name}`
+}
+
 export const useScheduleStore = defineStore('schedule', () => {
   const games = ref([])
   const notificationStore = useNotificationStore()
@@ -33,9 +54,9 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   const saveGame = async (teamId, gameData, gameId = null) => {
     try {
-      if (!gameData.date) throw new Error('Game date is required')
-      if (!gameData.opponentName?.trim()) throw new Error('Opponent name is required')
+      if (!gameData.date) throw new Error('Event date is required')
 
+      const eventType = EVENT_TYPES.includes(gameData.eventType) ? gameData.eventType : 'game'
       const durationMinutes = gameData.durationMinutes === '' || gameData.durationMinutes == null
         ? 60
         : Number(gameData.durationMinutes)
@@ -43,17 +64,45 @@ export const useScheduleStore = defineStore('schedule', () => {
         throw new Error('Duration must be between 1 and 720 minutes')
       }
 
-      const homeOrAway = gameData.homeOrAway === 'away' ? 'away' : 'home'
+      let opponentName = null
+      let title = null
+      let homeOrAway = null
+      let outcome = null
+      let teamScore = null
+      let opponentScore = null
+
+      if (eventType === 'game') {
+        if (!gameData.opponentName?.trim()) throw new Error('Opponent name is required')
+        opponentName = gameData.opponentName.trim()
+        homeOrAway = gameData.homeOrAway === 'away' ? 'away' : 'home'
+        if (!isBlank(gameData.outcome)) {
+          if (!OUTCOMES.includes(gameData.outcome)) throw new Error('Outcome must be win, loss, or tie')
+          outcome = gameData.outcome
+        }
+        teamScore = parseOptionalScore(gameData.teamScore, 'Team score')
+        opponentScore = parseOptionalScore(gameData.opponentScore, 'Opponent score')
+        if (!outcome && teamScore != null && opponentScore != null) {
+          outcome = teamScore > opponentScore ? 'win' : (teamScore < opponentScore ? 'loss' : 'tie')
+        }
+      } else {
+        title = (gameData.title || '').trim() || (eventType === 'practice' ? 'Practice' : '')
+        if (!title) throw new Error('Title is required')
+      }
 
       const payload = {
         team_id: teamId,
         date: gameData.date,
         time: gameData.time || null,
-        opponent_name: gameData.opponentName.trim(),
+        event_type: eventType,
+        title,
+        opponent_name: opponentName,
         location: gameData.location?.trim() || null,
         notes: gameData.notes?.trim() || null,
         home_or_away: homeOrAway,
         duration_minutes: durationMinutes,
+        outcome,
+        team_score: teamScore,
+        opponent_score: opponentScore,
         updated_at: new Date().toISOString()
       }
 
@@ -65,11 +114,12 @@ export const useScheduleStore = defineStore('schedule', () => {
       if (error) throw error
 
       await loadTeamSchedule(teamId)
-      notificationStore.success(gameId ? 'Game Updated' : 'Game Added', `Game against ${data.opponent_name} is on the schedule.`)
+      const saved = gameId ? 'Event Updated' : 'Event Added'
+      notificationStore.success(saved, `${scheduledEventLabel(data)} is on the schedule.`)
       return { data, error: null }
     } catch (error) {
-      console.error('Error saving game:', error)
-      notificationStore.error('Game Save Failed', error.message)
+      console.error('Error saving scheduled event:', error)
+      notificationStore.error('Event Save Failed', error.message)
       return { data: null, error }
     }
   }
@@ -85,10 +135,10 @@ export const useScheduleStore = defineStore('schedule', () => {
       if (error) throw error
 
       games.value = games.value.filter(game => game.id !== gameId)
-      notificationStore.success('Game Removed', 'The scheduled game was removed.')
+      notificationStore.success('Event Removed', 'The scheduled event was removed.')
       return { error: null }
     } catch (error) {
-      console.error('Error deleting game:', error)
+      console.error('Error deleting scheduled event:', error)
       notificationStore.error('Delete Failed', error.message)
       return { error }
     }
