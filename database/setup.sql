@@ -20,7 +20,8 @@ INSERT INTO sports (name) VALUES
   ('Soccer'),
   ('Lacrosse'),
   ('Softball'),
-  ('Volleyball')
+  ('Volleyball'),
+  ('Field Hockey')
 ON CONFLICT (name) DO NOTHING;
 
 -- ============================================================================

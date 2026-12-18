@@ -1022,7 +1022,8 @@ export const useTeamStore = defineStore('teams', () => {
         'Track': '🏃',
         'Wrestling': '🤼',
         'Lacrosse': '🥍',
-        'Softball': '🥎'
+        'Softball': '🥎',
+        'Field Hockey': '🏑'
       }
       return sportIcons[sportName] || '⚽'
     }

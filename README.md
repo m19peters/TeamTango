@@ -215,10 +215,12 @@ team-matchup-app/
 ## 🔧 Customization
 
 ### Adding New Sports
-Update the sports table and form options:
+Team create and edit load sport names from the `sports` table. Discover matches only teams with the same `sport_id`. To add a sport on a database that already has the seed list, insert the name:
 ```sql
-INSERT INTO sports (name) VALUES ('New Sport');
+INSERT INTO public.sports (name) VALUES ('New Sport')
+ON CONFLICT (name) DO NOTHING;
 ```
+New projects get the current list, including Field Hockey, from `database/schema.sql`. Existing databases can apply `database/add_field_hockey_migration.sql`.
 
 ### Modifying UI Theme
 Update Tailwind configuration in `tailwind.config.js` or modify CSS custom properties.
@@ -258,4 +260,4 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ---
 
-**TeamTango** - Connecting youth sports teams, one match at a time! 🏒⚾🏀🏈⚽
+**TeamTango** - Connecting youth sports teams, one match at a time! 🏒⚾🏀🏈⚽🏑
