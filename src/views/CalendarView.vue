@@ -26,13 +26,14 @@
               >
                 + Add Game
               </button>
-              <router-link
-                to="/export"
+              <button
+                type="button"
                 class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
-                :class="{ 'pointer-events-none opacity-50': !viewingAsTeamStore.selectedTeam }"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+                @click="openExportModal"
               >
-                Export Schedule
-              </router-link>
+                Export
+              </button>
               <button 
                 @click="openAddAvailabilityModal"
                 class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
@@ -196,6 +197,8 @@
         </div>
       </div>
     </div>
+
+    <ScheduleExportModal v-if="showExportModal" @close="closeExportModal" />
 
     <!-- Add/Edit Game Modal -->
     <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
@@ -652,6 +655,7 @@ import { useScheduleStore } from '../stores/schedule.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
+import ScheduleExportModal from '../components/ScheduleExportModal.vue'
 
 const teamStore = useTeamStore()
 const scheduleStore = useScheduleStore()
@@ -660,6 +664,7 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 
 const showAddAvailabilityModal = ref(false)
 const showGameModal = ref(false)
+const showExportModal = ref(false)
 const editingEvent = ref(null)
 const editingGame = ref(null)
 const showEventDetailModal = ref(false)
@@ -948,6 +953,15 @@ const openAddGameModal = () => {
   editingGame.value = null
   resetGameForm()
   showGameModal.value = true
+}
+
+const openExportModal = () => {
+  if (!viewingAsTeamStore.selectedTeam) return
+  showExportModal.value = true
+}
+
+const closeExportModal = () => {
+  showExportModal.value = false
 }
 
 const closeGameModal = () => {
