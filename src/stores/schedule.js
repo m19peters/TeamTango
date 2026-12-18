@@ -21,7 +21,7 @@ export const useScheduleStore = defineStore('schedule', () => {
           .from('team_seasons')
           .select('*')
           .eq('team_id', teamId)
-          .order('start_date', { ascending: false }),
+          .order('year', { ascending: false }),
         supabase
           .from('team_games')
           .select('*')
@@ -42,22 +42,44 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
-  const currentSeason = (today = new Date().toISOString().split('T')[0]) => {
-    const covering = seasons.value.find(season => season.start_date <= today && season.end_date >= today)
-    return covering || seasons.value[0] || null
+  const allowedSeasonYears = () => {
+    const currentYear = new Date().getFullYear()
+    return [currentYear, currentYear + 1]
+  }
+
+  const currentSeason = () => {
+    const year = new Date().getFullYear()
+    return seasons.value.find(season => season.year === year) || seasons.value[0] || null
+  }
+
+  const loadSeasonsForTeams = async (teamIds) => {
+    if (!teamIds?.length) return { data: [], error: null }
+    try {
+      const { data, error } = await supabase
+        .from('team_seasons')
+        .select('*')
+        .in('team_id', teamIds)
+        .order('year', { ascending: false })
+      if (error) throw error
+      return { data: data || [], error: null }
+    } catch (error) {
+      console.error('Error loading team seasons:', error)
+      return { data: [], error }
+    }
   }
 
   const saveSeason = async (teamId, seasonData, seasonId = null) => {
     try {
       if (!seasonData.name?.trim()) throw new Error('Season name is required')
-      if (!seasonData.startDate || !seasonData.endDate) throw new Error('Season start and end dates are required')
-      if (seasonData.endDate < seasonData.startDate) throw new Error('Season end date must be on or after the start date')
+      const year = Number(seasonData.year)
+      if (!allowedSeasonYears().includes(year)) {
+        throw new Error('Season year must be the current year or next year')
+      }
 
       const payload = {
         team_id: teamId,
         name: seasonData.name.trim(),
-        start_date: seasonData.startDate,
-        end_date: seasonData.endDate,
+        year,
         updated_at: new Date().toISOString()
       }
 
@@ -69,7 +91,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       if (error) throw error
 
       await loadTeamSchedule(teamId)
-      notificationStore.success('Season Saved', `${data.name} is set from ${data.start_date} to ${data.end_date}.`)
+      notificationStore.success('Season Saved', `${data.name} (${data.year}) is saved for this team.`)
       return { data, error: null }
     } catch (error) {
       console.error('Error saving season:', error)
@@ -122,7 +144,7 @@ export const useScheduleStore = defineStore('schedule', () => {
       if (error) throw error
 
       seasons.value = seasons.value.filter(season => season.id !== seasonId)
-      notificationStore.success('Season Removed', 'The season was removed. Games on those dates stay on the schedule.')
+      notificationStore.success('Season Removed', 'The season was removed. Games stay on the schedule.')
       return { error: null }
     } catch (error) {
       console.error('Error deleting season:', error)
@@ -155,6 +177,8 @@ export const useScheduleStore = defineStore('schedule', () => {
     seasons,
     games,
     loadTeamSchedule,
+    loadSeasonsForTeams,
+    allowedSeasonYears,
     currentSeason,
     saveSeason,
     deleteSeason,

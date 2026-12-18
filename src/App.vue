@@ -121,7 +121,7 @@ onUnmounted(() => {
 
       <!-- Mobile Navigation (Bottom) -->
       <nav v-if="authStore.isAuthenticated" class="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 md:hidden z-50">
-        <div class="grid grid-cols-5 h-16">
+        <div class="grid grid-cols-4 h-16">
           <router-link 
             to="/teams" 
             class="nav-link"
@@ -171,17 +171,6 @@ onUnmounted(() => {
             </svg>
             <span class="text-xs">Calendar</span>
           </router-link>
-
-          <router-link 
-            to="/tournaments" 
-            class="nav-link"
-            :class="$route.name === 'Tournaments' ? 'nav-link-active' : 'nav-link-inactive'"
-          >
-            <svg class="w-5 h-5 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 21h8M12 17v4M7 4h10v4a5 5 0 01-10 0V4zM7 6H5a2 2 0 00-2 2 3 3 0 003 3M17 6h2a2 2 0 012 2 3 3 0 01-3 3" />
-            </svg>
-            <span class="text-xs">Events</span>
-          </router-link>
         </div>
       </nav>
 
@@ -222,14 +211,6 @@ onUnmounted(() => {
                 class="px-3 py-2 text-sm font-medium transition-colors"
               >
                 Calendar
-              </router-link>
-
-              <router-link 
-                to="/tournaments" 
-                :class="$route.name === 'Tournaments' ? 'text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100'"
-                class="px-3 py-2 text-sm font-medium transition-colors"
-              >
-                Tournaments
               </router-link>
 
               <router-link 

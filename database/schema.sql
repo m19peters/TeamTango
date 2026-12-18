@@ -95,11 +95,9 @@ CREATE TABLE IF NOT EXISTS public.team_seasons (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
   name VARCHAR(80) NOT NULL,
-  start_date DATE NOT NULL,
-  end_date DATE NOT NULL,
+  year INTEGER NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW(),
-  CONSTRAINT team_seasons_dates CHECK (end_date >= start_date)
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS public.team_games (
