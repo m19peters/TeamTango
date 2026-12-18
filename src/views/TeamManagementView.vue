@@ -130,7 +130,7 @@
                   <span class="ml-1 text-gray-900 dark:text-gray-100">{{ team.age_group }}</span>
                 </div>
                 <div>
-                  <span class="font-medium text-gray-500 dark:text-gray-400">Skill Level:</span>
+                  <span class="font-medium text-gray-500 dark:text-gray-400">Level:</span>
                   <span class="ml-1 text-gray-900 dark:text-gray-100">{{ team.skillLevel }}</span>
                 </div>
                 <div>
@@ -382,6 +382,7 @@
                     'input-field',
                     validationErrors.sport ? 'border-red-300 focus:border-red-500 focus:ring-red-500' : ''
                   ]"
+                  @change="onSportChanged"
                   @blur="() => validateField('sport', teamForm.sport)"
                 >
                   <option value="">Select a sport</option>
@@ -397,27 +398,15 @@
                 <select 
                   v-model="teamForm.ageGroup" 
                   required 
+                  :disabled="!teamForm.sport"
                   :class="[
                     'input-field',
                     validationErrors.ageGroup ? 'border-red-300 focus:border-red-500 focus:ring-red-500' : ''
                   ]"
                   @blur="() => validateField('ageGroup', teamForm.ageGroup)"
                 >
-                  <option value="">Select age group</option>
-                  <option value="6U">6U</option>
-                  <option value="7U">7U</option>
-                  <option value="8U">8U</option>
-                  <option value="9U">9U</option>
-                  <option value="10U">10U</option>
-                  <option value="11U">11U</option>
-                  <option value="12U">12U</option>
-                  <option value="13U">13U</option>
-                  <option value="14U">14U</option>
-                  <option value="15U">15U</option>
-                  <option value="16U">16U</option>
-                  <option value="17U">17U</option>
-                  <option value="18U">18U</option>
-                  <option value="18+">18+</option>
+                  <option value="">{{ teamForm.sport ? 'Select age group' : 'Select a sport first' }}</option>
+                  <option v-for="ageGroup in ageGroupOptions" :key="ageGroup" :value="ageGroup">{{ ageGroup }}</option>
                 </select>
                 <p v-if="validationErrors.ageGroup" class="mt-1 text-sm text-red-600">
                   {{ validationErrors.ageGroup }}
@@ -425,21 +414,19 @@
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Skill Level</label>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Level</label>
                 <select 
                   v-model="teamForm.skillLevel" 
                   required 
+                  :disabled="!teamForm.sport"
                   :class="[
                     'input-field',
                     validationErrors.skillLevel ? 'border-red-300 focus:border-red-500 focus:ring-red-500' : ''
                   ]"
                   @blur="() => validateField('skillLevel', teamForm.skillLevel)"
                 >
-                  <option value="">Select skill level</option>
-                  <option value="Beginner">Beginner</option>
-                  <option value="Intermediate">Intermediate</option>
-                  <option value="Advanced">Advanced</option>
-                  <option value="Elite">Elite</option>
+                  <option value="">{{ teamForm.sport ? 'Select level' : 'Select a sport first' }}</option>
+                  <option v-for="level in skillLevelOptions" :key="level" :value="level">{{ level }}</option>
                 </select>
                 <p v-if="validationErrors.skillLevel" class="mt-1 text-sm text-red-600">
                   {{ validationErrors.skillLevel }}
@@ -798,6 +785,7 @@ import { useMessagesStore } from '../stores/messages.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useRouter } from 'vue-router'
 import MessageView from './MessageView.vue'
+import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 
 const teamStore = useTeamStore()
 const notificationStore = useNotificationStore()
@@ -847,6 +835,22 @@ const formattedTeams = computed(() => {
     age_group: team.age_group
   }))
 })
+
+const ageGroupOptions = computed(() =>
+  withCurrentValue(getSportAgeGroups(teamForm.sport), teamForm.ageGroup)
+)
+const skillLevelOptions = computed(() =>
+  withCurrentValue(getSportLevels(teamForm.sport), teamForm.skillLevel)
+)
+
+const onSportChanged = () => {
+  if (!getSportAgeGroups(teamForm.sport).includes(teamForm.ageGroup)) {
+    teamForm.ageGroup = ''
+  }
+  if (!getSportLevels(teamForm.sport).includes(teamForm.skillLevel)) {
+    teamForm.skillLevel = ''
+  }
+}
 
 const teamForm = reactive({
   name: '',

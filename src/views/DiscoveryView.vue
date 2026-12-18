@@ -60,32 +60,16 @@
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Age Group</label>
             <select v-model="advancedFilters.ageGroup" @change="loadTeams" class="input-field">
               <option value="">All Ages</option>
-              <option value="6U">6U</option>
-              <option value="7U">7U</option>
-              <option value="8U">8U</option>
-              <option value="9U">9U</option>
-              <option value="10U">10U</option>
-              <option value="11U">11U</option>
-              <option value="12U">12U</option>
-              <option value="13U">13U</option>
-              <option value="14U">14U</option>
-              <option value="15U">15U</option>
-              <option value="16U">16U</option>
-              <option value="17U">17U</option>
-              <option value="18U">18U</option>
-              <option value="18+">18+</option>
+              <option v-for="ageGroup in discoverAgeGroups" :key="ageGroup" :value="ageGroup">{{ ageGroup }}</option>
             </select>
           </div>
 
           <!-- Skill Level -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Skill Level</label>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Level</label>
             <select v-model="advancedFilters.skillLevel" @change="loadTeams" class="input-field">
               <option value="">All Levels</option>
-              <option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option>
-              <option value="Advanced">Advanced</option>
-              <option value="Elite">Elite</option>
+              <option v-for="level in discoverLevels" :key="level" :value="level">{{ level }}</option>
             </select>
           </div>
 
@@ -434,6 +418,7 @@ import { calculateDistance } from '../services/geocoding.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
+import { getSportAgeGroups, getSportLevels, skillDistance, withCurrentValue } from '../data/sportOptions.js'
 
 const authStore = useAuthStore()
 const teamStore = useTeamStore()
@@ -458,6 +443,22 @@ const confirmationData = ref({})
 
 // Computed
 const availableSports = computed(() => teamStore.sports.map(sport => sport.name))
+
+const viewingSportName = computed(() => viewingAsTeamStore.selectedTeam?.sport?.name || '')
+
+const discoverAgeGroups = computed(() =>
+  withCurrentValue(
+    getSportAgeGroups(viewingSportName.value),
+    viewingAsTeamStore.selectedTeam?.age_group
+  )
+)
+
+const discoverLevels = computed(() =>
+  withCurrentValue(
+    getSportLevels(viewingSportName.value),
+    viewingAsTeamStore.selectedTeam?.skill_level
+  )
+)
 
 // Primary Filters (Highly Visible) - simplified since viewingAsTeam replaces sport/matchTeam
 const primaryFilters = ref({
@@ -523,10 +524,7 @@ const calculateMatchReasons = (theirTeam, userTeam) => {
   }
 
   // Skill level compatibility
-  const skillLevels = ['Beginner', 'Intermediate', 'Advanced', 'Elite']
-  const userSkillIndex = skillLevels.indexOf(userTeam.skill_level)
-  const theirSkillIndex = skillLevels.indexOf(theirTeam.skill_level)
-  const skillDiff = Math.abs(userSkillIndex - theirSkillIndex)
+  const skillDiff = skillDistance(userTeam.sport?.name, userTeam.skill_level, theirTeam.skill_level)
 
   if (userTeam.skill_level === theirTeam.skill_level) {
     reasons.push({
@@ -625,13 +623,8 @@ const sortTeams = (teams) => {
       }
 
       // 4. Absolute difference in skill
-      const skillLevels = ['Beginner', 'Intermediate', 'Advanced', 'Elite']
-      const userSkillIndex = skillLevels.indexOf(matchTeam.skill_level)
-      const aSkillIndex = skillLevels.indexOf(a.skill_level)
-      const bSkillIndex = skillLevels.indexOf(b.skill_level)
-      
-      const aSkillDiff = Math.abs(userSkillIndex - aSkillIndex)
-      const bSkillDiff = Math.abs(userSkillIndex - bSkillIndex)
+      const aSkillDiff = skillDistance(matchTeam.sport?.name, matchTeam.skill_level, a.skill_level) ?? 99
+      const bSkillDiff = skillDistance(matchTeam.sport?.name, matchTeam.skill_level, b.skill_level) ?? 99
       
       if (aSkillDiff !== bSkillDiff) {
         return aSkillDiff - bSkillDiff
@@ -1122,6 +1115,15 @@ watch(() => [primaryFilters.value.sport, primaryFilters.value.matchTeam, primary
   () => loadTeams(), 
   { deep: true }
 )
+
+watch(viewingSportName, () => {
+  if (advancedFilters.value.ageGroup && !discoverAgeGroups.value.includes(advancedFilters.value.ageGroup)) {
+    advancedFilters.value.ageGroup = ''
+  }
+  if (advancedFilters.value.skillLevel && !discoverLevels.value.includes(advancedFilters.value.skillLevel)) {
+    advancedFilters.value.skillLevel = ''
+  }
+})
 
 // Initialize
 onMounted(async () => {
