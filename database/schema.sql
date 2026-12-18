@@ -88,6 +88,34 @@ CREATE TABLE IF NOT EXISTS public.team_availability (
 );
 
 -- ---------------------------------------------------------------------------
+-- Seasons and committed games
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.team_seasons (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  CONSTRAINT team_seasons_dates CHECK (end_date >= start_date)
+);
+
+CREATE TABLE IF NOT EXISTS public.team_games (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  season_id UUID REFERENCES public.team_seasons(id) ON DELETE SET NULL,
+  date DATE NOT NULL,
+  time TIME,
+  opponent_name VARCHAR(100) NOT NULL,
+  location VARCHAR(120),
+  notes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
 -- Match requests and messages
 -- ---------------------------------------------------------------------------
 
@@ -144,6 +172,10 @@ CREATE INDEX IF NOT EXISTS idx_team_availability_team_id ON public.team_availabi
 CREATE INDEX IF NOT EXISTS idx_team_availability_date ON public.team_availability(date);
 CREATE INDEX IF NOT EXISTS idx_team_availability_type ON public.team_availability(type);
 
+CREATE INDEX IF NOT EXISTS idx_team_seasons_team_id ON public.team_seasons(team_id);
+CREATE INDEX IF NOT EXISTS idx_team_games_team_id ON public.team_games(team_id);
+CREATE INDEX IF NOT EXISTS idx_team_games_date ON public.team_games(date);
+
 CREATE INDEX IF NOT EXISTS idx_match_requests_requesting_team ON public.match_requests(requesting_team_id);
 CREATE INDEX IF NOT EXISTS idx_match_requests_target_team ON public.match_requests(target_team_id);
 CREATE INDEX IF NOT EXISTS idx_match_requests_status ON public.match_requests(status);
@@ -178,6 +210,18 @@ CREATE TRIGGER update_user_profiles_updated_at
 DROP TRIGGER IF EXISTS update_teams_updated_at ON public.teams;
 CREATE TRIGGER update_teams_updated_at
   BEFORE UPDATE ON public.teams
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_team_seasons_updated_at ON public.team_seasons;
+CREATE TRIGGER update_team_seasons_updated_at
+  BEFORE UPDATE ON public.team_seasons
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_team_games_updated_at ON public.team_games;
+CREATE TRIGGER update_team_games_updated_at
+  BEFORE UPDATE ON public.team_games
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
 
@@ -461,6 +505,8 @@ $$;
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_availability ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_seasons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.match_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_interactions ENABLE ROW LEVEL SECURITY;
@@ -488,6 +534,48 @@ CREATE POLICY "Users can manage own teams" ON public.teams
 DROP POLICY IF EXISTS "Anyone can view team availability" ON public.team_availability;
 CREATE POLICY "Anyone can view team availability" ON public.team_availability
   FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Anyone can view team seasons" ON public.team_seasons;
+CREATE POLICY "Anyone can view team seasons" ON public.team_seasons
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Team owners can manage seasons" ON public.team_seasons;
+CREATE POLICY "Team owners can manage seasons" ON public.team_seasons
+  FOR ALL USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_seasons.team_id
+        AND teams.user_id = auth.uid()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_seasons.team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Anyone can view team games" ON public.team_games;
+CREATE POLICY "Anyone can view team games" ON public.team_games
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Team owners can manage games" ON public.team_games;
+CREATE POLICY "Team owners can manage games" ON public.team_games
+  FOR ALL USING (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_games.team_id
+        AND teams.user_id = auth.uid()
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.teams
+      WHERE teams.id = team_games.team_id
+        AND teams.user_id = auth.uid()
+    )
+  );
 
 DROP POLICY IF EXISTS "Team owners can manage availability" ON public.team_availability;
 CREATE POLICY "Team owners can manage availability" ON public.team_availability
@@ -615,6 +703,10 @@ GRANT SELECT (
 GRANT INSERT, UPDATE, DELETE ON public.teams TO authenticated;
 GRANT SELECT ON public.team_availability TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.team_availability TO authenticated;
+GRANT SELECT ON public.team_seasons TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.team_seasons TO authenticated;
+GRANT SELECT ON public.team_games TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.team_games TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.match_requests TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.team_messages TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.team_interactions TO authenticated;
