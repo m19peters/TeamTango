@@ -175,6 +175,49 @@ export const useTournamentMessagesStore = defineStore('tournamentMessages', () =
     }
   }
 
+  const startConversationFromTeam = async (tournamentId, teamId, messageText) => {
+    try {
+      await loadBlocks()
+      if (isBlocked(tournamentId, teamId)) {
+        throw new Error('This conversation is blocked after a report.')
+      }
+
+      const { data: existing, error: existingError } = await supabase
+        .from('tournament_conversations')
+        .select('id')
+        .eq('tournament_id', tournamentId)
+        .eq('team_id', teamId)
+        .maybeSingle()
+
+      if (existingError) throw existingError
+
+      if (existing) {
+        const sent = await sendMessage(existing.id, 'team', messageText)
+        if (sent.error) throw sent.error
+        return { data: existing, error: null, isExisting: true }
+      }
+
+      const { data, error } = await supabase
+        .from('tournament_conversations')
+        .insert([{
+          tournament_id: tournamentId,
+          team_id: teamId,
+          started_by: 'team',
+          message: messageText.trim()
+        }])
+        .select('id')
+        .single()
+
+      if (error) throw error
+      await loadConversations()
+      return { data, error: null, isExisting: false }
+    } catch (error) {
+      console.error('Error starting tournament conversation from team:', error)
+      notificationStore.error('Failed to Send Message', error.message)
+      return { data: null, error }
+    }
+  }
+
   const sendMessage = async (conversationId, senderSide, messageText) => {
     try {
       sendingMessage.value = true
@@ -287,6 +330,7 @@ export const useTournamentMessagesStore = defineStore('tournamentMessages', () =
     loadMessages,
     messagesFor,
     startConversation,
+    startConversationFromTeam,
     sendMessage,
     markRead,
     reportConversation,
