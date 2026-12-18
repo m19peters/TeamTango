@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS public.teams (
   longitude DECIMAL(11, 8),
   geocoded_at TIMESTAMPTZ,
   geocoding_failed BOOLEAN DEFAULT FALSE,
+  season VARCHAR(80) NOT NULL,
+  season_year INTEGER NOT NULL CHECK (season_year BETWEEN 2000 AND 2100),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -88,22 +90,12 @@ CREATE TABLE IF NOT EXISTS public.team_availability (
 );
 
 -- ---------------------------------------------------------------------------
--- Seasons and committed games
+-- Committed games
 -- ---------------------------------------------------------------------------
-
-CREATE TABLE IF NOT EXISTS public.team_seasons (
-  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
-  name VARCHAR(80) NOT NULL,
-  year INTEGER NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
-);
 
 CREATE TABLE IF NOT EXISTS public.team_games (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
-  season_id UUID REFERENCES public.team_seasons(id) ON DELETE SET NULL,
   date DATE NOT NULL,
   time TIME,
   opponent_name VARCHAR(100) NOT NULL,
@@ -192,7 +184,6 @@ CREATE INDEX IF NOT EXISTS idx_team_availability_team_id ON public.team_availabi
 CREATE INDEX IF NOT EXISTS idx_team_availability_date ON public.team_availability(date);
 CREATE INDEX IF NOT EXISTS idx_team_availability_type ON public.team_availability(type);
 
-CREATE INDEX IF NOT EXISTS idx_team_seasons_team_id ON public.team_seasons(team_id);
 CREATE INDEX IF NOT EXISTS idx_team_games_team_id ON public.team_games(team_id);
 CREATE INDEX IF NOT EXISTS idx_team_games_date ON public.team_games(date);
 
@@ -234,12 +225,6 @@ CREATE TRIGGER update_user_profiles_updated_at
 DROP TRIGGER IF EXISTS update_teams_updated_at ON public.teams;
 CREATE TRIGGER update_teams_updated_at
   BEFORE UPDATE ON public.teams
-  FOR EACH ROW
-  EXECUTE FUNCTION public.update_updated_at_column();
-
-DROP TRIGGER IF EXISTS update_team_seasons_updated_at ON public.team_seasons;
-CREATE TRIGGER update_team_seasons_updated_at
-  BEFORE UPDATE ON public.team_seasons
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
 
@@ -409,6 +394,8 @@ RETURNS TABLE (
   geocoding_failed BOOLEAN,
   created_at TIMESTAMPTZ,
   updated_at TIMESTAMPTZ,
+  season VARCHAR,
+  season_year INTEGER,
   sport_name TEXT,
   distance DOUBLE PRECISION
 )
@@ -436,6 +423,8 @@ AS $$
     t.geocoding_failed,
     t.created_at,
     t.updated_at,
+    t.season,
+    t.season_year,
     s.name::TEXT AS sport_name,
     (
       3959 * ACOS(
@@ -535,7 +524,6 @@ $$;
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_availability ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.team_seasons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tournaments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.match_requests ENABLE ROW LEVEL SECURITY;
@@ -565,27 +553,6 @@ CREATE POLICY "Users can manage own teams" ON public.teams
 DROP POLICY IF EXISTS "Anyone can view team availability" ON public.team_availability;
 CREATE POLICY "Anyone can view team availability" ON public.team_availability
   FOR SELECT USING (true);
-
-DROP POLICY IF EXISTS "Anyone can view team seasons" ON public.team_seasons;
-CREATE POLICY "Anyone can view team seasons" ON public.team_seasons
-  FOR SELECT USING (true);
-
-DROP POLICY IF EXISTS "Team owners can manage seasons" ON public.team_seasons;
-CREATE POLICY "Team owners can manage seasons" ON public.team_seasons
-  FOR ALL USING (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_seasons.team_id
-        AND teams.user_id = auth.uid()
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_seasons.team_id
-        AND teams.user_id = auth.uid()
-    )
-  );
 
 DROP POLICY IF EXISTS "Anyone can view team games" ON public.team_games;
 CREATE POLICY "Anyone can view team games" ON public.team_games
@@ -742,13 +709,13 @@ GRANT SELECT (
   geocoded_at,
   geocoding_failed,
   created_at,
-  updated_at
+  updated_at,
+  season,
+  season_year
 ) ON public.teams TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.teams TO authenticated;
 GRANT SELECT ON public.team_availability TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.team_availability TO authenticated;
-GRANT SELECT ON public.team_seasons TO anon, authenticated;
-GRANT INSERT, UPDATE, DELETE ON public.team_seasons TO authenticated;
 GRANT SELECT ON public.team_games TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.team_games TO authenticated;
 GRANT SELECT ON public.tournaments TO anon, authenticated;
@@ -864,3 +831,9 @@ ALTER TABLE public.teams
 
 ALTER TABLE public.teams
   ALTER COLUMN state TYPE VARCHAR(100);
+
+ALTER TABLE public.teams
+  ADD COLUMN IF NOT EXISTS season VARCHAR(80);
+
+ALTER TABLE public.teams
+  ADD COLUMN IF NOT EXISTS season_year INTEGER;

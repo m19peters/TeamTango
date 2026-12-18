@@ -165,7 +165,7 @@
                     <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
                     </svg>
-                    <span class="font-medium">{{ team.sport?.name }} • {{ team.age_group }} • {{ team.skill_level }}</span>
+                    <span class="font-medium">{{ team.sport?.name }} • {{ team.age_group }} • {{ team.skill_level }}<template v-if="team.season"> • {{ seasonLabel(team) }}</template></span>
                   </div>
                                      <div class="flex items-center text-gray-600 dark:text-gray-400">
                      <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -419,6 +419,7 @@ import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
 import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
+import { seasonLabel } from '../data/seasonOptions.js'
 
 const authStore = useAuthStore()
 const teamStore = useTeamStore()

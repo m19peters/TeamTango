@@ -5,6 +5,7 @@ import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 import { geocodeAddress } from '../services/geocoding.js'
 import { skillDistance } from '../data/sportOptions.js'
+import { allowedSeasonYears } from '../data/seasonOptions.js'
 
 const PUBLIC_TEAM_COLUMNS = `
   id,
@@ -25,6 +26,8 @@ const PUBLIC_TEAM_COLUMNS = `
   longitude,
   geocoded_at,
   geocoding_failed,
+  season,
+  season_year,
   created_at,
   updated_at
 `
@@ -260,12 +263,21 @@ export const useTeamStore = defineStore('teams', () => {
       // Geocode the team location
       const geocodeResult = await geocodeTeamLocation(teamData.city, teamData.state)
 
+      const season = String(teamData.season || '').trim()
+      const seasonYear = Number(teamData.seasonYear)
+      if (!season) throw new Error('Season is required')
+      if (!allowedSeasonYears().includes(seasonYear)) {
+        throw new Error('Season year must be the current year or next year')
+      }
+
       const newTeam = {
         user_id: authStore.user.id,
         name: teamData.name,
         sport_id: sport.id,
         age_group: teamData.ageGroup,
         skill_level: teamData.skillLevel,
+        season,
+        season_year: seasonYear,
         phone: teamData.phone,
         city: teamData.city,
         state: teamData.state,
@@ -378,11 +390,21 @@ export const useTeamStore = defineStore('teams', () => {
       }
 
       // Map form fields to database fields
+      const season = String(updateData.season || '').trim()
+      const seasonYear = Number(updateData.seasonYear)
+      const existingTeam = teams.value.find(t => t.id === teamId)
+      if (!season) throw new Error('Season is required')
+      if (!allowedSeasonYears(existingTeam?.season_year).includes(seasonYear)) {
+        throw new Error('Season year must be the current year or next year')
+      }
+
       const dbUpdateData = {
         name: updateData.name,
         sport_id: updateData.sport_id,
         age_group: updateData.ageGroup,
         skill_level: updateData.skillLevel,
+        season,
+        season_year: seasonYear,
         phone: updateData.phone,
         city: updateData.city,
         state: updateData.state,

@@ -24,7 +24,7 @@
           {{ viewingAsTeamStore.selectedTeam.name }}
         </div>
         <div class="text-xs text-gray-500 dark:text-gray-400 truncate">
-          {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}
+          {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}<template v-if="viewingAsTeamStore.selectedTeam.season"> • {{ viewingAsTeamStore.selectedTeam.season }}</template>
         </div>
       </div>
     </div>
@@ -62,7 +62,7 @@
             {{ viewingAsTeamStore.selectedTeam?.name || 'Select Team' }}
           </div>
           <div v-if="viewingAsTeamStore.selectedTeam" class="text-xs text-gray-500 dark:text-gray-400 truncate">
-            {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}
+            {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}<template v-if="viewingAsTeamStore.selectedTeam.season"> • {{ viewingAsTeamStore.selectedTeam.season }}</template>
           </div>
           <div v-else class="text-xs text-gray-500 dark:text-gray-400">
             Choose your team view
@@ -114,7 +114,7 @@
                   {{ team.name }}
                 </div>
                 <div class="text-xs text-gray-500 dark:text-gray-400 truncate">
-                  {{ team.sport?.name }} • {{ team.age_group }} • {{ team.city }}, {{ team.state }}
+                  {{ team.sport?.name }} • {{ team.age_group }}<template v-if="team.season"> • {{ team.season }}</template> • {{ team.city }}, {{ team.state }}
                 </div>
               </div>
               
