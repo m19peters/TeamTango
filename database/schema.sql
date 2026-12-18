@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS public.team_availability (
 );
 
 -- ---------------------------------------------------------------------------
--- Committed games
+-- Scheduled events: games, practices, and other team events
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.team_games (
@@ -98,11 +98,33 @@ CREATE TABLE IF NOT EXISTS public.team_games (
   team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
   date DATE NOT NULL,
   time TIME,
-  opponent_name VARCHAR(100) NOT NULL,
+  event_type VARCHAR(20) NOT NULL DEFAULT 'game' CHECK (event_type IN ('game', 'practice', 'other')),
+  title VARCHAR(120),
+  opponent_name VARCHAR(100),
   location VARCHAR(120),
   notes TEXT,
+  home_or_away VARCHAR(10) CHECK (home_or_away IS NULL OR home_or_away IN ('home', 'away')),
+  duration_minutes INTEGER CHECK (duration_minutes IS NULL OR (duration_minutes BETWEEN 1 AND 720)),
+  outcome VARCHAR(10) CHECK (outcome IS NULL OR outcome IN ('win', 'loss', 'tie')),
+  team_score INTEGER CHECK (team_score IS NULL OR team_score >= 0),
+  opponent_score INTEGER CHECK (opponent_score IS NULL OR opponent_score >= 0),
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  CONSTRAINT team_games_game_fields_check CHECK (
+    (
+      event_type = 'game'
+      AND opponent_name IS NOT NULL
+      AND length(btrim(opponent_name)) > 0
+    )
+    OR (
+      event_type <> 'game'
+      AND title IS NOT NULL
+      AND length(btrim(title)) > 0
+      AND outcome IS NULL
+      AND team_score IS NULL
+      AND opponent_score IS NULL
+    )
+  )
 );
 
 -- ---------------------------------------------------------------------------
@@ -255,6 +277,7 @@ CREATE INDEX IF NOT EXISTS idx_team_availability_type ON public.team_availabilit
 
 CREATE INDEX IF NOT EXISTS idx_team_games_team_id ON public.team_games(team_id);
 CREATE INDEX IF NOT EXISTS idx_team_games_date ON public.team_games(date);
+CREATE INDEX IF NOT EXISTS idx_team_games_event_type ON public.team_games(event_type);
 
 CREATE INDEX IF NOT EXISTS idx_tournaments_user_id ON public.tournaments(user_id);
 CREATE INDEX IF NOT EXISTS idx_tournaments_dates ON public.tournaments(start_date, end_date);
@@ -1175,3 +1198,129 @@ ALTER TABLE public.teams
 
 ALTER TABLE public.teams
   ADD COLUMN IF NOT EXISTS season_year INTEGER;
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS home_or_away VARCHAR(10);
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS duration_minutes INTEGER;
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS event_type VARCHAR(20);
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS title VARCHAR(120);
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS outcome VARCHAR(10);
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS team_score INTEGER;
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS opponent_score INTEGER;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_home_or_away_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_home_or_away_check
+      CHECK (home_or_away IS NULL OR home_or_away IN ('home', 'away'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_duration_minutes_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_duration_minutes_check
+      CHECK (duration_minutes IS NULL OR (duration_minutes BETWEEN 1 AND 720));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_event_type_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_event_type_check
+      CHECK (event_type IS NULL OR event_type IN ('game', 'practice', 'other'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_outcome_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_outcome_check
+      CHECK (outcome IS NULL OR outcome IN ('win', 'loss', 'tie'));
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_team_score_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_team_score_check
+      CHECK (team_score IS NULL OR team_score >= 0);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_opponent_score_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_opponent_score_check
+      CHECK (opponent_score IS NULL OR opponent_score >= 0);
+  END IF;
+END $$;
+
+UPDATE public.team_games
+SET event_type = 'game'
+WHERE event_type IS NULL;
+
+ALTER TABLE public.team_games
+  ALTER COLUMN event_type SET DEFAULT 'game';
+
+ALTER TABLE public.team_games
+  ALTER COLUMN event_type SET NOT NULL;
+
+ALTER TABLE public.team_games
+  ALTER COLUMN opponent_name DROP NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'team_games_game_fields_check'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_game_fields_check
+      CHECK (
+        (
+          event_type = 'game'
+          AND opponent_name IS NOT NULL
+          AND length(btrim(opponent_name)) > 0
+        )
+        OR (
+          event_type <> 'game'
+          AND title IS NOT NULL
+          AND length(btrim(title)) > 0
+          AND outcome IS NULL
+          AND team_score IS NULL
+          AND opponent_score IS NULL
+        )
+      );
+  END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_team_games_event_type ON public.team_games(event_type);

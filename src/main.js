@@ -23,6 +23,7 @@ const router = createRouter({
     { path: '/login', name: 'Login', component: LoginView },
     { path: '/teams', name: 'Teams', component: TeamManagementView, meta: { requiresAuth: true } },
     { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true } },
+    { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true } },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
     { path: '/tournaments', redirect: '/teams', meta: { requiresAuth: true } },

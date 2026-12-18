@@ -21,6 +21,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/export/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/export",
+      "destination": "/index.html"
+    },
+    {
       "source": "/discovery/:path*",
       "destination": "/index.html"
     },
