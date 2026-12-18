@@ -5,8 +5,8 @@
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Calendar</h1>
-            <p class="text-gray-600 dark:text-gray-300">Manage your team's availability</p>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
+            <p class="text-gray-600 dark:text-gray-300">Set the season, enter games, and mark host, travel, or unavailable dates</p>
           </div>
           
           <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
@@ -18,13 +18,22 @@
               <ViewingAsTeamSelector />
             </div>
             
-            <button 
-              @click="openAddAvailabilityModal"
-              class="btn btn-primary shrink-0 w-full sm:w-auto justify-center"
-              :disabled="!viewingAsTeamStore.selectedTeam"
-            >
-              + Add Availability
-            </button>
+            <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+              <button
+                @click="openAddGameModal"
+                class="btn btn-primary shrink-0 w-full sm:w-auto justify-center"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+              >
+                + Add Game
+              </button>
+              <button 
+                @click="openAddAvailabilityModal"
+                class="btn btn-secondary shrink-0 w-full sm:w-auto justify-center"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+              >
+                + Add Availability
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -32,6 +41,38 @@
 
     <!-- Calendar Content -->
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6 p-4">
+        <div class="space-y-4">
+          <div>
+            <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">Season window</h2>
+            <p v-if="activeSeason" class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+              {{ activeSeason.name }} · {{ formatDateLong(activeSeason.start_date) }} to {{ formatDateLong(activeSeason.end_date) }}
+            </p>
+            <p v-else class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+              Set the dates this team is playing. Days outside the window stay visible, and games can still be added.
+            </p>
+          </div>
+          <form class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full" @submit.prevent="saveSeasonWindow">
+            <div>
+              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Season name</label>
+              <input v-model="seasonForm.name" type="text" maxlength="80" class="input-field" placeholder="2026–27" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Starts</label>
+              <input v-model="seasonForm.startDate" type="date" class="input-field" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Ends</label>
+              <input v-model="seasonForm.endDate" type="date" class="input-field" />
+            </div>
+            <div class="flex items-end">
+              <button type="submit" class="btn btn-primary w-full" :disabled="!viewingAsTeamStore.selectedTeam || seasonSaving">
+                {{ seasonSaving ? 'Saving...' : (activeSeason ? 'Update Season' : 'Save Season') }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
 
       <!-- Calendar Navigation -->
       <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6">
@@ -74,6 +115,7 @@
               :class="[
                 'p-2 min-h-[80px] border border-gray-200 dark:border-slate-600 rounded',
                 day.isCurrentMonth ? 'bg-white dark:bg-slate-700' : 'bg-gray-50 dark:bg-slate-800',
+                day.isCurrentMonth && activeSeason && !day.inSeason ? 'opacity-60' : '',
                 day.isToday ? 'ring-2 ring-primary-500' : ''
               ]"
             >
@@ -87,7 +129,7 @@
                 <div class="space-y-1">
                   <div 
                     v-for="event in day.events.slice(0, 2)" 
-                    :key="event.id"
+                    :key="event.kind + '-' + event.id"
                     :class="[
                       'text-xs p-1 rounded truncate cursor-pointer flex items-center justify-between group',
                       getEventTypeClass(event.type)
@@ -117,40 +159,45 @@
             </div>
           </div>
         </div>
+        <div class="px-4 pb-4 flex flex-wrap gap-3 text-xs">
+          <span class="px-2 py-1 rounded bg-purple-100 text-purple-800">Game</span>
+          <span class="px-2 py-1 rounded bg-green-100 text-green-800">Available to Host</span>
+          <span class="px-2 py-1 rounded bg-blue-100 text-blue-800">Available to Travel</span>
+          <span class="px-2 py-1 rounded bg-red-100 text-red-800">Unavailable</span>
+        </div>
       </div>
 
       <!-- Upcoming Events -->
       <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700">
         <div class="p-4 border-b border-gray-200 dark:border-slate-700">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Upcoming Availability</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Upcoming Games and Availability</h3>
         </div>
         <div class="p-4">
           <div v-if="upcomingEvents.length === 0" class="text-center py-8">
             <svg class="w-12 h-12 mx-auto mb-4 text-gray-300 dark:text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            <p class="text-gray-500 dark:text-gray-400">No upcoming availability</p>
-            <button 
-              @click="openAddAvailabilityModal"
-              class="btn btn-primary mt-4"
-            >
-              Add First Event
-            </button>
+            <p class="text-gray-500 dark:text-gray-400">No upcoming games or availability</p>
+            <div class="flex flex-col sm:flex-row gap-2 justify-center mt-4">
+              <button @click="openAddGameModal" class="btn btn-primary">Add Game</button>
+              <button @click="openAddAvailabilityModal" class="btn btn-secondary">Add Availability</button>
+            </div>
           </div>
 
           <div v-else class="space-y-3">
             <div 
-              v-for="event in upcomingEvents.slice(0, 5)" 
-              :key="event.id"
+              v-for="event in upcomingEvents.slice(0, 12)" 
+              :key="event.kind + '-' + event.id"
               class="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-700 rounded-lg"
             >
               <div class="flex-1">
                 <h4 class="font-medium text-gray-900 dark:text-gray-100">{{ event.title }}</h4>
                 <p class="text-sm text-gray-600 dark:text-gray-400">
                   {{ event.formattedDate }}
-                  <span v-if="event.time && event.time !== 'No time specified'"> at {{ event.time }}</span>
-                  <span v-if="event.duration && event.time !== 'All Day' && event.type !== 'travel'"> ({{ event.duration }}h)</span>
+                  <span v-if="event.displayTime && event.displayTime !== 'No time specified'"> at {{ event.displayTime }}</span>
+                  <span v-if="event.duration && event.displayTime !== 'All Day' && event.type !== 'travel' && event.kind !== 'game'"> ({{ event.duration }}h)</span>
                 </p>
+                <p v-if="event.kind === 'game' && event.location" class="text-xs text-gray-500 dark:text-gray-500">{{ event.location }}</p>
                 <p class="text-xs text-gray-500 dark:text-gray-500">{{ event.team }}</p>
               </div>
               <div class="flex space-x-2">
@@ -173,8 +220,54 @@
       </div>
     </div>
 
+    <!-- Add/Edit Game Modal -->
+    <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
+        <div class="p-6">
+          <div class="flex items-center justify-between mb-6">
+            <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
+              {{ editingGame ? 'Edit Game' : 'Add Game' }}
+            </h3>
+            <button @click="closeGameModal" class="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300">
+              <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <form @submit.prevent="saveGame" class="space-y-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Opponent</label>
+              <input v-model="gameForm.opponentName" type="text" required maxlength="100" class="input-field" placeholder="Opponent team name" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Date</label>
+              <input v-model="gameForm.date" type="date" required class="input-field" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Time</label>
+              <input v-model="gameForm.time" type="time" class="input-field" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Location</label>
+              <input v-model="gameForm.location" type="text" maxlength="120" class="input-field" placeholder="Rink, field, or city" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Notes</label>
+              <textarea v-model="gameForm.notes" rows="3" class="input-field" placeholder="Home or away, tournament, or other details"></textarea>
+            </div>
+            <div class="flex space-x-3 pt-4 pb-4">
+              <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">Cancel</button>
+              <button type="submit" :disabled="loading" class="btn btn-primary flex-1">
+                {{ loading ? 'Saving...' : (editingGame ? 'Update Game' : 'Add Game') }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
     <!-- Add/Edit Availability Modal -->
-    <div v-if="showAddAvailabilityModal || editingEvent" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showAddAvailabilityModal || (editingEvent && editingEvent.kind !== 'game')" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
               <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
         <div class="p-6">
           <div class="flex items-center justify-between mb-6">
@@ -473,9 +566,20 @@
             <div>
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Type</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">
-                {{ selectedEventForDetail.type === 'available' ? 'Available to Host' : 
+                {{ selectedEventForDetail.kind === 'game' ? 'Scheduled Game' :
+                   selectedEventForDetail.type === 'available' ? 'Available to Host' : 
                    selectedEventForDetail.type === 'travel' ? 'Available to Travel' : 'Unavailable' }}
               </p>
+            </div>
+
+            <div v-if="selectedEventForDetail.kind === 'game'">
+              <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Opponent</p>
+              <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.opponent_name }}</p>
+            </div>
+
+            <div v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.location">
+              <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Location</p>
+              <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.location }}</p>
             </div>
 
             <!-- Date -->
@@ -495,7 +599,7 @@
             <div v-if="selectedEventForDetail.time">
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Time</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">
-                {{ new Date('2000-01-01T' + selectedEventForDetail.time).toLocaleTimeString('en-US', {
+                {{ new Date('2000-01-01T' + String(selectedEventForDetail.time).slice(0, 8)).toLocaleTimeString('en-US', {
                   hour: 'numeric',
                   minute: '2-digit'
                 }) }}
@@ -552,21 +656,42 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
+import { useScheduleStore } from '../stores/schedule.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 
 const teamStore = useTeamStore()
+const scheduleStore = useScheduleStore()
 const notificationStore = useNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 
 const showAddAvailabilityModal = ref(false)
+const showGameModal = ref(false)
 const editingEvent = ref(null)
+const editingGame = ref(null)
 const showEventDetailModal = ref(false)
 const selectedEventForDetail = ref(null)
 const currentDate = ref(new Date())
 const events = ref([])
 const loading = ref(false)
+const seasonSaving = ref(false)
+
+const seasonForm = reactive({
+  name: '',
+  startDate: '',
+  endDate: ''
+})
+
+const gameForm = reactive({
+  opponentName: '',
+  date: '',
+  time: '',
+  location: '',
+  notes: ''
+})
+
+const activeSeason = computed(() => scheduleStore.currentSeason())
 
 // Use teams from store
 const teams = computed(() => teamStore.userTeams)
@@ -616,12 +741,14 @@ const calendarDays = computed(() => {
   for (let day = 1; day <= daysInMonth.value; day++) {
     const dateStr = `${currentYear.value}-${String(currentMonth.value + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
     const dayEvents = events.value.filter(event => event.date === dateStr)
+    const season = activeSeason.value
     
     days.push({
       day,
       isCurrentMonth: true,
       date: dateStr,
       events: dayEvents,
+      inSeason: !season || (dateStr >= season.start_date && dateStr <= season.end_date),
       isToday: new Date().toDateString() === new Date(currentYear.value, currentMonth.value, day).toDateString()
     })
   }
@@ -650,7 +777,7 @@ const upcomingEvents = computed(() => {
         month: 'short',
         day: 'numeric'
       }),
-      time: event.time ? new Date('2000-01-01T' + event.time).toLocaleTimeString('en-US', {
+      displayTime: event.time ? new Date('2000-01-01T' + String(event.time).slice(0, 8)).toLocaleTimeString('en-US', {
         hour: 'numeric',
         minute: '2-digit'
       }) : (event.all_day ? 'All Day' : 'No time specified')
@@ -751,6 +878,7 @@ const getTodayDate = () => {
 }
 
 const openAddAvailabilityModal = () => {
+  editingEvent.value = null
   // Reset the form first
   resetFormForType()
   // Set today as default start date
@@ -824,7 +952,73 @@ const resetFormForType = () => {
   }
 }
 
+const resetGameForm = () => {
+  gameForm.opponentName = ''
+  gameForm.date = getTodayDate()
+  gameForm.time = ''
+  gameForm.location = ''
+  gameForm.notes = ''
+}
+
+const openAddGameModal = () => {
+  editingGame.value = null
+  resetGameForm()
+  if (activeSeason.value?.start_date && getTodayDate() < activeSeason.value.start_date) {
+    gameForm.date = activeSeason.value.start_date
+  }
+  showGameModal.value = true
+}
+
+const closeGameModal = () => {
+  showGameModal.value = false
+  editingGame.value = null
+  resetGameForm()
+}
+
+const fillSeasonForm = (season) => {
+  seasonForm.name = season?.name || ''
+  seasonForm.startDate = season?.start_date || ''
+  seasonForm.endDate = season?.end_date || ''
+}
+
+const saveSeasonWindow = async () => {
+  const teamId = viewingAsTeamStore.selectedTeamId
+  if (!teamId) return
+  seasonSaving.value = true
+  const result = await scheduleStore.saveSeason(teamId, seasonForm, activeSeason.value?.id || null)
+  seasonSaving.value = false
+  if (!result.error) {
+    fillSeasonForm(scheduleStore.currentSeason())
+  }
+}
+
+const saveGame = async () => {
+  const teamId = viewingAsTeamStore.selectedTeamId
+  if (!teamId) return
+  loading.value = true
+  const season = scheduleStore.seasons.find(item => item.start_date <= gameForm.date && item.end_date >= gameForm.date)
+  const result = await scheduleStore.saveGame(teamId, {
+    ...gameForm,
+    seasonId: season?.id || activeSeason.value?.id || null
+  }, editingGame.value?.id || null)
+  loading.value = false
+  if (!result.error) {
+    closeGameModal()
+    await loadTeamCalendar()
+  }
+}
+
 const editEvent = (event) => {
+  if (event.kind === 'game') {
+    editingGame.value = event
+    gameForm.opponentName = event.opponent_name || ''
+    gameForm.date = event.date || ''
+    gameForm.time = event.time && event.time.length >= 5 ? event.time.slice(0, 5) : (event.time || '')
+    gameForm.location = event.location || ''
+    gameForm.notes = event.notes || ''
+    showGameModal.value = true
+    return
+  }
   editingEvent.value = event
   Object.keys(eventForm).forEach(key => {
     if (key === 'startDate') {
@@ -844,10 +1038,12 @@ const editEvent = (event) => {
 const deleteEvent = async (event) => {
   if (confirm('Are you sure you want to delete this event?')) {
     try {
-      const result = await teamStore.deleteTeamAvailability(event.id)
+      const result = event.kind === 'game'
+        ? await scheduleStore.deleteGame(viewingAsTeamStore.selectedTeamId, event.id)
+        : await teamStore.deleteTeamAvailability(event.id)
       if (result.error) throw result.error
       
-      events.value = events.value.filter(e => e.id !== event.id)
+      events.value = events.value.filter(e => !(e.id === event.id && e.kind === event.kind))
       
       // Close event detail modal if open
       if (showEventDetailModal.value && selectedEventForDetail.value?.id === event.id) {
@@ -1015,9 +1211,28 @@ const getEventTitle = (type, teamName) => {
     case 'available': return `Available to Host - ${teamName}`
     case 'travel': return `Available to Travel - ${teamName}`
     case 'unavailable': return `Unavailable - ${teamName}`
+    case 'game': return `Game`
     default: return teamName
   }
 }
+
+const formatDateLong = (dateStr) => {
+  const [year, month, day] = dateStr.split('-').map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  })
+}
+
+const mapGameEvent = (game, teamName) => ({
+  ...game,
+  kind: 'game',
+  type: 'game',
+  team: teamName,
+  title: `Game vs ${game.opponent_name}`,
+  all_day: !game.time
+})
 
 const loadTeamCalendar = async () => {
   try {
@@ -1026,24 +1241,34 @@ const loadTeamCalendar = async () => {
     
     // Only load calendar for the selected viewing team
     if (!viewingAsTeamStore.selectedTeamId) {
+      fillSeasonForm(null)
       loading.value = false
       return
     }
     
-    const result = await teamStore.getTeamAvailability(viewingAsTeamStore.selectedTeamId)
+    const teamId = viewingAsTeamStore.selectedTeamId
+    const [result] = await Promise.all([
+      teamStore.getTeamAvailability(teamId),
+      scheduleStore.loadTeamSchedule(teamId)
+    ])
     if (result.error) {
-      console.error('Error loading calendar for team:', viewingAsTeamStore.selectedTeamId, result.error)
+      console.error('Error loading calendar for team:', teamId, result.error)
       loading.value = false
       return
     }
+
+    fillSeasonForm(scheduleStore.currentSeason())
     
+    const teamName = viewingAsTeamStore.selectedTeam.name
     const teamEvents = result.data.map(availability => ({
       ...availability,
-      team: viewingAsTeamStore.selectedTeam.name,
-      title: getEventTitle(availability.type, viewingAsTeamStore.selectedTeam.name)
+      kind: 'availability',
+      team: teamName,
+      title: getEventTitle(availability.type, teamName)
     }))
+    const gameEvents = scheduleStore.games.map(game => mapGameEvent(game, teamName))
     
-    events.value = teamEvents
+    events.value = [...teamEvents, ...gameEvents]
   } catch (error) {
     console.error('Error loading team calendar:', error)
     notificationStore.error('Loading Failed', 'Failed to load calendar data')
@@ -1068,7 +1293,8 @@ const getEventTypeClass = (type) => {
   const classes = {
     available: 'bg-green-100 text-green-800 border-green-200',
     travel: 'bg-blue-100 text-blue-800 border-blue-200',
-    unavailable: 'bg-red-100 text-red-800 border-red-200'
+    unavailable: 'bg-red-100 text-red-800 border-red-200',
+    game: 'bg-purple-100 text-purple-800 border-purple-200'
   }
   return classes[type] || classes.available
 }
