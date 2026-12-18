@@ -38,6 +38,7 @@
               <span class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-full text-sm font-medium backdrop-blur-sm transition-all duration-200 cursor-default">🏀 Basketball</span>
               <span class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-full text-sm font-medium backdrop-blur-sm transition-all duration-200 cursor-default">🏈 Football</span>
               <span class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-full text-sm font-medium backdrop-blur-sm transition-all duration-200 cursor-default">⚽ Soccer</span>
+              <span class="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-full text-sm font-medium backdrop-blur-sm transition-all duration-200 cursor-default">🏑 Field Hockey</span>
             </div>
           </div>
         </div>

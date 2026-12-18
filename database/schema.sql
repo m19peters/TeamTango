@@ -21,7 +21,8 @@ INSERT INTO public.sports (name) VALUES
   ('Soccer'),
   ('Lacrosse'),
   ('Softball'),
-  ('Volleyball')
+  ('Volleyball'),
+  ('Field Hockey')
 ON CONFLICT (name) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
@@ -49,8 +50,8 @@ CREATE TABLE IF NOT EXISTS public.teams (
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
   name VARCHAR(100) NOT NULL,
   sport_id UUID REFERENCES public.sports(id),
-  age_group VARCHAR(10),
-  skill_level VARCHAR(20) CHECK (skill_level IN ('Beginner', 'Intermediate', 'Advanced', 'Elite')) NOT NULL,
+  age_group VARCHAR(40),
+  skill_level VARCHAR(40) NOT NULL,
   phone VARCHAR(20),
   city VARCHAR(50),
   state VARCHAR(2),
@@ -568,3 +569,28 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- Existing databases created before sport-specific labels still need wider columns.
+ALTER TABLE public.teams
+  ALTER COLUMN age_group TYPE VARCHAR(40);
+
+DO $$
+DECLARE
+  constraint_name text;
+BEGIN
+  FOR constraint_name IN
+    SELECT con.conname
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+    WHERE nsp.nspname = 'public'
+      AND rel.relname = 'teams'
+      AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) ILIKE '%skill_level%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.teams DROP CONSTRAINT %I', constraint_name);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.teams
+  ALTER COLUMN skill_level TYPE VARCHAR(40);

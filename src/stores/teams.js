@@ -4,6 +4,7 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 import { geocodeAddress } from '../services/geocoding.js'
+import { skillDistance } from '../data/sportOptions.js'
 
 export const useTeamStore = defineStore('teams', () => {
   // State
@@ -1022,7 +1023,8 @@ export const useTeamStore = defineStore('teams', () => {
         'Track': '🏃',
         'Wrestling': '🤼',
         'Lacrosse': '🥍',
-        'Softball': '🥎'
+        'Softball': '🥎',
+        'Field Hockey': '🏑'
       }
       return sportIcons[sportName] || '⚽'
     }
@@ -1048,10 +1050,10 @@ export const useTeamStore = defineStore('teams', () => {
       })
     } else if (yourTeam.age_group && theirTeam.age_group) {
       // Check for compatible age groups (within 1-2 years)
-      const yourAge = parseInt(yourTeam.age_group.replace(/[^\d]/g, ''))
-      const theirAge = parseInt(theirTeam.age_group.replace(/[^\d]/g, ''))
+      const yourAge = parseInt(yourTeam.age_group.replace(/[^\d]/g, ''), 10)
+      const theirAge = parseInt(theirTeam.age_group.replace(/[^\d]/g, ''), 10)
       
-      if (Math.abs(yourAge - theirAge) <= 2) {
+      if (Number.isFinite(yourAge) && Number.isFinite(theirAge) && Math.abs(yourAge - theirAge) <= 2) {
         reasons.push({
           type: 'age',
           icon: '👦',
@@ -1062,10 +1064,7 @@ export const useTeamStore = defineStore('teams', () => {
     }
 
     // Skill level compatibility
-    const skillLevels = ['Beginner', 'Intermediate', 'Advanced', 'Elite']
-    const yourSkillIndex = skillLevels.indexOf(yourTeam.skill_level)
-    const theirSkillIndex = skillLevels.indexOf(theirTeam.skill_level)
-    const skillDiff = Math.abs(yourSkillIndex - theirSkillIndex)
+    const skillDiff = skillDistance(yourTeam.sport?.name, yourTeam.skill_level, theirTeam.skill_level)
 
     if (yourTeam.skill_level === theirTeam.skill_level) {
       reasons.push({
