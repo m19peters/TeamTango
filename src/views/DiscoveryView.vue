@@ -6,7 +6,9 @@
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover Teams</h1>
-            <p class="text-gray-600 dark:text-gray-300">Find teams to play against and build connections</p>
+            <p class="text-gray-600 dark:text-gray-300">
+              {{ viewingAsTeamStore.discoveringAsTournament ? 'Find teams available for this tournament' : 'Find teams to play against and build connections' }}
+            </p>
           </div>
           
                     <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
@@ -15,11 +17,11 @@
               <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
                 Discovering as
               </label>
-              <ViewingAsTeamSelector />
+              <ViewingAsTeamSelector include-tournaments />
             </div>
             
             <!-- Show Only New Teams Toggle -->
-            <div class="flex items-center space-x-2">
+            <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex items-center space-x-2">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input 
                   type="checkbox" 
@@ -97,7 +99,7 @@
           </div>
 
           <!-- Interaction Filter -->
-          <div>
+          <div v-if="!viewingAsTeamStore.discoveringAsTournament">
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Interactions</label>
             <select v-model="advancedFilters.interactionFilter" @change="loadTeams" class="input-field">
               <option value="">All teams</option>
@@ -182,7 +184,7 @@
               </div>
 
               <!-- Like/Dislike Stats -->
-              <div class="flex items-center space-x-3 text-sm">
+              <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex items-center space-x-3 text-sm">
                 <div class="flex items-center text-green-600 dark:text-green-400">
                   <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                     <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
@@ -201,6 +203,12 @@
             <!-- Team Description -->
             <div v-if="team.description" class="mb-4">
               <p class="text-gray-600 dark:text-gray-400 text-sm">{{ team.description }}</p>
+            </div>
+
+            <div v-if="team.availableDates?.length" class="mb-4">
+              <p class="text-sm text-gray-700 dark:text-gray-300">
+                Available {{ team.availableDates.map(slot => `${slot.date} (${slot.type === 'travel' ? 'travel' : 'host'})`).join(', ') }}
+              </p>
             </div>
 
             <!-- Match Reasons -->
@@ -222,7 +230,7 @@
 
           <!-- Action Buttons -->
           <div class="p-6 pt-0">
-            <div class="flex space-x-3">
+            <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex space-x-3">
               <!-- Dislike Button -->
               <button 
                 @click="handleDislike(team)"
@@ -300,7 +308,15 @@
         <div class="flex-1 overflow-y-auto p-4 md:p-6">
           <form @submit.prevent="sendMessage" class="space-y-4">
             <!-- Your Team Display -->
-            <div v-if="viewingAsTeamStore.selectedTeam" class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
+            <div v-if="viewingAsTeamStore.selectedTournament" class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your Tournament</label>
+              <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTournament.name }}</div>
+              <div class="text-xs text-gray-500 dark:text-gray-400">
+                {{ viewingAsTeamStore.selectedTournament.start_date }} to {{ viewingAsTeamStore.selectedTournament.end_date }}
+              </div>
+            </div>
+
+            <div v-else-if="viewingAsTeamStore.selectedTeam" class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your Team</label>
               <div class="flex items-center space-x-3">
                 <div class="flex-shrink-0">
@@ -325,7 +341,7 @@
             </div>
 
             <!-- Availability Picker -->
-            <div v-if="viewingAsTeamStore.selectedTeam && selectedTeam">
+            <div v-if="!viewingAsTeamStore.discoveringAsTournament && viewingAsTeamStore.selectedTeam && selectedTeam">
               <AvailabilityPicker 
                 :team-ids="[viewingAsTeamStore.selectedTeamId, selectedTeam.id]"
                 v-model="selectedDates"
@@ -413,6 +429,8 @@ import { useMessagesStore } from '../stores/messages.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useDashboardStore } from '../stores/dashboard.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { useTournamentStore } from '../stores/tournaments.js'
+import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useRouter } from 'vue-router'
 import { calculateDistance } from '../services/geocoding.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
@@ -428,6 +446,8 @@ const messagesStore = useMessagesStore()
 const notificationStore = useNotificationStore()
 const dashboardStore = useDashboardStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const tournamentStore = useTournamentStore()
+const tournamentMessagesStore = useTournamentMessagesStore()
 const router = useRouter()
 
 // State
@@ -445,7 +465,12 @@ const confirmationData = ref({})
 // Computed
 const availableSports = computed(() => teamStore.sports.map(sport => sport.name))
 
-const viewingSportName = computed(() => viewingAsTeamStore.selectedTeam?.sport?.name || '')
+const viewingSportName = computed(() => {
+  if (viewingAsTeamStore.selectedTournament) {
+    return viewingAsTeamStore.selectedTournament.sports?.name || ''
+  }
+  return viewingAsTeamStore.selectedTeam?.sport?.name || ''
+})
 
 const discoverAgeGroups = computed(() =>
   withCurrentValue(
@@ -495,7 +520,7 @@ const getUserTeamSports = () => {
 }
 
 // Discover sorts against the team currently selected in "Discovering as"
-const getMatchTeam = () => viewingAsTeamStore.selectedTeam
+const getMatchTeam = () => viewingAsTeamStore.discoveringAsTournament ? null : viewingAsTeamStore.selectedTeam
 
 // Calculate match reasons between two teams
 const calculateMatchReasons = (theirTeam, userTeam) => {
@@ -677,6 +702,13 @@ const getRequestStatusClass = (status) => {
 
 // Check if there's an existing conversation with actual messages
 const hasExistingConversation = (team) => {
+  if (viewingAsTeamStore.discoveringAsTournament) {
+    const tournamentId = viewingAsTeamStore.selectedTournamentId
+    return tournamentMessagesStore.conversations.some(conv =>
+      conv.tournament_id === tournamentId && conv.team_id === team.id
+    )
+  }
+
   if (!messagesStore.conversations || messagesStore.conversations.length === 0) {
     return false
   }
@@ -689,6 +721,14 @@ const hasExistingConversation = (team) => {
 
 // Teams can message any other team. A like is no longer required.
 const getMessageButtonStatus = (team) => {
+  if (viewingAsTeamStore.discoveringAsTournament) {
+    const tournament = viewingAsTeamStore.selectedTournament
+    if (!tournament?.published) return null
+    if (tournamentMessagesStore.isBlocked(tournament.id, team.id)) return null
+    if (hasExistingConversation(team)) return 'pending'
+    return 'message'
+  }
+
   if (viewingAsTeamStore.selectedTeamId && messagesStore.isBlockedPair(viewingAsTeamStore.selectedTeamId, team.id)) {
     return null
   }
@@ -739,6 +779,19 @@ const handleMessageButton = async (team) => {
 const navigateToMessages = async (team) => {
   try {
     // Find the conversation for this team
+    if (viewingAsTeamStore.discoveringAsTournament) {
+      await tournamentMessagesStore.loadConversations()
+      const conversation = tournamentMessagesStore.conversations.find(conv =>
+        conv.tournament_id === viewingAsTeamStore.selectedTournamentId && conv.team_id === team.id
+      )
+      if (conversation) {
+        await router.push('/messages')
+      } else {
+        notificationStore.info('No Messages', `No message history found with ${team.name}`)
+      }
+      return
+    }
+
     await messagesStore.loadConversations()
     
     const conversation = messagesStore.sortedConversations.find(conv => 
@@ -898,6 +951,35 @@ const loadTeams = async () => {
   try {
     loading.value = true
     
+    if (viewingAsTeamStore.discoveringAsTournament) {
+      const tournament = viewingAsTeamStore.selectedTournament
+      const result = await teamStore.searchTeamsForTournament(tournament, advancedFilters.value)
+      if (result.error) throw result.error
+
+      let processedTeams = (result.data || []).map(team => ({
+        ...team,
+        stats: { like_count: 0, dislike_count: 0 },
+        matchReasons: [{
+          type: 'availability',
+          icon: '📅',
+          description: `Available during ${tournament.name}`
+        }]
+      }))
+
+      if (advancedFilters.value.teamName) {
+        const searchTerm = advancedFilters.value.teamName.toLowerCase()
+        processedTeams = processedTeams.filter(team => team.name.toLowerCase().includes(searchTerm))
+      }
+
+      teams.value = processedTeams.sort((a, b) => {
+        const aDistance = a.distance ?? 999999
+        const bDistance = b.distance ?? 999999
+        if (aDistance !== bDistance) return aDistance - bDistance
+        return a.name.localeCompare(b.name)
+      })
+      return
+    }
+
     // If no team is selected for viewing, show empty state
     if (!viewingAsTeamStore.selectedTeam) {
       teams.value = []
@@ -987,6 +1069,8 @@ const loadTeams = async () => {
 const loadUserData = async () => {
   try {
     await teamStore.loadUserTeams()
+    await tournamentStore.loadMyTournaments()
+    viewingAsTeamStore.validateSelection()
     yourTeams.value = teamStore.activeTeams
 
     const result = await teamStore.getMatchRequests('all')
@@ -1006,6 +1090,25 @@ const sendMessage = async () => {
     // Store team name before closing modal (to avoid null reference)
     const targetTeamName = selectedTeam.value?.name || 'the team'
     
+    if (viewingAsTeamStore.discoveringAsTournament) {
+      const tournament = viewingAsTeamStore.selectedTournament
+      if (!tournament?.published) {
+        notificationStore.error('Tournament Not Published', 'Publish this tournament before messaging teams.')
+        return
+      }
+      const invite = messageData.value.message.trim() || `We would like ${selectedTeam.value.name} to consider ${tournament.name}.`
+      const result = await tournamentMessagesStore.startConversation(
+        tournament.id,
+        selectedTeam.value.id,
+        `${invite}\n\nTournament dates: ${tournament.start_date} to ${tournament.end_date}`
+      )
+      if (result.error) throw result.error
+      notificationStore.success('Message Sent! 🎉', `Your message has been sent to ${targetTeamName}.`)
+      closeMessageModal()
+      router.push('/messages')
+      return
+    }
+
     // Use the selected viewing team as the requesting team
     if (!viewingAsTeamStore.selectedTeamId) {
       notificationStore.error('No Team Selected', 'Please select a team to view as first.')
@@ -1105,7 +1208,8 @@ onMounted(async () => {
     loadUserData(),
     interactionsStore.initialize(),
     messagesStore.loadConversations(),
-    messagesStore.loadBlocks()
+    messagesStore.loadBlocks(),
+    tournamentMessagesStore.loadConversations()
   ])
   await loadTeams()
 })
@@ -1117,10 +1221,11 @@ const messagePreview = computed(() => {
 })
 
 // Watch for viewing team changes and reload teams
-watch(() => viewingAsTeamStore.selectedTeamId, () => {
+watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], () => {
   loadTeams()
   messagesStore.loadConversations()
   messagesStore.loadBlocks()
+  tournamentMessagesStore.loadConversations()
 }, { immediate: false })
 </script>
 

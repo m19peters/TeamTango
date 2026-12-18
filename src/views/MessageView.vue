@@ -4,6 +4,8 @@ import { useMessagesStore } from '../stores/messages.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { useTournamentStore } from '../stores/tournaments.js'
+import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import MessageDisplay from '../components/MessageDisplay.vue'
@@ -22,6 +24,8 @@ const messagesStore = useMessagesStore()
 const teamStore = useTeamStore()
 const authStore = useAuthStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const tournamentStore = useTournamentStore()
+const tournamentMessagesStore = useTournamentMessagesStore()
 const notificationStore = useNotificationStore()
 
 // Local state
@@ -36,23 +40,44 @@ const showMobileChat = ref(false)
 
 // Computed properties
 const conversations = computed(() => {
-  // Filter conversations to only show those involving the selected viewing team
+  if (viewingAsTeamStore.discoveringAsTournament) {
+    return tournamentMessagesStore.conversations.filter(conv =>
+      conv.tournament_id === viewingAsTeamStore.selectedTournamentId
+    )
+  }
+
   if (!viewingAsTeamStore.selectedTeamId) return []
-  
-  return messagesStore.sortedConversations.filter(conv => 
-    conv.requesting_team_id === viewingAsTeamStore.selectedTeamId || 
+
+  const teamConversations = messagesStore.sortedConversations.filter(conv =>
+    conv.requesting_team_id === viewingAsTeamStore.selectedTeamId ||
     conv.target_team_id === viewingAsTeamStore.selectedTeamId
   )
+  const tournamentConversations = tournamentMessagesStore.conversations.filter(conv =>
+    conv.team_id === viewingAsTeamStore.selectedTeamId
+  )
+
+  return [...teamConversations, ...tournamentConversations].sort((a, b) => {
+    return new Date(b.last_activity_at) - new Date(a.last_activity_at)
+  })
 })
 
 const currentConversation = computed(() => messagesStore.currentConversation)
-const currentMessages = computed(() => messagesStore.currentMessages)
+const currentMessages = computed(() => {
+  const conversation = messagesStore.currentConversation
+  if (!conversation) return []
+  if (conversation.kind === 'tournament') {
+    return tournamentMessagesStore.messagesFor(conversation.id)
+  }
+  return messagesStore.currentMessages
+})
 const unreadCount = computed(() => {
-  // Calculate unread count for the selected team
-  if (!viewingAsTeamStore.selectedTeamId) return 0
-  
   return conversations.value.reduce((total, conv) => {
-    // Count unread messages for the selected team
+    if (conv.kind === 'tournament') {
+      if (viewingAsTeamStore.discoveringAsTournament) {
+        return total + (conv.tournament_unread_count || 0)
+      }
+      return total + (conv.team_unread_count || 0)
+    }
     if (conv.requesting_team_id === viewingAsTeamStore.selectedTeamId) {
       return total + (conv.requesting_team_unread_count || 0)
     } else if (conv.target_team_id === viewingAsTeamStore.selectedTeamId) {
@@ -61,6 +86,27 @@ const unreadCount = computed(() => {
     return total
   }, 0)
 })
+
+const isTournamentConversation = (conversation) => conversation?.kind === 'tournament'
+
+const viewerSide = (conversation) => {
+  if (!isTournamentConversation(conversation)) return null
+  return viewingAsTeamStore.discoveringAsTournament ? 'tournament' : 'team'
+}
+
+const conversationStartedByViewer = (conversation) => {
+  if (isTournamentConversation(conversation)) {
+    return conversation.started_by === viewerSide(conversation)
+  }
+  return conversation.requesting_team_id === getUserTeamId(conversation)
+}
+
+const messageSentByViewer = (message, conversation) => {
+  if (isTournamentConversation(conversation)) {
+    return message.sender_side === viewerSide(conversation)
+  }
+  return message.sender_team_id === getUserTeamId(conversation)
+}
 
 // Helper functions
 const formatTime = (timestamp) => {
@@ -90,6 +136,22 @@ const formatMessageTime = (timestamp) => {
 }
 
 const getOtherTeam = (conversation) => {
+  if (isTournamentConversation(conversation)) {
+    if (viewingAsTeamStore.discoveringAsTournament) {
+      return {
+        id: conversation.team_id,
+        name: conversation.team_name,
+        sport: conversation.team_sport,
+        active: conversation.team_active
+      }
+    }
+    return {
+      id: conversation.tournament_id,
+      name: conversation.tournament_name,
+      sport: 'Tournament',
+      active: true
+    }
+  }
   return messagesStore.getOtherTeamFromConversation(conversation)
 }
 
@@ -99,6 +161,11 @@ const getUserTeamId = (conversation) => {
 }
 
 const getUnreadCount = (conversation) => {
+  if (isTournamentConversation(conversation)) {
+    return viewingAsTeamStore.discoveringAsTournament
+      ? conversation.tournament_unread_count || 0
+      : conversation.team_unread_count || 0
+  }
   const userTeamId = getUserTeamId(conversation)
   return userTeamId === conversation.requesting_team_id 
     ? conversation.requesting_team_unread_count || 0
@@ -106,7 +173,13 @@ const getUnreadCount = (conversation) => {
 }
 
 const selectConversation = async (conversation) => {
-  await messagesStore.setCurrentConversation(conversation)
+  if (isTournamentConversation(conversation)) {
+    messagesStore.currentConversation = conversation
+    await tournamentMessagesStore.loadMessages(conversation.id)
+    await tournamentMessagesStore.markRead(conversation, viewerSide(conversation))
+  } else {
+    await messagesStore.setCurrentConversation(conversation)
+  }
   showMobileChat.value = true
   await nextTick()
   scrollToBottom()
@@ -130,37 +203,51 @@ const submitReport = async () => {
   }
 
   reporting.value = true
-  const result = await messagesStore.reportConversation(
-    currentConversation.value,
-    viewingAsTeamStore.selectedTeamId,
-    reportReason.value,
-    reportDetails.value
-  )
+  const result = isTournamentConversation(currentConversation.value)
+    ? await tournamentMessagesStore.reportConversation(
+      currentConversation.value,
+      viewerSide(currentConversation.value),
+      reportReason.value,
+      reportDetails.value
+    )
+    : await messagesStore.reportConversation(
+      currentConversation.value,
+      viewingAsTeamStore.selectedTeamId,
+      reportReason.value,
+      reportDetails.value
+    )
   reporting.value = false
   if (!result.error) {
     showReportModal.value = false
     showMobileChat.value = false
+    messagesStore.setCurrentConversation(null)
   }
 }
 
 const sendMessage = async () => {
-  if (!newMessage.value.trim() || !currentConversation.value || messagesStore.sendingMessage) {
+  if (!newMessage.value.trim() || !currentConversation.value || messagesStore.sendingMessage || tournamentMessagesStore.sendingMessage) {
     return
   }
 
   const conversation = currentConversation.value
-  const userTeamId = getUserTeamId(conversation)
-  const otherTeam = getOtherTeam(conversation)
 
-  // Format message with embedded dates
-  const formattedMessage = formatMessageWithDates(newMessage.value.trim(), selectedDates.value)
-
-  await messagesStore.sendMessage(
-    conversation.match_request_id,
-    userTeamId,
-    otherTeam.id,
-    formattedMessage
-  )
+  if (isTournamentConversation(conversation)) {
+    await tournamentMessagesStore.sendMessage(
+      conversation.id,
+      viewerSide(conversation),
+      newMessage.value.trim()
+    )
+  } else {
+    const userTeamId = getUserTeamId(conversation)
+    const otherTeam = getOtherTeam(conversation)
+    const formattedMessage = formatMessageWithDates(newMessage.value.trim(), selectedDates.value)
+    await messagesStore.sendMessage(
+      conversation.match_request_id,
+      userTeamId,
+      otherTeam.id,
+      formattedMessage
+    )
+  }
 
   // Clear form
   newMessage.value = ''
@@ -185,7 +272,10 @@ const handleKeyPress = (event) => {
 // Lifecycle
 onMounted(async () => {
   await teamStore.loadUserTeams()
+  await tournamentStore.loadMyTournaments()
+  viewingAsTeamStore.validateSelection()
   messagesStore.initialize()
+  await tournamentMessagesStore.loadConversations()
 })
 
 onUnmounted(() => {
@@ -204,7 +294,7 @@ const messagePreview = computed(() => {
 })
 
 // Watch for viewing team changes and close current conversation
-watch(() => viewingAsTeamStore.selectedTeamId, () => {
+watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], () => {
   // Close current conversation when team changes
   messagesStore.setCurrentConversation(null)
   showMobileChat.value = false
@@ -222,7 +312,9 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Team Messages</h1>
-            <p class="text-gray-600 dark:text-gray-300">Communicate with other teams</p>
+            <p class="text-gray-600 dark:text-gray-300">
+              {{ viewingAsTeamStore.discoveringAsTournament ? 'Messages for this tournament' : 'Communicate with other teams' }}
+            </p>
           </div>
           
           <!-- Viewing As Team Selector -->
@@ -230,7 +322,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
             <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
               Messaging as
             </label>
-            <ViewingAsTeamSelector />
+            <ViewingAsTeamSelector include-tournaments />
           </div>
         </div>
       </div>
@@ -327,7 +419,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                       </div>
                       
                       <p class="text-xs text-gray-600 dark:text-gray-400 mb-1">
-                        {{ getOtherTeam(conversation).sport }} • {{ conversation.status }}
+                        {{ getOtherTeam(conversation).sport }}<template v-if="conversation.status"> • {{ conversation.status }}</template>
                         <span v-if="!getOtherTeam(conversation).active" class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
                           Team Inactive
                         </span>
@@ -382,7 +474,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                       {{ getOtherTeam(currentConversation).name }}
                     </h3>
                     <p class="text-sm text-gray-600 dark:text-gray-400">
-                      {{ getOtherTeam(currentConversation).sport }} • {{ currentConversation.status }}
+                      {{ getOtherTeam(currentConversation).sport }}<template v-if="currentConversation.status"> • {{ currentConversation.status }}</template>
                       <span v-if="!getOtherTeam(currentConversation).active" class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
                         Team Inactive
                       </span>
@@ -404,27 +496,27 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                 
                 <!-- Initial Message -->
                 <div v-if="currentConversation.initial_message" class="flex"
-                     :class="currentConversation.requesting_team_id === getUserTeamId(currentConversation) ? 'justify-end' : 'justify-start'">
+                     :class="conversationStartedByViewer(currentConversation) ? 'justify-end' : 'justify-start'">
                   <div class="max-w-xs lg:max-w-md">
                                          <!-- Sender Label -->
                      <div class="text-xs text-gray-500 dark:text-gray-400 mb-1 px-1 flex items-center"
-                          :class="currentConversation.requesting_team_id === getUserTeamId(currentConversation) ? 'justify-end' : 'justify-start'">
+                          :class="conversationStartedByViewer(currentConversation) ? 'justify-end' : 'justify-start'">
                        <svg class="w-3 h-3 mr-1 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-3.582 8-8 8a8.962 8.962 0 01-4.5-1.207L3 21l2.207-5.5A8.962 8.962 0 013 12c0-4.418 3.582-8 8-8s8 3.582 8 8z" />
                        </svg>
-                       {{ currentConversation.requesting_team_id === getUserTeamId(currentConversation) ? 'You' : currentConversation.requesting_team_name }}
+                       {{ conversationStartedByViewer(currentConversation) ? 'You' : getOtherTeam(currentConversation).name }}
                        <span class="opacity-75 ml-1">started this conversation</span>
                      </div>
                     
                     <!-- Message Bubble -->
                     <div class="px-4 py-2 rounded-lg border-2"
-                         :class="currentConversation.requesting_team_id === getUserTeamId(currentConversation) 
+                         :class="conversationStartedByViewer(currentConversation) 
                            ? 'bg-blue-500 text-white rounded-br-sm border-blue-500' 
                            : 'bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 border-gray-300 dark:border-slate-600 rounded-bl-sm'">
                       
                       <MessageDisplay 
                         :message="currentConversation.initial_message" 
-                        :variant="currentConversation.requesting_team_id === getUserTeamId(currentConversation) ? 'sent' : 'received'"
+                        :variant="conversationStartedByViewer(currentConversation) ? 'sent' : 'received'"
                       />
                       
                       <!-- Timestamp -->
@@ -448,18 +540,18 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
 
                 <!-- Messages -->
                 <div v-for="message in currentMessages" :key="message.id" class="flex"
-                     :class="message.sender_team_id === getUserTeamId(currentConversation) ? 'justify-end' : 'justify-start'">
+                     :class="messageSentByViewer(message, currentConversation) ? 'justify-end' : 'justify-start'">
                   
                   <div class="max-w-xs lg:max-w-md">
                     <!-- Sender Label -->
                     <div class="text-xs text-gray-500 dark:text-gray-400 mb-1 px-1"
-                         :class="message.sender_team_id === getUserTeamId(currentConversation) ? 'text-right' : 'text-left'">
-                      {{ message.sender_team_id === getUserTeamId(currentConversation) ? 'You' : getOtherTeam(currentConversation).name }}
+                         :class="messageSentByViewer(message, currentConversation) ? 'text-right' : 'text-left'">
+                      {{ messageSentByViewer(message, currentConversation) ? 'You' : getOtherTeam(currentConversation).name }}
                     </div>
                     
                     <!-- Message Bubble -->
                     <div class="px-4 py-2 rounded-lg"
-                         :class="message.sender_team_id === getUserTeamId(currentConversation) 
+                         :class="messageSentByViewer(message, currentConversation) 
                            ? 'bg-blue-500 text-white rounded-br-sm' 
                            : 'bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-slate-600 rounded-bl-sm'">
                       
@@ -472,7 +564,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                         <span class="text-xs opacity-75">
                           {{ formatMessageTime(message.sent_at) }}
                         </span>
-                        <svg v-if="message.sender_team_id === getUserTeamId(currentConversation) && message.is_read" 
+                        <svg v-if="messageSentByViewer(message, currentConversation) && message.is_read" 
                              class="w-3 h-3 opacity-75" 
                              fill="currentColor" viewBox="0 0 20 20">
                           <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
@@ -483,7 +575,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                 </div>
 
                 <!-- Loading indicator for new messages -->
-                <div v-if="messagesStore.sendingMessage" class="flex justify-end">
+                <div v-if="messagesStore.sendingMessage || tournamentMessagesStore.sendingMessage" class="flex justify-end">
                   <div class="max-w-xs lg:max-w-md">
                     <!-- Sender Label -->
                     <div class="text-xs text-gray-500 dark:text-gray-400 mb-1 px-1 text-right">
@@ -518,7 +610,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                 </div>
 
                 <!-- Availability Picker -->
-                <div v-if="currentConversation && getOtherTeam(currentConversation).active" class="p-3 border-b border-gray-100 dark:border-slate-700">
+                <div v-if="currentConversation && getOtherTeam(currentConversation).active && !isTournamentConversation(currentConversation)" class="p-3 border-b border-gray-100 dark:border-slate-700">
                   <AvailabilityPicker 
                     :team-ids="getConversationTeamIds(currentConversation)"
                     v-model="selectedDates"
@@ -537,7 +629,7 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
                                 style="min-height: 40px; max-height: 120px;"></textarea>
                     </div>
                     <button @click="sendMessage"
-                            :disabled="!newMessage.trim() || messagesStore.sendingMessage"
+                            :disabled="!newMessage.trim() || messagesStore.sendingMessage || tournamentMessagesStore.sendingMessage"
                             class="px-4 py-2 bg-primary-600 hover:bg-primary-700 disabled:bg-gray-300 dark:disabled:bg-slate-600 text-white rounded-lg transition-colors duration-200 flex items-center justify-center min-w-[80px]">
                       <span v-if="!messagesStore.sendingMessage">Send</span>
                       <div v-else class="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
@@ -564,9 +656,9 @@ watch(() => viewingAsTeamStore.selectedTeamId, () => {
 
     <div v-if="showReportModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Report this team</h3>
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Report this conversation</h3>
         <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
-          Reporting saves the complaint and blocks further messages between these teams.
+          Reporting saves the complaint and blocks further messages in this conversation.
         </p>
         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Reason</label>
         <select v-model="reportReason" class="input-field mb-4">

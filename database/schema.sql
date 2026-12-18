@@ -181,6 +181,50 @@ CREATE TABLE IF NOT EXISTS public.team_blocks (
 );
 
 -- ---------------------------------------------------------------------------
+-- Tournament conversations
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.tournament_conversations (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  tournament_id UUID REFERENCES public.tournaments(id) ON DELETE CASCADE NOT NULL,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  started_by VARCHAR(20) NOT NULL CHECK (started_by IN ('tournament', 'team')),
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (tournament_id, team_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.tournament_messages (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  conversation_id UUID REFERENCES public.tournament_conversations(id) ON DELETE CASCADE NOT NULL,
+  sender_side VARCHAR(20) NOT NULL CHECK (sender_side IN ('tournament', 'team')),
+  message TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  read_at TIMESTAMPTZ,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.tournament_reports (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  conversation_id UUID REFERENCES public.tournament_conversations(id) ON DELETE CASCADE NOT NULL,
+  reporter_side VARCHAR(20) NOT NULL CHECK (reporter_side IN ('tournament', 'team')),
+  reason VARCHAR(20) NOT NULL CHECK (reason IN ('spam', 'harassment', 'other')),
+  details TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (conversation_id, reporter_side)
+);
+
+CREATE TABLE IF NOT EXISTS public.tournament_blocks (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  tournament_id UUID REFERENCES public.tournaments(id) ON DELETE CASCADE NOT NULL,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  blocked_by_side VARCHAR(20) NOT NULL CHECK (blocked_by_side IN ('tournament', 'team')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (tournament_id, team_id)
+);
+
+-- ---------------------------------------------------------------------------
 -- Likes and dislikes
 -- ---------------------------------------------------------------------------
 
@@ -215,6 +259,11 @@ CREATE INDEX IF NOT EXISTS idx_team_games_date ON public.team_games(date);
 CREATE INDEX IF NOT EXISTS idx_tournaments_user_id ON public.tournaments(user_id);
 CREATE INDEX IF NOT EXISTS idx_tournaments_dates ON public.tournaments(start_date, end_date);
 CREATE INDEX IF NOT EXISTS idx_tournaments_sport_id ON public.tournaments(sport_id);
+CREATE INDEX IF NOT EXISTS idx_tournament_conversations_tournament ON public.tournament_conversations(tournament_id);
+CREATE INDEX IF NOT EXISTS idx_tournament_conversations_team ON public.tournament_conversations(team_id);
+CREATE INDEX IF NOT EXISTS idx_tournament_messages_conversation ON public.tournament_messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_tournament_blocks_tournament ON public.tournament_blocks(tournament_id);
+CREATE INDEX IF NOT EXISTS idx_tournament_blocks_team ON public.tournament_blocks(team_id);
 
 CREATE INDEX IF NOT EXISTS idx_match_requests_requesting_team ON public.match_requests(requesting_team_id);
 CREATE INDEX IF NOT EXISTS idx_match_requests_target_team ON public.match_requests(target_team_id);
@@ -266,6 +315,12 @@ CREATE TRIGGER update_team_games_updated_at
 DROP TRIGGER IF EXISTS update_tournaments_updated_at ON public.tournaments;
 CREATE TRIGGER update_tournaments_updated_at
   BEFORE UPDATE ON public.tournaments
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_tournament_conversations_updated_at ON public.tournament_conversations;
+CREATE TRIGGER update_tournament_conversations_updated_at
+  BEFORE UPDATE ON public.tournament_conversations
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
 
@@ -355,6 +410,49 @@ LEFT JOIN LATERAL (
   SELECT tm.message, tm.sent_at
   FROM public.team_messages tm
   WHERE tm.match_request_id = mr.id
+  ORDER BY tm.sent_at DESC
+  LIMIT 1
+) last_msg ON TRUE;
+
+CREATE OR REPLACE VIEW public.tournament_conversation_list
+WITH (security_invoker = true) AS
+SELECT
+  tc.id,
+  tc.tournament_id,
+  tc.team_id,
+  tc.started_by,
+  tc.message AS initial_message,
+  COALESCE(last_msg.message, tc.message) AS last_message,
+  COALESCE(last_msg.sent_at, tc.updated_at, tc.created_at) AS last_activity_at,
+  tc.created_at,
+  tournaments.name AS tournament_name,
+  tournaments.start_date,
+  tournaments.end_date,
+  teams.name AS team_name,
+  sports.name AS team_sport,
+  teams.active AS team_active,
+  (
+    SELECT COUNT(*)
+    FROM public.tournament_messages unread
+    WHERE unread.conversation_id = tc.id
+      AND unread.sender_side = 'tournament'
+      AND unread.is_read = FALSE
+  ) AS team_unread_count,
+  (
+    SELECT COUNT(*)
+    FROM public.tournament_messages unread
+    WHERE unread.conversation_id = tc.id
+      AND unread.sender_side = 'team'
+      AND unread.is_read = FALSE
+  ) AS tournament_unread_count
+FROM public.tournament_conversations tc
+JOIN public.tournaments ON tournaments.id = tc.tournament_id
+JOIN public.teams ON teams.id = tc.team_id
+LEFT JOIN public.sports ON sports.id = teams.sport_id
+LEFT JOIN LATERAL (
+  SELECT tm.message, tm.sent_at
+  FROM public.tournament_messages tm
+  WHERE tm.conversation_id = tc.id
   ORDER BY tm.sent_at DESC
   LIMIT 1
 ) last_msg ON TRUE;
@@ -561,6 +659,10 @@ ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_interactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_blocks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_blocks ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view own profile" ON public.user_profiles;
 CREATE POLICY "Users can view own profile" ON public.user_profiles
@@ -620,120 +722,222 @@ CREATE POLICY "Owners can manage tournaments" ON public.tournaments
   FOR ALL USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
-DROP POLICY IF EXISTS "Team owners can manage availability" ON public.team_availability;
-CREATE POLICY "Team owners can manage availability" ON public.team_availability
-  FOR ALL USING (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_availability.team_id
-        AND teams.user_id = auth.uid()
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_availability.team_id
-        AND teams.user_id = auth.uid()
+-- Security definer helpers avoid RLS recursion between tournaments and conversations.
+CREATE OR REPLACE FUNCTION public.is_tournament_owner(tournament_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.tournaments
+    WHERE id = tournament_uuid
+      AND user_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_published_tournament_owner(tournament_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.tournaments
+    WHERE id = tournament_uuid
+      AND user_id = auth.uid()
+      AND published = true
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.owns_team(team_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.teams
+    WHERE id = team_uuid
+      AND user_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.team_can_view_tournament(tournament_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.tournament_conversations tc
+    JOIN public.teams ON teams.id = tc.team_id
+    WHERE tc.tournament_id = tournament_uuid
+      AND teams.user_id = auth.uid()
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_tournament_owner(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_published_tournament_owner(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.owns_team(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.team_can_view_tournament(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_tournament_owner(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_published_tournament_owner(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.owns_team(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.team_can_view_tournament(UUID) TO authenticated;
+
+DROP POLICY IF EXISTS "Conversation participants can view tournament" ON public.tournaments;
+CREATE POLICY "Conversation participants can view tournament" ON public.tournaments
+  FOR SELECT USING (public.team_can_view_tournament(id));
+
+DROP POLICY IF EXISTS "Participants can view tournament conversations" ON public.tournament_conversations;
+CREATE POLICY "Participants can view tournament conversations" ON public.tournament_conversations
+  FOR SELECT USING (
+    public.is_tournament_owner(tournament_id)
+    OR public.owns_team(team_id)
+  );
+
+DROP POLICY IF EXISTS "Directors can start tournament conversations" ON public.tournament_conversations;
+CREATE POLICY "Directors can start tournament conversations" ON public.tournament_conversations
+  FOR INSERT WITH CHECK (
+    started_by = 'tournament'
+    AND public.is_published_tournament_owner(tournament_id)
+    AND NOT public.owns_team(team_id)
+    AND NOT EXISTS (
+      SELECT 1 FROM public.tournament_blocks
+      WHERE tournament_blocks.tournament_id = tournament_conversations.tournament_id
+        AND tournament_blocks.team_id = tournament_conversations.team_id
     )
   );
 
-DROP POLICY IF EXISTS "Users can view match requests for their teams" ON public.match_requests;
-CREATE POLICY "Users can view match requests for their teams" ON public.match_requests
+DROP POLICY IF EXISTS "Participants can update tournament conversations" ON public.tournament_conversations;
+CREATE POLICY "Participants can update tournament conversations" ON public.tournament_conversations
+  FOR UPDATE USING (
+    public.is_tournament_owner(tournament_id)
+    OR public.owns_team(team_id)
+  );
+
+DROP POLICY IF EXISTS "Participants can view tournament messages" ON public.tournament_messages;
+CREATE POLICY "Participants can view tournament messages" ON public.tournament_messages
   FOR SELECT USING (
     EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE (teams.id = match_requests.requesting_team_id OR teams.id = match_requests.target_team_id)
-        AND teams.user_id = auth.uid()
+      SELECT 1
+      FROM public.tournament_conversations tc
+      WHERE tc.id = tournament_messages.conversation_id
+        AND (
+          public.is_tournament_owner(tc.tournament_id)
+          OR public.owns_team(tc.team_id)
+        )
     )
   );
 
-DROP POLICY IF EXISTS "Users can create match requests from their teams" ON public.match_requests;
-CREATE POLICY "Users can create match requests from their teams" ON public.match_requests
+DROP POLICY IF EXISTS "Participants can send tournament messages" ON public.tournament_messages;
+CREATE POLICY "Participants can send tournament messages" ON public.tournament_messages
   FOR INSERT WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = match_requests.requesting_team_id
-        AND teams.user_id = auth.uid()
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM public.team_blocks
-      WHERE (blocker_team_id = match_requests.requesting_team_id AND blocked_team_id = match_requests.target_team_id)
-         OR (blocker_team_id = match_requests.target_team_id AND blocked_team_id = match_requests.requesting_team_id)
+      SELECT 1
+      FROM public.tournament_conversations tc
+      WHERE tc.id = tournament_messages.conversation_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.tournament_blocks
+          WHERE tournament_blocks.tournament_id = tc.tournament_id
+            AND tournament_blocks.team_id = tc.team_id
+        )
+        AND (
+          (
+            tournament_messages.sender_side = 'tournament'
+            AND public.is_tournament_owner(tc.tournament_id)
+          )
+          OR (
+            tournament_messages.sender_side = 'team'
+            AND public.owns_team(tc.team_id)
+          )
+        )
     )
   );
 
-DROP POLICY IF EXISTS "Users can update match requests for their teams" ON public.match_requests;
-CREATE POLICY "Users can update match requests for their teams" ON public.match_requests
+DROP POLICY IF EXISTS "Receivers can mark tournament messages read" ON public.tournament_messages;
+CREATE POLICY "Receivers can mark tournament messages read" ON public.tournament_messages
   FOR UPDATE USING (
     EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE (teams.id = match_requests.requesting_team_id OR teams.id = match_requests.target_team_id)
-        AND teams.user_id = auth.uid()
+      SELECT 1
+      FROM public.tournament_conversations tc
+      WHERE tc.id = tournament_messages.conversation_id
+        AND (
+          (
+            tournament_messages.sender_side = 'tournament'
+            AND public.owns_team(tc.team_id)
+          )
+          OR (
+            tournament_messages.sender_side = 'team'
+            AND public.is_tournament_owner(tc.tournament_id)
+          )
+        )
     )
   );
 
-DROP POLICY IF EXISTS "Users can view messages for their teams" ON public.team_messages;
-CREATE POLICY "Users can view messages for their teams" ON public.team_messages
+DROP POLICY IF EXISTS "Participants can view tournament reports" ON public.tournament_reports;
+CREATE POLICY "Participants can view tournament reports" ON public.tournament_reports
   FOR SELECT USING (
     EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE (teams.id = team_messages.sender_team_id OR teams.id = team_messages.receiver_team_id)
-        AND teams.user_id = auth.uid()
+      SELECT 1
+      FROM public.tournament_conversations tc
+      WHERE tc.id = tournament_reports.conversation_id
+        AND (
+          (
+            tournament_reports.reporter_side = 'tournament'
+            AND public.is_tournament_owner(tc.tournament_id)
+          )
+          OR (
+            tournament_reports.reporter_side = 'team'
+            AND public.owns_team(tc.team_id)
+          )
+        )
     )
   );
 
-DROP POLICY IF EXISTS "Users can send messages from their teams" ON public.team_messages;
-CREATE POLICY "Users can send messages from their teams" ON public.team_messages
+DROP POLICY IF EXISTS "Participants can report tournament conversations" ON public.tournament_reports;
+CREATE POLICY "Participants can report tournament conversations" ON public.tournament_reports
   FOR INSERT WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_messages.sender_team_id
-        AND teams.user_id = auth.uid()
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM public.team_blocks
-      WHERE (blocker_team_id = team_messages.sender_team_id AND blocked_team_id = team_messages.receiver_team_id)
-         OR (blocker_team_id = team_messages.receiver_team_id AND blocked_team_id = team_messages.sender_team_id)
+      SELECT 1
+      FROM public.tournament_conversations tc
+      WHERE tc.id = tournament_reports.conversation_id
+        AND (
+          (
+            tournament_reports.reporter_side = 'tournament'
+            AND public.is_tournament_owner(tc.tournament_id)
+          )
+          OR (
+            tournament_reports.reporter_side = 'team'
+            AND public.owns_team(tc.team_id)
+          )
+        )
     )
   );
 
-DROP POLICY IF EXISTS "Users can view own team reports" ON public.team_reports;
-CREATE POLICY "Users can view own team reports" ON public.team_reports
+DROP POLICY IF EXISTS "Participants can view tournament blocks" ON public.tournament_blocks;
+CREATE POLICY "Participants can view tournament blocks" ON public.tournament_blocks
   FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_reports.reporter_team_id
-        AND teams.user_id = auth.uid()
-    )
+    public.is_tournament_owner(tournament_id)
+    OR public.owns_team(team_id)
   );
 
-DROP POLICY IF EXISTS "Users can report from their teams" ON public.team_reports;
-CREATE POLICY "Users can report from their teams" ON public.team_reports
+DROP POLICY IF EXISTS "Participants can block tournament conversations" ON public.tournament_blocks;
+CREATE POLICY "Participants can block tournament conversations" ON public.tournament_blocks
   FOR INSERT WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_reports.reporter_team_id
-        AND teams.user_id = auth.uid()
+    (
+      tournament_blocks.blocked_by_side = 'tournament'
+      AND public.is_tournament_owner(tournament_id)
     )
-  );
-
-DROP POLICY IF EXISTS "Users can view blocks for their teams" ON public.team_blocks;
-CREATE POLICY "Users can view blocks for their teams" ON public.team_blocks
-  FOR SELECT USING (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE (teams.id = team_blocks.blocker_team_id OR teams.id = team_blocks.blocked_team_id)
-        AND teams.user_id = auth.uid()
-    )
-  );
-
-DROP POLICY IF EXISTS "Users can block from their teams" ON public.team_blocks;
-CREATE POLICY "Users can block from their teams" ON public.team_blocks
-  FOR INSERT WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.teams
-      WHERE teams.id = team_blocks.blocker_team_id
-        AND teams.user_id = auth.uid()
+    OR (
+      tournament_blocks.blocked_by_side = 'team'
+      AND public.owns_team(team_id)
     )
   );
 
@@ -808,6 +1012,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.team_interactions TO authenticate
 GRANT SELECT, INSERT ON public.team_reports TO authenticated;
 GRANT SELECT, INSERT ON public.team_blocks TO authenticated;
 GRANT SELECT ON public.team_conversations TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.tournament_conversations TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.tournament_messages TO authenticated;
+GRANT SELECT, INSERT ON public.tournament_reports TO authenticated;
+GRANT SELECT, INSERT ON public.tournament_blocks TO authenticated;
+GRANT SELECT ON public.tournament_conversation_list TO authenticated;
 GRANT SELECT ON public.team_interaction_stats TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.teams_within_distance(
   DOUBLE PRECISION,
@@ -884,6 +1093,20 @@ BEGIN
       AND tablename = 'team_messages'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.team_messages;
+  END IF;
+END;
+$$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'tournament_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.tournament_messages;
   END IF;
 END;
 $$;

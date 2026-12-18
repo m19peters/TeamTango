@@ -8,6 +8,8 @@ import { useTeamStore } from './stores/teams.js'
 import { useInteractionsStore } from './stores/interactions.js'
 import { useDashboardStore } from './stores/dashboard.js'
 import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
+import { useTournamentStore } from './stores/tournaments.js'
+import { useTournamentMessagesStore } from './stores/tournamentMessages.js'
 import { useRouter } from 'vue-router'
 import Toast from './components/Toast.vue'
 import ViewingAsTeamSelector from './components/ViewingAsTeamSelector.vue'
@@ -20,6 +22,8 @@ const teamStore = useTeamStore()
 const interactionsStore = useInteractionsStore()
 const dashboardStore = useDashboardStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const tournamentStore = useTournamentStore()
+const tournamentMessagesStore = useTournamentMessagesStore()
 const router = useRouter()
 
 // Mobile logout confirmation
@@ -47,14 +51,17 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
   if (isAuthenticated) {
     // Load user teams first, then initialize all stores
     await teamStore.loadUserTeams()
+    await tournamentStore.loadMyTournaments()
     await themeStore.initializeTheme() // Re-initialize theme with user's database preference
     viewingAsTeamStore.initializeViewingAsTeam()
     messagesStore.initialize()
+    tournamentMessagesStore.loadConversations()
     interactionsStore.initialize()
     dashboardStore.initialize()
   } else {
     // Clear data when user logs out
     messagesStore.clearMessages()
+    tournamentMessagesStore.clear()
     interactionsStore.clearInteractions()
     dashboardStore.clearDashboard()
     viewingAsTeamStore.clearViewingAsTeam()
@@ -65,6 +72,10 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
 
 // Watch for team changes and validate viewingAsTeam selection
 watch(() => teamStore.userTeams, () => {
+  viewingAsTeamStore.validateSelection()
+}, { deep: true })
+
+watch(() => tournamentStore.tournaments, () => {
   viewingAsTeamStore.validateSelection()
 }, { deep: true })
 
@@ -153,9 +164,9 @@ onUnmounted(() => {
               <svg class="w-5 h-5 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-3.582 8-8 8a8.962 8.962 0 01-4.5-1.207L3 21l2.207-5.5A8.962 8.962 0 013 12c0-4.418 3.582-8 8-8s8 3.582 8 8z" />
               </svg>
-              <span v-if="messagesStore.unreadCount > 0" 
+              <span v-if="(messagesStore.unreadCount + tournamentMessagesStore.unreadCount) > 0" 
                     class="absolute -top-1 -right-1 inline-flex items-center justify-center px-1.5 py-0.5 text-xs font-bold leading-none text-white bg-red-500 rounded-full min-w-[16px] h-4">
-                {{ messagesStore.unreadCount > 99 ? '99+' : messagesStore.unreadCount }}
+                {{ (messagesStore.unreadCount + tournamentMessagesStore.unreadCount) > 99 ? '99+' : (messagesStore.unreadCount + tournamentMessagesStore.unreadCount) }}
               </span>
             </div>
             <span class="text-xs">Messages</span>
@@ -219,9 +230,9 @@ onUnmounted(() => {
                 class="px-3 py-2 text-sm font-medium transition-colors relative"
               >
                 Messages
-                <span v-if="messagesStore.unreadCount > 0" 
+                <span v-if="(messagesStore.unreadCount + tournamentMessagesStore.unreadCount) > 0" 
                       class="absolute -top-1 -right-1 inline-flex items-center justify-center px-1.5 py-0.5 text-xs font-bold leading-none text-white bg-red-500 rounded-full min-w-[16px] h-4">
-                  {{ messagesStore.unreadCount > 99 ? '99+' : messagesStore.unreadCount }}
+                  {{ (messagesStore.unreadCount + tournamentMessagesStore.unreadCount) > 99 ? '99+' : (messagesStore.unreadCount + tournamentMessagesStore.unreadCount) }}
                 </span>
               </router-link>
 
