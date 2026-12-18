@@ -149,6 +149,10 @@
                   <span class="font-medium text-gray-500 dark:text-gray-400">Matches:</span>
                   <span class="ml-1 text-gray-900 dark:text-gray-100">{{ team.totalMatches || 0 }}</span>
                 </div>
+                <div class="md:col-span-2">
+                  <span class="font-medium text-gray-500 dark:text-gray-400">Seasons:</span>
+                  <span class="ml-1 text-gray-900 dark:text-gray-100">{{ seasonLabel(team.id) }}</span>
+                </div>
               </div>
 
               <div v-if="team.description" class="mt-3">
@@ -264,6 +268,118 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tournaments -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-2xl font-bold text-gray-900 dark:text-gray-100">My Tournaments</h2>
+          <p class="text-gray-600 dark:text-gray-300">This account can keep more than one tournament.</p>
+        </div>
+        <button @click="openTournamentModal()" class="btn btn-primary shrink-0 w-full sm:w-auto justify-center">
+          + Add Tournament
+        </button>
+      </div>
+
+      <div v-if="tournamentStore.tournaments.length === 0" class="card text-center py-8">
+        <p class="text-gray-600 dark:text-gray-300">No tournaments yet. Add one under your teams.</p>
+      </div>
+      <div v-else class="space-y-4">
+        <article v-for="tournament in tournamentStore.tournaments" :key="tournament.id" class="card">
+          <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div>
+              <div class="flex flex-wrap items-center gap-2 mb-2">
+                <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ tournament.name }}</h3>
+                <span class="text-xs px-2 py-1 rounded" :class="tournament.published ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'">
+                  {{ tournament.published ? 'Published' : 'Draft' }}
+                </span>
+              </div>
+              <p class="text-sm text-gray-600 dark:text-gray-300">
+                {{ tournament.sports?.name || 'Sport not set' }} · {{ formatShortDate(tournament.start_date) }} to {{ formatShortDate(tournament.end_date) }}
+              </p>
+              <p v-if="tournamentLocation(tournament)" class="text-sm text-gray-600 dark:text-gray-300 mt-1">{{ tournamentLocation(tournament) }}</p>
+              <p v-if="tournament.registration" class="text-sm text-gray-700 dark:text-gray-200 mt-2">Registration: {{ tournament.registration }}</p>
+              <p v-if="tournament.details" class="text-sm text-gray-700 dark:text-gray-200 mt-2">{{ tournament.details }}</p>
+            </div>
+            <div class="flex gap-2">
+              <button class="btn btn-secondary text-sm" @click="openTournamentModal(tournament)">Edit</button>
+              <button class="btn text-sm px-3 py-2 bg-red-100 text-red-700" @click="removeTournament(tournament)">Delete</button>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <!-- Tournament Modal -->
+    <div v-if="showTournamentModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[85vh] overflow-y-auto shadow-2xl">
+        <div class="p-6">
+          <div class="flex items-center justify-between mb-6">
+            <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ editingTournamentId ? 'Edit Tournament' : 'Add Tournament' }}</h3>
+            <button @click="closeTournamentModal" class="text-gray-400 hover:text-gray-600">
+              <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          <form @submit.prevent="saveTournament" class="space-y-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Tournament name</label>
+              <input v-model="tournamentForm.name" type="text" required maxlength="120" class="input-field" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Sport</label>
+              <select v-model="tournamentForm.sportId" class="input-field">
+                <option value="">Select a sport</option>
+                <option v-for="sport in sports" :key="sport.id" :value="sport.id">{{ sport.name }}</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Starts</label>
+                <input v-model="tournamentForm.startDate" type="date" required class="input-field" />
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Ends</label>
+                <input v-model="tournamentForm.endDate" type="date" required class="input-field" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">City</label>
+                <input v-model="tournamentForm.city" type="text" maxlength="100" class="input-field" />
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">State</label>
+                <input v-model="tournamentForm.state" type="text" maxlength="100" class="input-field" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Venue</label>
+              <input v-model="tournamentForm.venue" type="text" maxlength="120" class="input-field" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Registration</label>
+              <textarea v-model="tournamentForm.registration" rows="2" class="input-field"></textarea>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Details</label>
+              <textarea v-model="tournamentForm.details" rows="3" class="input-field"></textarea>
+            </div>
+            <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+              <input v-model="tournamentForm.published" type="checkbox" class="rounded" />
+              Publish this tournament
+            </label>
+            <div class="flex space-x-3 pt-2">
+              <button type="button" class="btn btn-secondary flex-1" @click="closeTournamentModal">Cancel</button>
+              <button type="submit" class="btn btn-primary flex-1" :disabled="tournamentSaving">
+                {{ tournamentSaving ? 'Saving...' : (editingTournamentId ? 'Update Tournament' : 'Add Tournament') }}
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </div>
@@ -554,6 +670,50 @@
               ></textarea>
             </div>
 
+            <div class="border-t border-gray-200 dark:border-slate-700 pt-4">
+              <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100 mb-1">Seasons</h4>
+              <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">
+                Type a season name and choose this year or next year. A team can have more than one season.
+              </p>
+              <p v-if="!editingTeam" class="text-sm text-gray-500 dark:text-gray-400 mb-3">
+                Save the team first, then add seasons while editing it. You can also add one season now.
+              </p>
+              <div v-if="editingTeam && teamSeasons.length" class="space-y-2 mb-3">
+                <div
+                  v-for="season in teamSeasons"
+                  :key="season.id"
+                  class="flex items-center justify-between gap-2 bg-gray-50 dark:bg-slate-700 rounded-lg px-3 py-2"
+                >
+                  <span class="text-sm text-gray-900 dark:text-gray-100">{{ season.name }} · {{ season.year }}</span>
+                  <div class="flex gap-2">
+                    <button type="button" class="btn btn-secondary text-xs px-2 py-1" @click="editSeason(season)">Edit</button>
+                    <button type="button" class="btn text-xs px-2 py-1 bg-red-100 text-red-700" @click="removeSeason(season)">Delete</button>
+                  </div>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-2">
+                  <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Season</label>
+                  <input v-model="seasonForm.name" type="text" maxlength="80" class="input-field" placeholder="Fall, Winter, or another name" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Year</label>
+                  <select v-model="seasonForm.year" class="input-field">
+                    <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
+                  </select>
+                </div>
+              </div>
+              <button
+                v-if="editingTeam"
+                type="button"
+                class="btn btn-secondary mt-3"
+                :disabled="seasonSaving"
+                @click="saveTeamSeason"
+              >
+                {{ seasonSaving ? 'Saving...' : (editingSeasonId ? 'Update Season' : 'Add Season') }}
+              </button>
+            </div>
+
             <div class="flex space-x-3 pt-6 pb-4">
               <button 
                 type="button"
@@ -783,6 +943,8 @@ import { useDashboardStore } from '../stores/dashboard.js'
 import { useInteractionsStore } from '../stores/interactions.js'
 import { useMessagesStore } from '../stores/messages.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { useScheduleStore } from '../stores/schedule.js'
+import { useTournamentStore } from '../stores/tournaments.js'
 import { useRouter } from 'vue-router'
 import MessageView from './MessageView.vue'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
@@ -794,7 +956,35 @@ const dashboardStore = useDashboardStore()
 const interactionsStore = useInteractionsStore()
 const messagesStore = useMessagesStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const scheduleStore = useScheduleStore()
+const tournamentStore = useTournamentStore()
 const router = useRouter()
+
+const teamSeasons = ref([])
+const seasonsByTeam = ref({})
+const seasonSaving = ref(false)
+const editingSeasonId = ref(null)
+const seasonYears = scheduleStore.allowedSeasonYears()
+const seasonForm = reactive({
+  name: '',
+  year: seasonYears[0]
+})
+
+const showTournamentModal = ref(false)
+const editingTournamentId = ref(null)
+const tournamentSaving = ref(false)
+const tournamentForm = reactive({
+  name: '',
+  sportId: '',
+  startDate: '',
+  endDate: '',
+  city: '',
+  state: '',
+  venue: '',
+  registration: '',
+  details: '',
+  published: true
+})
 
 const showCreateModal = ref(false)
 const editingTeam = ref(null)
@@ -1063,9 +1253,122 @@ const onLogoError = (event) => {
   currentLogoUrl.value = null
 }
 
+const resetSeasonForm = () => {
+  editingSeasonId.value = null
+  seasonForm.name = ''
+  seasonForm.year = seasonYears[0]
+}
+
+const seasonLabel = (teamId) => {
+  const seasons = seasonsByTeam.value[teamId] || []
+  if (!seasons.length) return 'None yet'
+  return seasons.map(season => `${season.name} (${season.year})`).join(', ')
+}
+
+const refreshSeasons = async () => {
+  const result = await scheduleStore.loadSeasonsForTeams(teams.value.map(team => team.id))
+  const grouped = {}
+  for (const season of result.data) {
+    if (!grouped[season.team_id]) grouped[season.team_id] = []
+    grouped[season.team_id].push(season)
+  }
+  seasonsByTeam.value = grouped
+  if (editingTeam.value) {
+    teamSeasons.value = grouped[editingTeam.value.id] || []
+  }
+}
+
+const editSeason = (season) => {
+  editingSeasonId.value = season.id
+  seasonForm.name = season.name
+  seasonForm.year = season.year
+}
+
+const saveTeamSeason = async () => {
+  if (!editingTeam.value) return
+  seasonSaving.value = true
+  const result = await scheduleStore.saveSeason(editingTeam.value.id, seasonForm, editingSeasonId.value)
+  seasonSaving.value = false
+  if (!result.error) {
+    resetSeasonForm()
+    await refreshSeasons()
+  }
+}
+
+const removeSeason = async (season) => {
+  if (!editingTeam.value) return
+  if (!confirm(`Remove ${season.name}?`)) return
+  const result = await scheduleStore.deleteSeason(editingTeam.value.id, season.id)
+  if (!result.error) {
+    resetSeasonForm()
+    await refreshSeasons()
+  }
+}
+
+const resetTournamentForm = () => {
+  tournamentForm.name = ''
+  tournamentForm.sportId = ''
+  tournamentForm.startDate = ''
+  tournamentForm.endDate = ''
+  tournamentForm.city = ''
+  tournamentForm.state = ''
+  tournamentForm.venue = ''
+  tournamentForm.registration = ''
+  tournamentForm.details = ''
+  tournamentForm.published = true
+}
+
+const openTournamentModal = (tournament = null) => {
+  editingTournamentId.value = tournament?.id || null
+  if (tournament) {
+    tournamentForm.name = tournament.name || ''
+    tournamentForm.sportId = tournament.sport_id || ''
+    tournamentForm.startDate = tournament.start_date || ''
+    tournamentForm.endDate = tournament.end_date || ''
+    tournamentForm.city = tournament.city || ''
+    tournamentForm.state = tournament.state || ''
+    tournamentForm.venue = tournament.venue || ''
+    tournamentForm.registration = tournament.registration || ''
+    tournamentForm.details = tournament.details || ''
+    tournamentForm.published = tournament.published !== false
+  } else {
+    resetTournamentForm()
+  }
+  showTournamentModal.value = true
+}
+
+const closeTournamentModal = () => {
+  showTournamentModal.value = false
+  editingTournamentId.value = null
+  resetTournamentForm()
+}
+
+const saveTournament = async () => {
+  tournamentSaving.value = true
+  const result = await tournamentStore.saveTournament(tournamentForm, editingTournamentId.value)
+  tournamentSaving.value = false
+  if (!result.error) closeTournamentModal()
+}
+
+const removeTournament = async (tournament) => {
+  if (!confirm(`Remove ${tournament.name}?`)) return
+  await tournamentStore.deleteTournament(tournament.id)
+}
+
+const formatShortDate = (dateStr) => {
+  const [year, month, day] = dateStr.split('-').map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+const tournamentLocation = (tournament) => {
+  return [tournament.venue, tournament.city, tournament.state].filter(Boolean).join(', ')
+}
+
 const closeModal = () => {
   showCreateModal.value = false
   editingTeam.value = null
+  teamSeasons.value = []
+  resetSeasonForm()
   resetForm()
 }
 
@@ -1106,6 +1409,9 @@ const editTeam = (team) => {
   if (logoInput.value) {
     logoInput.value.value = ''
   }
+
+  resetSeasonForm()
+  teamSeasons.value = seasonsByTeam.value[team.id] || []
   
   // Debug: Log the form data after assignment
   console.log('Form after assignment:', { ...teamForm })
@@ -1135,6 +1441,10 @@ const saveTeam = async () => {
       if (result.error) {
         throw new Error(result.error.message)
       }
+      if (seasonForm.name.trim()) {
+        const seasonResult = await scheduleStore.saveSeason(editingTeam.value.id, seasonForm, editingSeasonId.value)
+        if (seasonResult.error) throw new Error(seasonResult.error.message)
+      }
       notificationStore.success('Team Updated', 'Your team has been successfully updated.')
     } else {
       // Create new team
@@ -1142,12 +1452,17 @@ const saveTeam = async () => {
       if (result.error) {
         throw new Error(result.error.message)
       }
+      if (seasonForm.name.trim()) {
+        const seasonResult = await scheduleStore.saveSeason(result.data.id, seasonForm)
+        if (seasonResult.error) throw new Error(seasonResult.error.message)
+      }
       notificationStore.success('Team Created', 'Your team has been successfully created.')
     }
     
     closeModal()
     // Force refresh teams after creation/update
     await teamStore.loadUserTeams()
+    await refreshSeasons()
   } catch (error) {
     console.error('Error saving team:', error)
     notificationStore.error('Save Failed', error.message)
@@ -1283,6 +1598,8 @@ const toggleLike = async (item) => {
 
 onMounted(async () => {
   await loadTeams()
+  await refreshSeasons()
+  await tournamentStore.loadMyTournaments()
   // Initialize dashboard
   dashboardStore.initialize()
 })

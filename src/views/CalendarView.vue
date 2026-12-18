@@ -6,7 +6,7 @@
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
-            <p class="text-gray-600 dark:text-gray-300">Set the season, enter games, and mark host, travel, or unavailable dates</p>
+            <p class="text-gray-600 dark:text-gray-300">Enter games and mark host, travel, or unavailable dates</p>
           </div>
           
           <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
@@ -41,39 +41,6 @@
 
     <!-- Calendar Content -->
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6 p-4">
-        <div class="space-y-4">
-          <div>
-            <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">Season window</h2>
-            <p v-if="activeSeason" class="text-sm text-gray-600 dark:text-gray-300 mt-1">
-              {{ activeSeason.name }} · {{ formatDateLong(activeSeason.start_date) }} to {{ formatDateLong(activeSeason.end_date) }}
-            </p>
-            <p v-else class="text-sm text-gray-600 dark:text-gray-300 mt-1">
-              Set the dates this team is playing. Days outside the window stay visible, and games can still be added.
-            </p>
-          </div>
-          <form class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full" @submit.prevent="saveSeasonWindow">
-            <div>
-              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Season name</label>
-              <input v-model="seasonForm.name" type="text" maxlength="80" class="input-field" placeholder="2026–27" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Starts</label>
-              <input v-model="seasonForm.startDate" type="date" class="input-field" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Ends</label>
-              <input v-model="seasonForm.endDate" type="date" class="input-field" />
-            </div>
-            <div class="flex items-end">
-              <button type="submit" class="btn btn-primary w-full" :disabled="!viewingAsTeamStore.selectedTeam || seasonSaving">
-                {{ seasonSaving ? 'Saving...' : (activeSeason ? 'Update Season' : 'Save Season') }}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-
       <!-- Calendar Navigation -->
       <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6">
         <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-slate-700">
@@ -115,7 +82,6 @@
               :class="[
                 'p-2 min-h-[80px] border border-gray-200 dark:border-slate-600 rounded',
                 day.isCurrentMonth ? 'bg-white dark:bg-slate-700' : 'bg-gray-50 dark:bg-slate-800',
-                day.isCurrentMonth && activeSeason && !day.inSeason ? 'opacity-60' : '',
                 day.isToday ? 'ring-2 ring-primary-500' : ''
               ]"
             >
@@ -675,14 +641,6 @@ const selectedEventForDetail = ref(null)
 const currentDate = ref(new Date())
 const events = ref([])
 const loading = ref(false)
-const seasonSaving = ref(false)
-
-const seasonForm = reactive({
-  name: '',
-  startDate: '',
-  endDate: ''
-})
-
 const gameForm = reactive({
   opponentName: '',
   date: '',
@@ -690,8 +648,6 @@ const gameForm = reactive({
   location: '',
   notes: ''
 })
-
-const activeSeason = computed(() => scheduleStore.currentSeason())
 
 // Use teams from store
 const teams = computed(() => teamStore.userTeams)
@@ -741,14 +697,12 @@ const calendarDays = computed(() => {
   for (let day = 1; day <= daysInMonth.value; day++) {
     const dateStr = `${currentYear.value}-${String(currentMonth.value + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
     const dayEvents = events.value.filter(event => event.date === dateStr)
-    const season = activeSeason.value
     
     days.push({
       day,
       isCurrentMonth: true,
       date: dateStr,
       events: dayEvents,
-      inSeason: !season || (dateStr >= season.start_date && dateStr <= season.end_date),
       isToday: new Date().toDateString() === new Date(currentYear.value, currentMonth.value, day).toDateString()
     })
   }
@@ -963,9 +917,6 @@ const resetGameForm = () => {
 const openAddGameModal = () => {
   editingGame.value = null
   resetGameForm()
-  if (activeSeason.value?.start_date && getTodayDate() < activeSeason.value.start_date) {
-    gameForm.date = activeSeason.value.start_date
-  }
   showGameModal.value = true
 }
 
@@ -975,31 +926,15 @@ const closeGameModal = () => {
   resetGameForm()
 }
 
-const fillSeasonForm = (season) => {
-  seasonForm.name = season?.name || ''
-  seasonForm.startDate = season?.start_date || ''
-  seasonForm.endDate = season?.end_date || ''
-}
-
-const saveSeasonWindow = async () => {
-  const teamId = viewingAsTeamStore.selectedTeamId
-  if (!teamId) return
-  seasonSaving.value = true
-  const result = await scheduleStore.saveSeason(teamId, seasonForm, activeSeason.value?.id || null)
-  seasonSaving.value = false
-  if (!result.error) {
-    fillSeasonForm(scheduleStore.currentSeason())
-  }
-}
-
 const saveGame = async () => {
   const teamId = viewingAsTeamStore.selectedTeamId
   if (!teamId) return
   loading.value = true
-  const season = scheduleStore.seasons.find(item => item.start_date <= gameForm.date && item.end_date >= gameForm.date)
+  const gameYear = Number(String(gameForm.date).slice(0, 4))
+  const season = scheduleStore.seasons.find(item => item.year === gameYear) || scheduleStore.currentSeason()
   const result = await scheduleStore.saveGame(teamId, {
     ...gameForm,
-    seasonId: season?.id || activeSeason.value?.id || null
+    seasonId: season?.id || null
   }, editingGame.value?.id || null)
   loading.value = false
   if (!result.error) {
@@ -1216,15 +1151,6 @@ const getEventTitle = (type, teamName) => {
   }
 }
 
-const formatDateLong = (dateStr) => {
-  const [year, month, day] = dateStr.split('-').map(Number)
-  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  })
-}
-
 const mapGameEvent = (game, teamName) => ({
   ...game,
   kind: 'game',
@@ -1241,7 +1167,6 @@ const loadTeamCalendar = async () => {
     
     // Only load calendar for the selected viewing team
     if (!viewingAsTeamStore.selectedTeamId) {
-      fillSeasonForm(null)
       loading.value = false
       return
     }
@@ -1257,8 +1182,6 @@ const loadTeamCalendar = async () => {
       return
     }
 
-    fillSeasonForm(scheduleStore.currentSeason())
-    
     const teamName = viewingAsTeamStore.selectedTeam.name
     const teamEvents = result.data.map(availability => ({
       ...availability,

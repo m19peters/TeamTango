@@ -25,6 +25,7 @@ const router = createRouter({
     { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true } },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
+    { path: '/tournaments', redirect: '/teams', meta: { requiresAuth: true } },
     // Redirect old dashboard URLs to teams (requires auth)
     { path: '/dashboard', redirect: '/teams', meta: { requiresAuth: true } },
     // Redirect old requests URLs to messages (requires auth)
