@@ -37,6 +37,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/tournaments/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tournaments",
+      "destination": "/index.html"
+    },
+    {
       "source": "/login",
       "destination": "/index.html"
     },

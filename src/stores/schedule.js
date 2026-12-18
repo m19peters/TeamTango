@@ -111,6 +111,26 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
+  const deleteSeason = async (teamId, seasonId) => {
+    try {
+      const { error } = await supabase
+        .from('team_seasons')
+        .delete()
+        .eq('id', seasonId)
+        .eq('team_id', teamId)
+
+      if (error) throw error
+
+      seasons.value = seasons.value.filter(season => season.id !== seasonId)
+      notificationStore.success('Season Removed', 'The season was removed. Games on those dates stay on the schedule.')
+      return { error: null }
+    } catch (error) {
+      console.error('Error deleting season:', error)
+      notificationStore.error('Delete Failed', error.message)
+      return { error }
+    }
+  }
+
   const deleteGame = async (teamId, gameId) => {
     try {
       const { error } = await supabase
@@ -137,6 +157,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     loadTeamSchedule,
     currentSeason,
     saveSeason,
+    deleteSeason,
     saveGame,
     deleteGame
   }

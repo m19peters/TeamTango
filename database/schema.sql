@@ -116,6 +116,28 @@ CREATE TABLE IF NOT EXISTS public.team_games (
 );
 
 -- ---------------------------------------------------------------------------
+-- Tournaments
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.tournaments (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  sport_id UUID REFERENCES public.sports(id),
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  city VARCHAR(100),
+  state VARCHAR(100),
+  venue VARCHAR(120),
+  registration TEXT,
+  details TEXT,
+  published BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  CONSTRAINT tournaments_dates CHECK (end_date >= start_date)
+);
+
+-- ---------------------------------------------------------------------------
 -- Match requests and messages
 -- ---------------------------------------------------------------------------
 
@@ -176,6 +198,10 @@ CREATE INDEX IF NOT EXISTS idx_team_seasons_team_id ON public.team_seasons(team_
 CREATE INDEX IF NOT EXISTS idx_team_games_team_id ON public.team_games(team_id);
 CREATE INDEX IF NOT EXISTS idx_team_games_date ON public.team_games(date);
 
+CREATE INDEX IF NOT EXISTS idx_tournaments_user_id ON public.tournaments(user_id);
+CREATE INDEX IF NOT EXISTS idx_tournaments_dates ON public.tournaments(start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_tournaments_sport_id ON public.tournaments(sport_id);
+
 CREATE INDEX IF NOT EXISTS idx_match_requests_requesting_team ON public.match_requests(requesting_team_id);
 CREATE INDEX IF NOT EXISTS idx_match_requests_target_team ON public.match_requests(target_team_id);
 CREATE INDEX IF NOT EXISTS idx_match_requests_status ON public.match_requests(status);
@@ -222,6 +248,12 @@ CREATE TRIGGER update_team_seasons_updated_at
 DROP TRIGGER IF EXISTS update_team_games_updated_at ON public.team_games;
 CREATE TRIGGER update_team_games_updated_at
   BEFORE UPDATE ON public.team_games
+  FOR EACH ROW
+  EXECUTE FUNCTION public.update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_tournaments_updated_at ON public.tournaments;
+CREATE TRIGGER update_tournaments_updated_at
+  BEFORE UPDATE ON public.tournaments
   FOR EACH ROW
   EXECUTE FUNCTION public.update_updated_at_column();
 
@@ -507,6 +539,7 @@ ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_availability ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_seasons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_games ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournaments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.match_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.team_interactions ENABLE ROW LEVEL SECURITY;
@@ -576,6 +609,19 @@ CREATE POLICY "Team owners can manage games" ON public.team_games
         AND teams.user_id = auth.uid()
     )
   );
+
+DROP POLICY IF EXISTS "Anyone can view published tournaments" ON public.tournaments;
+CREATE POLICY "Anyone can view published tournaments" ON public.tournaments
+  FOR SELECT USING (published = true);
+
+DROP POLICY IF EXISTS "Owners can view own tournaments" ON public.tournaments;
+CREATE POLICY "Owners can view own tournaments" ON public.tournaments
+  FOR SELECT USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Owners can manage tournaments" ON public.tournaments;
+CREATE POLICY "Owners can manage tournaments" ON public.tournaments
+  FOR ALL USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "Team owners can manage availability" ON public.team_availability;
 CREATE POLICY "Team owners can manage availability" ON public.team_availability
@@ -707,6 +753,8 @@ GRANT SELECT ON public.team_seasons TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.team_seasons TO authenticated;
 GRANT SELECT ON public.team_games TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.team_games TO authenticated;
+GRANT SELECT ON public.tournaments TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.tournaments TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.match_requests TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.team_messages TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.team_interactions TO authenticated;

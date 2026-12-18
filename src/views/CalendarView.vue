@@ -6,7 +6,7 @@
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
-            <p class="text-gray-600 dark:text-gray-300">Set the season, enter games, and mark host, travel, or unavailable dates</p>
+            <p class="text-gray-600 dark:text-gray-300">Set seasons, enter games, and mark host, travel, or unavailable dates</p>
           </div>
           
           <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
@@ -43,15 +43,32 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6 p-4">
         <div class="space-y-4">
-          <div>
-            <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">Season window</h2>
-            <p v-if="activeSeason" class="text-sm text-gray-600 dark:text-gray-300 mt-1">
-              {{ activeSeason.name }} · {{ formatDateLong(activeSeason.start_date) }} to {{ formatDateLong(activeSeason.end_date) }}
-            </p>
-            <p v-else class="text-sm text-gray-600 dark:text-gray-300 mt-1">
-              Set the dates this team is playing. Days outside the window stay visible, and games can still be added.
-            </p>
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">Seasons</h2>
+              <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+                This team can have more than one season. Select a season to edit it, or add another.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary shrink-0" :disabled="!viewingAsTeamStore.selectedTeam" @click="startNewSeason">
+              + Add Season
+            </button>
           </div>
+          <div v-if="scheduleStore.seasons.length" class="flex flex-wrap gap-2">
+            <button
+              v-for="season in scheduleStore.seasons"
+              :key="season.id"
+              type="button"
+              class="text-sm px-3 py-1 rounded-full border"
+              :class="selectedSeasonId === season.id ? 'bg-primary-600 text-white border-primary-600' : 'bg-white dark:bg-slate-700 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-slate-600'"
+              @click="selectSeason(season)"
+            >
+              {{ season.name }}
+            </button>
+          </div>
+          <p v-if="selectedSeason" class="text-sm text-gray-600 dark:text-gray-300">
+            {{ selectedSeason.name }} · {{ formatDateLong(selectedSeason.start_date) }} to {{ formatDateLong(selectedSeason.end_date) }}
+          </p>
           <form class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full" @submit.prevent="saveSeasonWindow">
             <div>
               <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Season name</label>
@@ -65,9 +82,17 @@
               <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Ends</label>
               <input v-model="seasonForm.endDate" type="date" class="input-field" />
             </div>
-            <div class="flex items-end">
+            <div class="flex items-end gap-2">
               <button type="submit" class="btn btn-primary w-full" :disabled="!viewingAsTeamStore.selectedTeam || seasonSaving">
-                {{ seasonSaving ? 'Saving...' : (activeSeason ? 'Update Season' : 'Save Season') }}
+                {{ seasonSaving ? 'Saving...' : (selectedSeasonId ? 'Update Season' : 'Save Season') }}
+              </button>
+              <button
+                v-if="selectedSeasonId"
+                type="button"
+                class="btn text-sm px-3 py-2 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-200"
+                @click="removeSelectedSeason"
+              >
+                Delete
               </button>
             </div>
           </form>
@@ -115,7 +140,7 @@
               :class="[
                 'p-2 min-h-[80px] border border-gray-200 dark:border-slate-600 rounded',
                 day.isCurrentMonth ? 'bg-white dark:bg-slate-700' : 'bg-gray-50 dark:bg-slate-800',
-                day.isCurrentMonth && activeSeason && !day.inSeason ? 'opacity-60' : '',
+                day.isCurrentMonth && selectedSeason && !day.inSeason ? 'opacity-60' : '',
                 day.isToday ? 'ring-2 ring-primary-500' : ''
               ]"
             >
@@ -691,7 +716,9 @@ const gameForm = reactive({
   notes: ''
 })
 
-const activeSeason = computed(() => scheduleStore.currentSeason())
+const selectedSeasonId = ref(null)
+const selectedSeason = computed(() => scheduleStore.seasons.find(season => season.id === selectedSeasonId.value) || null)
+const activeSeason = computed(() => selectedSeason.value || scheduleStore.currentSeason())
 
 // Use teams from store
 const teams = computed(() => teamStore.userTeams)
@@ -741,7 +768,7 @@ const calendarDays = computed(() => {
   for (let day = 1; day <= daysInMonth.value; day++) {
     const dateStr = `${currentYear.value}-${String(currentMonth.value + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
     const dayEvents = events.value.filter(event => event.date === dateStr)
-    const season = activeSeason.value
+    const season = selectedSeason.value || activeSeason.value
     
     days.push({
       day,
@@ -976,17 +1003,36 @@ const closeGameModal = () => {
 }
 
 const fillSeasonForm = (season) => {
+  selectedSeasonId.value = season?.id || null
   seasonForm.name = season?.name || ''
   seasonForm.startDate = season?.start_date || ''
   seasonForm.endDate = season?.end_date || ''
+}
+
+const selectSeason = (season) => {
+  fillSeasonForm(season)
+}
+
+const startNewSeason = () => {
+  fillSeasonForm(null)
 }
 
 const saveSeasonWindow = async () => {
   const teamId = viewingAsTeamStore.selectedTeamId
   if (!teamId) return
   seasonSaving.value = true
-  const result = await scheduleStore.saveSeason(teamId, seasonForm, activeSeason.value?.id || null)
+  const result = await scheduleStore.saveSeason(teamId, seasonForm, selectedSeasonId.value)
   seasonSaving.value = false
+  if (!result.error) {
+    fillSeasonForm(result.data)
+  }
+}
+
+const removeSelectedSeason = async () => {
+  const teamId = viewingAsTeamStore.selectedTeamId
+  if (!teamId || !selectedSeasonId.value) return
+  if (!confirm('Remove this season? Games already entered stay on the calendar.')) return
+  const result = await scheduleStore.deleteSeason(teamId, selectedSeasonId.value)
   if (!result.error) {
     fillSeasonForm(scheduleStore.currentSeason())
   }

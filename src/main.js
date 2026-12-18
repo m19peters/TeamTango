@@ -11,6 +11,7 @@ import TeamManagementView from './views/TeamManagementView.vue'
 import CalendarView from './views/CalendarView.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
 import MessageView from './views/MessageView.vue'
+import TournamentsView from './views/TournamentsView.vue'
 
 // Import auth store for route guards
 import { useAuthStore } from './stores/auth.js'
@@ -25,6 +26,7 @@ const router = createRouter({
     { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true } },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
+    { path: '/tournaments', name: 'Tournaments', component: TournamentsView, meta: { requiresAuth: true } },
     // Redirect old dashboard URLs to teams (requires auth)
     { path: '/dashboard', redirect: '/teams', meta: { requiresAuth: true } },
     // Redirect old requests URLs to messages (requires auth)
