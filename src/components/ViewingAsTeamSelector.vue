@@ -1,52 +1,52 @@
 <template>
   <div class="viewing-as-team-selector">
     <!-- Single Team Display -->
-    <div v-if="!viewingAsTeamStore.hasMultipleTeams && viewingAsTeamStore.selectedTeam" 
+    <div v-if="showSingleDisplay" 
          class="single-team-display flex items-center space-x-3 px-4 py-2 bg-white dark:bg-slate-800 rounded-lg shadow-sm border border-gray-200 dark:border-slate-600">
       
       <!-- Team Logo -->
       <div class="flex-shrink-0">
-        <div v-if="viewingAsTeamStore.selectedTeam.logo_url" 
+        <div v-if="singleLogoUrl" 
              class="w-10 h-10 rounded-full overflow-hidden border-2 border-primary-200 dark:border-primary-600">
-          <img :src="viewingAsTeamStore.selectedTeam.logo_url" 
-               :alt="`${viewingAsTeamStore.selectedTeam.name} logo`" 
+          <img :src="singleLogoUrl" 
+               :alt="`${singleName} logo`" 
                class="w-full h-full object-cover">
         </div>
         <div v-else 
              class="w-10 h-10 rounded-full bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center text-white text-sm font-bold border-2 border-primary-200 dark:border-primary-600">
-          {{ viewingAsTeamStore.selectedTeam.name.charAt(0).toUpperCase() }}
+          {{ singleName.charAt(0).toUpperCase() }}
         </div>
       </div>
       
       <!-- Team Info -->
       <div class="flex-1 min-w-0">
         <div class="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-          {{ viewingAsTeamStore.selectedTeam.name }}
+          {{ singleName }}
         </div>
         <div class="text-xs text-gray-500 dark:text-gray-400 truncate">
-          {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}<template v-if="viewingAsTeamStore.selectedTeam.season"> • {{ viewingAsTeamStore.selectedTeam.season }}</template>
+          {{ singleDetail }}
         </div>
       </div>
     </div>
 
     <!-- Multiple Teams Selector -->
-    <div v-else-if="viewingAsTeamStore.hasMultipleTeams" class="team-selector relative">
+    <div v-else-if="showDropdownSelector" class="team-selector relative">
       <!-- Selected Team Button -->
       <button ref="selectorButton"
               @click="toggleDropdown"
-              class="team-selector-button flex items-center space-x-3 px-4 py-2 bg-white dark:bg-slate-800 rounded-lg shadow-sm border border-gray-200 dark:border-slate-600 hover:border-primary-300 dark:hover:border-primary-500 transition-all duration-200 min-w-[200px]">
+              class="team-selector-button flex items-center space-x-3 px-4 py-2 bg-white dark:bg-slate-800 rounded-lg shadow-sm border border-gray-200 dark:border-slate-600 hover:border-primary-300 dark:hover:border-primary-500 transition-all duration-200 w-full max-w-full min-w-0 sm:min-w-[200px]">
         
         <!-- Team Logo -->
         <div class="flex-shrink-0">
-          <div v-if="viewingAsTeamStore.selectedTeam?.logo_url" 
+          <div v-if="singleLogoUrl" 
                class="w-10 h-10 rounded-full overflow-hidden border-2 border-primary-200 dark:border-primary-600">
-            <img :src="viewingAsTeamStore.selectedTeam.logo_url" 
-                 :alt="`${viewingAsTeamStore.selectedTeam.name} logo`" 
+            <img :src="singleLogoUrl" 
+                 :alt="`${singleName} logo`" 
                  class="w-full h-full object-cover">
           </div>
-          <div v-else-if="viewingAsTeamStore.selectedTeam" 
+          <div v-else-if="singleName" 
                class="w-10 h-10 rounded-full bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center text-white text-sm font-bold border-2 border-primary-200 dark:border-primary-600">
-            {{ viewingAsTeamStore.selectedTeam.name.charAt(0).toUpperCase() }}
+            {{ singleName.charAt(0).toUpperCase() }}
           </div>
           <div v-else 
                class="w-10 h-10 rounded-full bg-gray-300 dark:bg-slate-600 flex items-center justify-center">
@@ -59,13 +59,13 @@
         <!-- Team Info -->
         <div class="flex-1 min-w-0 text-left">
           <div class="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-            {{ viewingAsTeamStore.selectedTeam?.name || 'Select Team' }}
+            {{ singleName || 'Select' }}
           </div>
-          <div v-if="viewingAsTeamStore.selectedTeam" class="text-xs text-gray-500 dark:text-gray-400 truncate">
-            {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}<template v-if="viewingAsTeamStore.selectedTeam.season"> • {{ viewingAsTeamStore.selectedTeam.season }}</template>
+          <div v-if="singleDetail" class="text-xs text-gray-500 dark:text-gray-400 truncate">
+            {{ singleDetail }}
           </div>
           <div v-else class="text-xs text-gray-500 dark:text-gray-400">
-            Choose your team view
+            Choose a team or tournament
           </div>
         </div>
         
@@ -119,8 +119,36 @@
               </div>
               
               <!-- Selected Indicator -->
-              <div v-if="team.id === viewingAsTeamStore.selectedTeamId" 
+              <div v-if="!showingTournament && team.id === viewingAsTeamStore.selectedTeamId" 
                    class="flex-shrink-0">
+                <svg class="w-4 h-4 text-primary-600" fill="currentColor" viewBox="0 0 20 20">
+                  <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                </svg>
+              </div>
+            </div>
+
+            <div v-if="includeTournaments && viewingAsTeamStore.availableTournaments.length" class="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
+              Tournaments
+            </div>
+            <div v-for="tournament in (includeTournaments ? viewingAsTeamStore.availableTournaments : [])" 
+                 :key="tournament.id"
+                 @click="selectTournament(tournament)"
+                 class="dropdown-item flex items-center space-x-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-slate-700 cursor-pointer transition-colors duration-150"
+                 :class="{ 'bg-primary-50 dark:bg-primary-900/20': showingTournament && tournament.id === viewingAsTeamStore.selectedTournamentId }">
+              <div class="flex-shrink-0">
+                <div class="w-8 h-8 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white text-xs font-bold">
+                  {{ tournament.name.charAt(0).toUpperCase() }}
+                </div>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                  {{ tournament.name }}
+                </div>
+                <div class="text-xs text-gray-500 dark:text-gray-400 truncate">
+                  Tournament • {{ tournament.sports?.name || 'Sport not set' }} • {{ tournament.start_date }} to {{ tournament.end_date }}
+                </div>
+              </div>
+              <div v-if="showingTournament && tournament.id === viewingAsTeamStore.selectedTournamentId" class="flex-shrink-0">
                 <svg class="w-4 h-4 text-primary-600" fill="currentColor" viewBox="0 0 20 20">
                   <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
                 </svg>
@@ -154,10 +182,51 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 
+const props = defineProps({
+  includeTournaments: {
+    type: Boolean,
+    default: false
+  }
+})
+
 const viewingAsTeamStore = useViewingAsTeamStore()
 const showDropdown = ref(false)
 const dropdownMenu = ref(null)
 const selectorButton = ref(null)
+
+const showingTournament = computed(() => props.includeTournaments && Boolean(viewingAsTeamStore.selectedTournament))
+
+const showSingleDisplay = computed(() => {
+  if (props.includeTournaments) {
+    return !viewingAsTeamStore.hasDiscoverChoices && Boolean(viewingAsTeamStore.selectedTournament || viewingAsTeamStore.selectedTeam)
+  }
+  return !viewingAsTeamStore.hasMultipleTeams && Boolean(viewingAsTeamStore.selectedTeam)
+})
+
+const showDropdownSelector = computed(() => {
+  if (props.includeTournaments) return viewingAsTeamStore.hasDiscoverChoices
+  return viewingAsTeamStore.hasMultipleTeams
+})
+
+const singleName = computed(() => {
+  if (showingTournament.value) return viewingAsTeamStore.selectedTournament.name
+  return viewingAsTeamStore.selectedTeam?.name || ''
+})
+
+const singleLogoUrl = computed(() => {
+  if (showingTournament.value) return null
+  return viewingAsTeamStore.selectedTeam?.logo_url || null
+})
+
+const singleDetail = computed(() => {
+  if (showingTournament.value) {
+    const tournament = viewingAsTeamStore.selectedTournament
+    return `Tournament • ${tournament.sports?.name || 'Sport not set'} • ${tournament.start_date} to ${tournament.end_date}`
+  }
+  const team = viewingAsTeamStore.selectedTeam
+  if (!team) return ''
+  return `${team.sport?.name || ''} • ${team.age_group}${team.season ? ` • ${team.season}` : ''}`
+})
 
 // Computed position for teleported dropdown
 const dropdownPosition = computed(() => {
@@ -175,6 +244,11 @@ const dropdownPosition = computed(() => {
 // Methods
 const selectTeam = (team) => {
   viewingAsTeamStore.setViewingAsTeam(team.id)
+  showDropdown.value = false
+}
+
+const selectTournament = (tournament) => {
+  viewingAsTeamStore.setViewingAsTournament(tournament.id)
   showDropdown.value = false
 }
 

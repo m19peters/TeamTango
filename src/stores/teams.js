@@ -1064,6 +1064,101 @@ export const useTeamStore = defineStore('teams', () => {
     }
   }
 
+  // Tournament directors discover teams that marked host or travel on a tournament date.
+  const searchTeamsForTournament = async (tournament, filters = {}) => {
+    try {
+      if (!tournament?.start_date || !tournament?.end_date) {
+        return { data: [], error: null }
+      }
+
+      const availability = filters.availability
+      const types = availability === 'host'
+        ? ['available']
+        : availability === 'travel'
+          ? ['travel']
+          : ['available', 'travel']
+
+      const { data: availabilityRows, error: availabilityError } = await supabase
+        .from('team_availability')
+        .select('team_id, type, date')
+        .gte('date', tournament.start_date)
+        .lte('date', tournament.end_date)
+        .in('type', types)
+        .order('date', { ascending: true })
+
+      if (availabilityError) throw availabilityError
+
+      const datesByTeam = {}
+      const typesByTeam = {}
+      for (const row of availabilityRows || []) {
+        if (!datesByTeam[row.team_id]) datesByTeam[row.team_id] = []
+        if (!typesByTeam[row.team_id]) typesByTeam[row.team_id] = new Set()
+        datesByTeam[row.team_id].push({ date: row.date, type: row.type })
+        typesByTeam[row.team_id].add(row.type)
+      }
+
+      const teamIds = Object.keys(typesByTeam).filter(teamId => {
+        const teamTypes = typesByTeam[teamId]
+        if (availability === 'both') return teamTypes.has('available') && teamTypes.has('travel')
+        return true
+      })
+
+      if (teamIds.length === 0) {
+        return { data: [], error: null }
+      }
+
+      let query = supabase
+        .from('teams')
+        .select(PUBLIC_TEAM_SELECT)
+        .in('id', teamIds)
+        .neq('user_id', authStore.user?.id)
+        .eq('status', 'Active')
+        .eq('active', true)
+
+      if (tournament.sport_id) {
+        query = query.eq('sport_id', tournament.sport_id)
+      }
+      if (filters.ageGroup) {
+        query = query.eq('age_group', filters.ageGroup)
+      }
+      if (filters.skillLevel) {
+        query = query.eq('skill_level', filters.skillLevel)
+      }
+
+      const { data, error } = await query.limit(50)
+      if (error) throw error
+
+      let origin = null
+      if (tournament.city && tournament.state) {
+        const geocoded = await geocodeAddress(`${tournament.city}, ${tournament.state}`)
+        if (geocoded?.latitude && geocoded?.longitude) {
+          origin = geocoded
+        }
+      }
+
+      let teams = (data || []).map(team => {
+        const distance = origin && team.latitude && team.longitude
+          ? calculateDistanceBetweenPoints(origin.latitude, origin.longitude, team.latitude, team.longitude)
+          : null
+        return {
+          ...team,
+          distance,
+          availableDates: datesByTeam[team.id] || []
+        }
+      })
+
+      if (filters.distance && origin) {
+        const maxDistance = parseInt(filters.distance, 10)
+        teams = teams.filter(team => team.distance !== null && team.distance <= maxDistance)
+      }
+
+      return { data: teams, error: null }
+    } catch (error) {
+      console.error('Error searching teams for tournament:', error)
+      return { data: null, error }
+    }
+  }
+
   // Helper function to calculate distance between two points (Haversine formula)
   const calculateDistanceBetweenPoints = (lat1, lng1, lat2, lng2) => {
     const R = 3959 // Earth's radius in miles
@@ -1266,6 +1361,7 @@ export const useTeamStore = defineStore('teams', () => {
     
     // Discovery
     searchTeams,
+    searchTeamsForTournament,
     
     // Geocoding utilities
     geocodeTeamLocation,
