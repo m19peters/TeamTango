@@ -58,7 +58,7 @@
           <div v-if="inviteablePlayers.length" class="card">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Invite someone</h2>
             <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
-              Invite another parent or guardian, or the player, by email. They will be linked to the players and teams you choose.
+              Invite another parent or guardian, or the player, by email. Send them the link. They join from that page with one password.
             </p>
             <form class="space-y-4" @submit.prevent="submitInvite">
               <div>

@@ -105,7 +105,7 @@
             <div>
               <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">Link user</h3>
               <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">
-                Enter an email. If that person already has an account, they are linked now. If not, an invite is created for them.
+                Enter an email. If that person already has an account, they are linked now. If not, send them the invite link. They join from that page with one password.
               </p>
               <form class="flex flex-col sm:flex-row gap-2" @submit.prevent="linkUser(row)">
                 <input
@@ -121,7 +121,8 @@
                 </button>
               </form>
               <div v-if="inviteLinks[row.player_id]" class="mt-3 p-3 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600">
-                <p class="text-sm font-medium text-gray-900 dark:text-gray-100 mb-1">Invite link</p>
+                <p class="text-sm font-medium text-gray-900 dark:text-gray-100 mb-1">Send this invite link</p>
+                <p class="text-xs text-gray-600 dark:text-gray-300 mb-1">They open the link, choose a password, and join. They should ignore older confirmation emails.</p>
                 <p class="text-xs break-all text-gray-700 dark:text-gray-200">{{ inviteLinks[row.player_id] }}</p>
                 <button type="button" class="btn btn-secondary text-sm mt-2" @click="copyInvite(row.player_id)">Copy link</button>
               </div>
