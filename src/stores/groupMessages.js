@@ -71,11 +71,9 @@ export const useGroupMessagesStore = defineStore('groupMessages', () => {
   }
 
   const loadMessages = async (conversationId) => {
-    const { data, error } = await supabase
-      .from('group_messages')
-      .select('*')
-      .eq('conversation_id', conversationId)
-      .order('sent_at', { ascending: true })
+    const { data, error } = await supabase.rpc('get_group_messages_for_reader', {
+      conversation_uuid: conversationId
+    })
 
     if (error) {
       notificationStore.error('Messages Failed', error.message)

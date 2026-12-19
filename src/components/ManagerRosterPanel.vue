@@ -36,6 +36,13 @@
           <input v-model="addForm.guardianEmail" type="email" maxlength="255" class="input-field" placeholder="The person who will sign in" />
         </div>
         <div class="md:col-span-2">
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Player picture</label>
+          <div class="flex items-center gap-3">
+            <UserAvatar :src="addPhotoPreview || existingAddPlayerAvatar" :name="addPlayerPreviewName" />
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm" @change="onAddPhoto" />
+          </div>
+        </div>
+        <div class="md:col-span-2">
           <button type="submit" class="btn btn-primary" :disabled="savingPlayer">
             {{ savingPlayer ? 'Saving...' : 'Add to roster' }}
           </button>
@@ -61,14 +68,17 @@
             class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-slate-700"
             @click="togglePlayer(row.player_id)"
           >
-            <div class="min-w-0">
-              <p class="font-medium text-gray-900 dark:text-gray-100 truncate">
-                {{ rosterStore.playerName(row.player) }}
-                <span v-if="row.jersey_number" class="text-sm text-gray-500">#{{ row.jersey_number }}</span>
-              </p>
-              <p class="text-sm text-gray-600 dark:text-gray-300 truncate">
-                {{ row.player?.email || 'No player email' }}
-              </p>
+            <div class="flex items-center gap-3 min-w-0">
+              <UserAvatar :src="row.player?.avatar_url" :name="rosterStore.playerName(row.player)" />
+              <div class="min-w-0">
+                <p class="font-medium text-gray-900 dark:text-gray-100 truncate">
+                  {{ rosterStore.playerName(row.player) }}
+                  <span v-if="row.jersey_number" class="text-sm text-gray-500">#{{ row.jersey_number }}</span>
+                </p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 truncate">
+                  {{ row.linkedUsers?.length ? `${row.linkedUsers.length} linked ${row.linkedUsers.length === 1 ? 'person' : 'people'}` : 'No linked accounts yet' }}
+                </p>
+              </div>
             </div>
             <svg
               class="w-5 h-5 text-gray-400 shrink-0 transition-transform"
@@ -98,6 +108,13 @@
               <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Player email</label>
                 <input v-model="editForm.email" type="email" maxlength="255" class="input-field" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Player picture</label>
+                <div class="flex items-center gap-3">
+                  <UserAvatar :src="editPhotoPreview || currentEditPlayer?.avatar_url" :name="rosterStore.playerName(currentEditPlayer)" />
+                  <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm" @change="onEditPhoto" />
+                </div>
               </div>
               <div class="md:col-span-2 flex flex-wrap gap-2">
                 <button type="submit" class="btn btn-primary text-sm" :disabled="savingEdit">
@@ -146,10 +163,18 @@
                   :key="user.user_id"
                   class="flex items-center justify-between gap-3 text-sm bg-white dark:bg-slate-800 rounded-md px-3 py-2 border border-gray-200 dark:border-slate-600"
                 >
-                  <span class="text-gray-800 dark:text-gray-100 break-all">{{ user.email }} · linked</span>
-                  <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeLinkedUser(row, user)">
-                    Delete
-                  </button>
+                  <span class="flex items-center gap-2 min-w-0 text-gray-800 dark:text-gray-100">
+                    <UserAvatar :src="user.avatar_url" :name="user.display_name" size="sm" />
+                    <span class="truncate">{{ user.display_name }} · {{ user.relationship }}</span>
+                  </span>
+                  <div class="flex gap-2 shrink-0">
+                    <button type="button" class="btn btn-secondary text-sm px-3 py-1" @click="messageLinkedUser(user)">
+                      Message
+                    </button>
+                    <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeLinkedUser(row, user)">
+                      Delete
+                    </button>
+                  </div>
                 </li>
                 <li
                   v-for="invite in row.pendingInvites"
@@ -177,8 +202,10 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useRosterStore } from '../stores/roster.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps({
   teamId: {
@@ -189,6 +216,7 @@ const props = defineProps({
 
 const rosterStore = useRosterStore()
 const notificationStore = useNotificationStore()
+const router = useRouter()
 
 const savingPlayer = ref(false)
 const savingEdit = ref(false)
@@ -206,6 +234,10 @@ const addForm = reactive({
   email: '',
   guardianEmail: ''
 })
+const addPhotoFile = ref(null)
+const addPhotoPreview = ref('')
+const editPhotoFile = ref(null)
+const editPhotoPreview = ref('')
 
 const editForm = reactive({
   firstName: '',
@@ -218,6 +250,33 @@ const availableExistingPlayers = computed(() => {
   const onRoster = new Set(rosterStore.teamRoster.map(row => row.player_id))
   return managedPlayers.value.filter(player => !onRoster.has(player.id))
 })
+
+const existingAddPlayer = computed(() => {
+  return managedPlayers.value.find(player => player.id === addForm.existingPlayerId) || null
+})
+
+const addPlayerPreviewName = computed(() => {
+  if (existingAddPlayer.value) return rosterStore.playerName(existingAddPlayer.value)
+  return `${addForm.firstName} ${addForm.lastName}`.trim()
+})
+
+const existingAddPlayerAvatar = computed(() => existingAddPlayer.value?.avatar_url || '')
+
+const currentEditPlayer = computed(() => {
+  return rosterStore.teamRoster.find(row => row.player_id === expandedPlayerId.value)?.player || null
+})
+
+const previewFile = (file) => (file ? URL.createObjectURL(file) : '')
+
+const onAddPhoto = (event) => {
+  addPhotoFile.value = event.target.files?.[0] || null
+  addPhotoPreview.value = previewFile(addPhotoFile.value)
+}
+
+const onEditPhoto = (event) => {
+  editPhotoFile.value = event.target.files?.[0] || null
+  editPhotoPreview.value = previewFile(editPhotoFile.value)
+}
 
 const refreshRoster = async () => {
   if (!props.teamId) return
@@ -239,6 +298,8 @@ const togglePlayer = async (playerId) => {
   }
   const row = rosterStore.teamRoster.find(item => item.player_id === playerId)
   if (row) fillEditForm(row)
+  editPhotoFile.value = null
+  editPhotoPreview.value = ''
   expandedPlayerId.value = playerId
   await nextTick()
   document.getElementById(`roster-player-${playerId}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -253,7 +314,8 @@ const submitAddPlayer = async () => {
     email: addForm.email,
     guardianEmail: addForm.guardianEmail,
     jerseyNumber: addForm.jerseyNumber,
-    existingPlayerId: addForm.existingPlayerId || null
+    existingPlayerId: addForm.existingPlayerId || null,
+    photoFile: addPhotoFile.value
   })
   savingPlayer.value = false
   if (result.error) return
@@ -263,6 +325,8 @@ const submitAddPlayer = async () => {
   addForm.jerseyNumber = ''
   addForm.email = ''
   addForm.guardianEmail = ''
+  addPhotoFile.value = null
+  addPhotoPreview.value = ''
   const invited = (result.links || []).find(link => link?.status === 'invited' && link?.token)
   if (invited) inviteLinks[result.playerId] = rosterStore.inviteLink(invited.token)
   await refreshRoster()
@@ -276,10 +340,15 @@ const savePlayer = async (row) => {
     firstName: editForm.firstName,
     lastName: editForm.lastName,
     email: editForm.email,
-    jerseyNumber: editForm.jerseyNumber
+    jerseyNumber: editForm.jerseyNumber,
+    photoFile: editPhotoFile.value
   })
   savingEdit.value = false
-  if (!result.error) await refreshRoster()
+  if (!result.error) {
+    editPhotoFile.value = null
+    editPhotoPreview.value = ''
+    await refreshRoster()
+  }
 }
 
 const removePlayer = async (row) => {
@@ -323,6 +392,10 @@ const removeInvite = async (row, invite) => {
   })
   if (inviteLinks[row.player_id]) inviteLinks[row.player_id] = ''
   await refreshRoster()
+}
+
+const messageLinkedUser = (user) => {
+  router.push({ path: '/messages', query: { user: user.user_id } })
 }
 
 const copyInvite = async (playerId) => {

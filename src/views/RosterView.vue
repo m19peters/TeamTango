@@ -27,6 +27,7 @@
       </div>
 
       <template v-else>
+        <ProfileEditor v-if="!canManageRoster" />
         <div v-if="canManageRoster" class="card">
           <ManagerRosterPanel :team-id="selectedTeam.id" />
         </div>
@@ -41,17 +42,35 @@
               No players on this roster yet.
             </div>
             <div v-else class="space-y-4">
-              <article v-for="row in rosterStore.teamRoster" :key="row.id" class="border border-gray-200 dark:border-slate-600 rounded-lg p-4">
-                <h3 class="font-medium text-gray-900 dark:text-gray-100">
-                  {{ rosterStore.playerName(row.player) }}
-                  <span v-if="row.jersey_number" class="text-sm text-gray-500">#{{ row.jersey_number }}</span>
-                </h3>
-                <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
-                  Linked accounts:
-                  <span v-if="!row.linkedUsers?.length">none yet</span>
-                  <span v-else>{{ row.linkedUsers.map(user => `${user.email} (${user.relationship})`).join(', ') }}</span>
-                </p>
-              </article>
+              <button
+                v-for="row in rosterStore.teamRoster"
+                :key="row.id"
+                type="button"
+                class="w-full text-left border border-gray-200 dark:border-slate-600 rounded-lg p-4 hover:border-primary-300 dark:hover:border-primary-500"
+                @click="openPlayerDetails(row)"
+              >
+                <div class="flex items-start gap-3">
+                  <UserAvatar :src="row.player?.avatar_url" :name="rosterStore.playerName(row.player)" />
+                  <div class="min-w-0">
+                    <h3 class="font-medium text-gray-900 dark:text-gray-100">
+                      {{ rosterStore.playerName(row.player) }}
+                      <span v-if="row.jersey_number" class="text-sm text-gray-500">#{{ row.jersey_number }}</span>
+                    </h3>
+                    <div class="mt-2 flex flex-wrap gap-2">
+                      <span v-if="!row.linkedUsers?.length" class="text-sm text-gray-600 dark:text-gray-300">No linked accounts yet</span>
+                      <span
+                        v-for="user in row.linkedUsers"
+                        :key="user.user_id"
+                        class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
+                      >
+                        <UserAvatar :src="user.avatar_url" :name="user.display_name" size="sm" />
+                        {{ user.display_name }} · {{ user.relationship }}
+                      </span>
+                    </div>
+                    <p class="text-xs text-primary-600 dark:text-primary-400 mt-2">View player details</p>
+                  </div>
+                </div>
+              </button>
             </div>
           </div>
 
@@ -131,11 +150,19 @@
         </template>
       </template>
     </div>
+
+    <PlayerRosterDetailsModal
+      :team-id="selectedTeam?.id || ''"
+      :player="selectedPlayer"
+      @close="selectedPlayer = null"
+      @message="messageLinkedUser"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useRosterStore } from '../stores/roster.js'
@@ -144,6 +171,9 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import ManagerRosterPanel from '../components/ManagerRosterPanel.vue'
+import PlayerRosterDetailsModal from '../components/PlayerRosterDetailsModal.vue'
+import UserAvatar from '../components/UserAvatar.vue'
+import ProfileEditor from '../components/ProfileEditor.vue'
 
 const authStore = useAuthStore()
 const profileStore = useProfileStore()
@@ -151,9 +181,11 @@ const rosterStore = useRosterStore()
 const teamStore = useTeamStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const notificationStore = useNotificationStore()
+const router = useRouter()
 
 const savingInvite = ref(false)
 const latestInviteLink = ref('')
+const selectedPlayer = ref(null)
 
 const inviteForm = reactive({
   email: '',
@@ -211,6 +243,15 @@ const copySpecificInvite = async (token) => {
 const cancelInvite = async (invite) => {
   await rosterStore.cancelInvite(invite.id)
   await refreshRoster()
+}
+
+const openPlayerDetails = (row) => {
+  selectedPlayer.value = row.player
+}
+
+const messageLinkedUser = (user) => {
+  selectedPlayer.value = null
+  router.push({ path: '/messages', query: { user: user.user_id } })
 }
 
 onMounted(async () => {

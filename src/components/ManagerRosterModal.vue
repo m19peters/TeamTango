@@ -6,7 +6,7 @@
           <div>
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ team.name }} roster</h3>
             <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
-              Add players with a name, number, and email. Expand a player to link or remove a user.
+              Add players with a name, number, and picture. Expand a player to link or remove a user.
             </p>
           </div>
           <button type="button" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" @click="$emit('close')">

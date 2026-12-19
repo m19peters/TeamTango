@@ -2,14 +2,22 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
+import { useNotificationStore } from './notifications.js'
+
+const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url'
 
 export const useProfileStore = defineStore('profile', () => {
   const profile = ref(null)
   const loading = ref(true)
   const authStore = useAuthStore()
+  const notificationStore = useNotificationStore()
 
   const accountKind = computed(() => profile.value?.account_kind || 'manager')
   const isPlayerSide = computed(() => accountKind.value === 'player')
+  const displayName = computed(() => {
+    const full = `${profile.value?.first_name || ''} ${profile.value?.last_name || ''}`.trim()
+    return full || 'Your profile'
+  })
 
   const loadProfile = async () => {
     if (!authStore.user?.id) {
@@ -21,7 +29,7 @@ export const useProfileStore = defineStore('profile', () => {
     try {
       const { data, error } = await supabase
         .from('user_profiles')
-        .select('id, email, first_name, last_name, theme_preference, account_kind')
+        .select(PROFILE_SELECT)
         .eq('id', authStore.user.id)
         .maybeSingle()
 
@@ -36,7 +44,7 @@ export const useProfileStore = defineStore('profile', () => {
             email: authStore.user.email || '',
             account_kind: kind
           }])
-          .select('id, email, first_name, last_name, theme_preference, account_kind')
+          .select(PROFILE_SELECT)
           .single()
         if (insertError) throw insertError
         profile.value = inserted
@@ -58,6 +66,64 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
+  const validateImage = (file) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+    if (!allowedTypes.includes(file.type)) {
+      throw new Error('Please upload a JPEG, PNG, GIF, or WebP image')
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error('File size must be less than 5MB')
+    }
+  }
+
+  const uploadAvatarFile = async (file, folder) => {
+    validateImage(file)
+    const fileExt = file.name.split('.').pop().toLowerCase()
+    const fileName = `${folder}/avatar.${fileExt}`
+    const { error: uploadError } = await supabase.storage
+      .from('profile-avatars')
+      .upload(fileName, file, { cacheControl: '3600', upsert: true })
+    if (uploadError) throw uploadError
+    const { data: urlData } = supabase.storage.from('profile-avatars').getPublicUrl(fileName)
+    return `${urlData.publicUrl}?t=${Date.now()}`
+  }
+
+  const saveOwnProfile = async ({ firstName, lastName, photoFile }) => {
+    try {
+      let avatarUrl = profile.value?.avatar_url || null
+      if (photoFile) {
+        avatarUrl = await uploadAvatarFile(photoFile, `users/${authStore.user.id}`)
+      }
+      const { data, error } = await supabase.rpc('update_own_profile', {
+        first_name_text: firstName || '',
+        last_name_text: lastName || '',
+        avatar_url_text: avatarUrl
+      })
+      if (error) throw error
+      await loadProfile()
+      notificationStore.success('Profile Saved', 'Your name and photo were updated.')
+      return { data, error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Save Profile', error.message)
+      return { data: null, error }
+    }
+  }
+
+  const savePlayerAvatar = async (playerId, photoFile) => {
+    try {
+      const avatarUrl = await uploadAvatarFile(photoFile, `players/${playerId}`)
+      const { error } = await supabase.rpc('set_player_avatar', {
+        player_uuid: playerId,
+        avatar_url_text: avatarUrl
+      })
+      if (error) throw error
+      return { data: avatarUrl, error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Save Photo', error.message)
+      return { data: null, error }
+    }
+  }
+
   const clearProfile = () => {
     profile.value = null
   }
@@ -67,7 +133,10 @@ export const useProfileStore = defineStore('profile', () => {
     loading,
     accountKind,
     isPlayerSide,
+    displayName,
     loadProfile,
+    saveOwnProfile,
+    savePlayerAvatar,
     clearProfile
   }
 })
