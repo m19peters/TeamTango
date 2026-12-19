@@ -249,7 +249,7 @@ export const useRosterStore = defineStore('roster', () => {
       if (data?.status === 'linked') {
         notificationStore.success('User Linked', `${data.email} is now linked to this player.`)
       } else {
-        notificationStore.success('Invite Created', `No account uses ${data.email} yet. An invite was created.`)
+        notificationStore.success('Invite Created', `Send the invite link to ${data.email}. They can join from that page.`)
       }
       return { data, error: null }
     } catch (error) {
@@ -366,7 +366,7 @@ export const useRosterStore = defineStore('roster', () => {
         if (teamError) throw teamError
       }
 
-      notificationStore.success('Invite Created', 'Copy the invite link and send it to them.')
+      notificationStore.success('Invite Created', 'Send the invite link. They can join from that page.')
       return { data: invite, error: null }
     } catch (error) {
       notificationStore.error('Invite Failed', error.message)

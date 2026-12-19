@@ -56,6 +56,11 @@ authStore.initialize()
 router.beforeEach(async (to, from, next) => {
   await authStore.waitUntilReady()
 
+  if (authStore.passwordRecovery && to.path !== '/login') {
+    next('/login?mode=reset')
+    return
+  }
+
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
     const redirectPath = to.fullPath
     next(`/login?redirect=${encodeURIComponent(redirectPath)}`)

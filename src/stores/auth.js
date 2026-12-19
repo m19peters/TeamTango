@@ -1,26 +1,39 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { supabase, onAuthStateChange } from '../config/supabase.js'
+import { authRedirectUrl, isPasswordRecoveryLink } from '../utils/authMessages.js'
 
 export const useAuthStore = defineStore('auth', () => {
   // State
   const user = ref(null)
   const session = ref(null)
   const loading = ref(true)
+  const passwordRecovery = ref(isPasswordRecoveryLink())
   let initializePromise = null
 
   // Getters
   const isAuthenticated = computed(() => !!user.value && !!session.value)
   const userEmail = computed(() => user.value?.email)
 
+  const applySession = (currentSession) => {
+    if (currentSession) {
+      user.value = currentSession.user
+      session.value = currentSession
+    } else {
+      user.value = null
+      session.value = null
+    }
+  }
+
   // Actions
-  const signUp = async (email, password, accountKind = 'manager') => {
+  const signUp = async (email, password, accountKind = 'manager', redirectPath = '/login') => {
     const kind = accountKind === 'player' ? 'player' : 'manager'
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: { account_kind: kind }
+        data: { account_kind: kind },
+        emailRedirectTo: authRedirectUrl(redirectPath)
       }
     })
     return { data, error }
@@ -34,11 +47,36 @@ export const useAuthStore = defineStore('auth', () => {
     return { data, error }
   }
 
+  const resendSignupEmail = async (email, redirectPath = '/login') => {
+    const { data, error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: authRedirectUrl(redirectPath)
+      }
+    })
+    return { data, error }
+  }
+
+  const requestPasswordReset = async (email) => {
+    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: authRedirectUrl('/login?mode=reset')
+    })
+    return { data, error }
+  }
+
+  const updatePassword = async (password) => {
+    const { data, error } = await supabase.auth.updateUser({ password })
+    if (!error) passwordRecovery.value = false
+    return { data, error }
+  }
+
   const signOut = async () => {
     const { error } = await supabase.auth.signOut()
     if (!error) {
       user.value = null
       session.value = null
+      passwordRecovery.value = false
     }
     return { error }
   }
@@ -47,23 +85,17 @@ export const useAuthStore = defineStore('auth', () => {
     if (initializePromise) return initializePromise
 
     initializePromise = supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      if (currentSession) {
-        user.value = currentSession.user
-        session.value = currentSession
-      } else {
-        user.value = null
-        session.value = null
-      }
+      applySession(currentSession)
       loading.value = false
     })
 
     onAuthStateChange((event, currentSession) => {
-      if (currentSession) {
-        user.value = currentSession.user
-        session.value = currentSession
-      } else {
-        user.value = null
-        session.value = null
+      applySession(currentSession)
+      if (event === 'PASSWORD_RECOVERY') {
+        passwordRecovery.value = true
+      }
+      if (event === 'SIGNED_OUT') {
+        passwordRecovery.value = false
       }
       loading.value = false
     })
@@ -80,12 +112,16 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     session,
     loading,
+    passwordRecovery,
     isAuthenticated,
     userEmail,
     signUp,
     signIn,
+    resendSignupEmail,
+    requestPasswordReset,
+    updatePassword,
     signOut,
     initialize,
     waitUntilReady
   }
-}) 
+})
