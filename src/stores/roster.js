@@ -139,7 +139,7 @@ export const useRosterStore = defineStore('roster', () => {
     return data || []
   }
 
-  const addPlayerToTeam = async ({ teamId, firstName, lastName, jerseyNumber, existingPlayerId }) => {
+  const addPlayerToTeam = async ({ teamId, firstName, lastName, email, jerseyNumber, existingPlayerId }) => {
     try {
       let playerId = existingPlayerId || null
 
@@ -149,6 +149,7 @@ export const useRosterStore = defineStore('roster', () => {
           .insert([{
             first_name: firstName.trim(),
             last_name: lastName.trim(),
+            email: email?.trim().toLowerCase() || null,
             created_by: authStore.user.id
           }])
           .select('id')
@@ -168,12 +169,123 @@ export const useRosterStore = defineStore('roster', () => {
       if (rosterError) throw rosterError
 
       await supabase.rpc('sync_team_group_members', { team_uuid: teamId })
-      await loadTeamRoster(teamId)
       notificationStore.success('Player Added', 'The player is on this team roster.')
-      return { error: null }
+      return { error: null, playerId }
     } catch (error) {
       console.error('Error adding player:', error)
       notificationStore.error('Could Not Add Player', error.message)
+      return { error }
+    }
+  }
+
+  const loadManagerTeamRoster = async (teamId) => {
+    if (!teamId) {
+      teamRoster.value = []
+      return { data: [], error: null }
+    }
+
+    if (teamRoster.value.some(row => row.team_id !== teamId)) {
+      teamRoster.value = []
+    }
+    const showLoading = teamRoster.value.length === 0
+    if (showLoading) loading.value = true
+    try {
+      const { data, error } = await supabase.rpc('get_manager_team_roster', { team_uuid: teamId })
+      if (error) throw error
+
+      const rows = (data || []).map(row => ({
+        id: row.roster_id,
+        team_id: teamId,
+        player_id: row.player_id,
+        jersey_number: row.jersey_number,
+        player: {
+          id: row.player_id,
+          first_name: row.first_name,
+          last_name: row.last_name,
+          email: row.email
+        },
+        linkedUsers: Array.isArray(row.linked_users) ? row.linked_users : [],
+        pendingInvites: Array.isArray(row.pending_invites) ? row.pending_invites : []
+      }))
+
+      teamRoster.value = rows
+      return { data: rows, error: null }
+    } catch (error) {
+      console.error('Error loading manager roster:', error)
+      notificationStore.error('Roster Failed', error.message)
+      return { data: null, error }
+    } finally {
+      if (showLoading) loading.value = false
+    }
+  }
+
+  const updateRosterPlayer = async ({ teamId, playerId, firstName, lastName, email, jerseyNumber }) => {
+    try {
+      const { error } = await supabase.rpc('manager_update_roster_player', {
+        team_uuid: teamId,
+        player_uuid: playerId,
+        first_name_text: firstName,
+        last_name_text: lastName,
+        email_text: email || '',
+        jersey_text: jerseyNumber || ''
+      })
+      if (error) throw error
+      notificationStore.success('Player Updated', 'Roster details were saved.')
+      return { error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Update Player', error.message)
+      return { error }
+    }
+  }
+
+  const linkPlayerEmail = async ({ teamId, playerId, email }) => {
+    try {
+      const { data, error } = await supabase.rpc('manager_link_player_email', {
+        team_uuid: teamId,
+        player_uuid: playerId,
+        email_text: email
+      })
+      if (error) throw error
+      if (data?.status === 'linked') {
+        notificationStore.success('User Linked', `${data.email} is now linked to this player.`)
+      } else {
+        notificationStore.success('Invite Created', `No account uses ${data.email} yet. An invite was created.`)
+      }
+      return { data, error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Link User', error.message)
+      return { data: null, error }
+    }
+  }
+
+  const unlinkPlayerUser = async ({ teamId, playerId, userId }) => {
+    try {
+      const { error } = await supabase.rpc('manager_unlink_player_user', {
+        team_uuid: teamId,
+        player_uuid: playerId,
+        linked_user_uuid: userId
+      })
+      if (error) throw error
+      notificationStore.success('User Removed', 'That account is no longer linked to this player.')
+      return { error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Remove User', error.message)
+      return { error }
+    }
+  }
+
+  const removePlayerInvite = async ({ teamId, playerId, inviteId }) => {
+    try {
+      const { error } = await supabase.rpc('manager_remove_player_invite', {
+        team_uuid: teamId,
+        player_uuid: playerId,
+        invite_uuid: inviteId
+      })
+      if (error) throw error
+      notificationStore.success('Invite Removed', 'That invited email was removed.')
+      return { error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Remove Invite', error.message)
       return { error }
     }
   }
@@ -186,7 +298,7 @@ export const useRosterStore = defineStore('roster', () => {
         .eq('id', rosterId)
         .eq('team_id', teamId)
       if (error) throw error
-      await loadTeamRoster(teamId)
+      await supabase.rpc('sync_team_group_members', { team_uuid: teamId })
       notificationStore.success('Player Removed', 'The player is no longer on this roster.')
       return { error: null }
     } catch (error) {
@@ -311,6 +423,11 @@ export const useRosterStore = defineStore('roster', () => {
     loadTeamRoster,
     loadManagedPlayers,
     addPlayerToTeam,
+    loadManagerTeamRoster,
+    updateRosterPlayer,
+    linkPlayerEmail,
+    unlinkPlayerUser,
+    removePlayerInvite,
     removePlayerFromTeam,
     loadInvitesForPlayers,
     createInvite,

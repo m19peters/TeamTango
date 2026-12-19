@@ -757,6 +757,8 @@
 
 
 
+    <ManagerRosterModal :team="rosterTeam" @close="rosterTeam = null" />
+
     <!-- Dashboard Modals -->
     <!-- Disliked Teams Modal -->
     <div v-if="dashboardStore.showDislikedModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
@@ -942,6 +944,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useRouter } from 'vue-router'
 import MessageView from './MessageView.vue'
+import ManagerRosterModal from '../components/ManagerRosterModal.vue'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 import { allowedSeasonYears, seasonLabel } from '../data/seasonOptions.js'
 
@@ -976,6 +979,7 @@ const tournamentForm = reactive({
 const showCreateModal = ref(false)
 const editingTeam = ref(null)
 const teamToMarkInactive = ref(null)
+const rosterTeam = ref(null)
 
 // Show inactive toggle
 const showInactiveToggle = ref(false)
@@ -1365,7 +1369,7 @@ const discoverForTeam = (team) => {
 
 const openRoster = (team) => {
   viewingAsTeamStore.setViewingAsTeam(team.id)
-  router.push('/roster')
+  rosterTeam.value = team
 }
 
 const saveTeam = async () => {
