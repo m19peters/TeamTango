@@ -55,6 +55,9 @@
 
     <!-- Teams List -->
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div class="mb-6">
+        <ProfileEditor />
+      </div>
       <div v-if="formattedTeams.length === 0" class="text-center py-12">
         <svg class="w-16 h-16 mx-auto mb-4 text-gray-300 dark:text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 515.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0" />
@@ -945,6 +948,7 @@ import { useTournamentStore } from '../stores/tournaments.js'
 import { useRouter } from 'vue-router'
 import MessageView from './MessageView.vue'
 import ManagerRosterModal from '../components/ManagerRosterModal.vue'
+import ProfileEditor from '../components/ProfileEditor.vue'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 import { allowedSeasonYears, seasonLabel } from '../data/seasonOptions.js'
 

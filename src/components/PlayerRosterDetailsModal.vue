@@ -3,12 +3,15 @@
     <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
       <div class="p-6">
         <div class="flex items-start justify-between gap-4 mb-4">
-          <div>
-            <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
-              {{ detailsName }}
-              <span v-if="details?.jersey_number" class="text-sm font-normal text-gray-500">#{{ details.jersey_number }}</span>
-            </h3>
-            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Player information and contacts on this team.</p>
+          <div class="flex items-center gap-3">
+            <UserAvatar :src="details?.avatar_url || player.avatar_url" :name="detailsName" size="lg" />
+            <div>
+              <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
+                {{ detailsName }}
+                <span v-if="details?.jersey_number" class="text-sm font-normal text-gray-500">#{{ details.jersey_number }}</span>
+              </h3>
+              <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Player information and contacts on this team.</p>
+            </div>
           </div>
           <button type="button" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" @click="$emit('close')">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -35,6 +38,11 @@
             </div>
           </dl>
 
+          <div v-if="canEditPhoto">
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Player picture</label>
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm" @change="savePhoto" />
+          </div>
+
           <div>
             <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">Contact</h4>
             <p v-if="!linkedUsers.length" class="text-sm text-gray-600 dark:text-gray-300">
@@ -46,10 +54,15 @@
                 :key="user.user_id"
                 class="border border-gray-200 dark:border-slate-600 rounded-lg p-3"
               >
-                <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ user.display_name || user.email }}</p>
-                <p class="text-xs text-gray-500 dark:text-gray-400 capitalize">{{ user.relationship }}</p>
-                <p class="text-sm text-gray-700 dark:text-gray-200 break-all mt-1">{{ user.email }}</p>
-                <p v-if="user.phone" class="text-sm text-gray-700 dark:text-gray-200">{{ user.phone }}</p>
+                <div class="flex items-center gap-3">
+                  <UserAvatar :src="user.avatar_url" :name="user.display_name" />
+                  <div>
+                    <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ user.display_name }}</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 capitalize">{{ user.relationship }}</p>
+                  </div>
+                </div>
+                <p v-if="user.email" class="text-sm text-gray-700 dark:text-gray-200 mt-2 break-all">{{ user.email }}</p>
+                <p v-if="user.phone" class="text-sm text-gray-700 dark:text-gray-200 mt-1">{{ user.phone }}</p>
                 <button
                   v-if="user.user_id !== authStore.user?.id"
                   type="button"
@@ -72,6 +85,8 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useRosterStore } from '../stores/roster.js'
+import { useProfileStore } from '../stores/profile.js'
+import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps({
   teamId: {
@@ -88,6 +103,7 @@ defineEmits(['close', 'message'])
 
 const authStore = useAuthStore()
 const rosterStore = useRosterStore()
+const profileStore = useProfileStore()
 const loading = ref(false)
 const errorMessage = ref('')
 const details = ref(null)
@@ -101,6 +117,10 @@ const detailsName = computed(() => {
 const linkedUsers = computed(() => {
   const users = details.value?.linked_users
   return Array.isArray(users) ? users : []
+})
+
+const canEditPhoto = computed(() => {
+  return linkedUsers.value.some(user => user.user_id === authStore.user?.id)
 })
 
 const loadDetails = async () => {
@@ -118,6 +138,13 @@ const loadDetails = async () => {
     return
   }
   details.value = result.data
+}
+
+const savePhoto = async (event) => {
+  const file = event.target.files?.[0]
+  if (!file || !props.player?.id) return
+  const result = await profileStore.savePlayerAvatar(props.player.id, file)
+  if (!result.error) await loadDetails()
 }
 
 watch(() => [props.teamId, props.player?.id], loadDetails, { immediate: true })

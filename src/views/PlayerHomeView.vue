@@ -23,7 +23,8 @@
       </div>
     </div>
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <ProfileEditor />
       <div v-if="loadingTeams" class="text-center py-12">
         <p class="text-gray-600 dark:text-gray-300">Loading teams...</p>
       </div>
@@ -65,10 +66,22 @@
                 <div><span class="font-medium text-gray-500 dark:text-gray-400">Season:</span> <span class="ml-1">{{ seasonLabel(team) }}</span></div>
               </div>
               <p v-if="team.description" class="text-sm text-gray-700 dark:text-gray-200 mt-3">{{ team.description }}</p>
-              <p class="text-sm text-gray-600 dark:text-gray-300 mt-3">
-                Your players:
-                {{ playersOnTeam(team.id).map(player => rosterStore.playerName(player)).join(', ') || 'Linked player' }}
-              </p>
+              <div class="mt-3 space-y-2">
+                <p class="text-sm text-gray-600 dark:text-gray-300">Your players</p>
+                <div
+                  v-for="player in playersOnTeam(team.id)"
+                  :key="player.id"
+                  class="flex items-center gap-3"
+                >
+                  <UserAvatar :src="player.avatar_url" :name="rosterStore.playerName(player)" size="sm" />
+                  <span class="text-sm text-gray-800 dark:text-gray-100">{{ rosterStore.playerName(player) }}</span>
+                  <label class="text-xs text-primary-600 dark:text-primary-400 cursor-pointer">
+                    Set picture
+                    <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="hidden" @change="saveLinkedPlayerPhoto(player, $event)" />
+                  </label>
+                </div>
+                <p v-if="!playersOnTeam(team.id).length" class="text-sm text-gray-600 dark:text-gray-300">Linked player</p>
+              </div>
             </div>
             <div class="flex flex-wrap gap-2">
               <button class="btn btn-primary text-sm px-3 py-1" @click="openRoster(team)">Roster</button>
@@ -89,11 +102,15 @@ import { useRosterStore } from '../stores/roster.js'
 import { useThemeStore } from '../stores/theme.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import ProfileEditor from '../components/ProfileEditor.vue'
+import UserAvatar from '../components/UserAvatar.vue'
+import { useProfileStore } from '../stores/profile.js'
 
 const router = useRouter()
 const rosterStore = useRosterStore()
 const themeStore = useThemeStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const profileStore = useProfileStore()
 const rosterRows = ref([])
 const loadingTeams = ref(true)
 
@@ -112,6 +129,15 @@ const openRoster = (team) => {
 const openCalendar = (team) => {
   viewingAsTeamStore.setViewingAsTeam(team.id)
   router.push('/calendar')
+}
+
+const saveLinkedPlayerPhoto = async (player, event) => {
+  const file = event.target.files?.[0]
+  if (!file) return
+  const result = await profileStore.savePlayerAvatar(player.id, file)
+  if (!result.error) {
+    await rosterStore.loadRosterContext()
+  }
 }
 
 onMounted(async () => {

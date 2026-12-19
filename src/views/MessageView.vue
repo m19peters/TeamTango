@@ -12,6 +12,7 @@ import { useGroupMessagesStore } from '../stores/groupMessages.js'
 import { useDirectMessagesStore } from '../stores/directMessages.js'
 import { useRosterStore } from '../stores/roster.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
+import UserAvatar from '../components/UserAvatar.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import MessageDisplay from '../components/MessageDisplay.vue'
 import { formatMessageWithDates, createMessagePreview, getTeamIdsFromConversation } from '../utils/messageUtils.js'
@@ -217,7 +218,8 @@ const getOtherTeam = (conversation) => {
     return {
       id: conversation.other_user_id || conversation.id,
       name: conversation.other_display_name || conversation.title || 'Direct message',
-      sport: conversation.other_email || (conversation.player_name ? `${conversation.player_name}'s messages` : 'Direct message'),
+      sport: conversation.player_name ? `${conversation.player_name}'s messages` : 'Direct message',
+      avatar: conversation.other_avatar_url || conversation.avatar_url || '',
       active: true
     }
   }
@@ -226,6 +228,7 @@ const getOtherTeam = (conversation) => {
       id: conversation.id,
       name: conversation.title,
       sport: conversation.player_name ? `${conversation.player_name}'s group` : (conversation.team_name || 'Group'),
+      avatar: conversation.avatar_url || '',
       active: true
     }
   }
@@ -618,12 +621,11 @@ watch(() => route.query.user, async (userId) => {
                   @click="selectConversation(conversation)"
                 >
                   <div class="flex items-start space-x-3">
-                    <div class="w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0"
-                         :class="conversation.kind === 'direct' || conversation.kind === 'supervised-direct' ? 'bg-emerald-600' : 'bg-primary-600 dark:bg-primary-500'">
-                      <span class="text-white font-semibold text-lg">
-                        {{ getOtherTeam(conversation).name.charAt(0) }}
-                      </span>
-                    </div>
+                    <UserAvatar
+                      :src="getOtherTeam(conversation).avatar || ''"
+                      :name="getOtherTeam(conversation).name"
+                      size="lg"
+                    />
 
                     <div class="flex-1 min-w-0">
                       <div class="flex items-center justify-between gap-2">
@@ -681,11 +683,10 @@ watch(() => route.query.user, async (userId) => {
                     </svg>
                   </button>
 
-                  <div class="w-10 h-10 bg-primary-600 dark:bg-primary-500 rounded-full flex items-center justify-center">
-                    <span class="text-white font-semibold">
-                      {{ getOtherTeam(currentConversation).name.charAt(0) }}
-                    </span>
-                  </div>
+                  <UserAvatar
+                    :src="getOtherTeam(currentConversation).avatar || ''"
+                    :name="getOtherTeam(currentConversation).name"
+                  />
                   <div class="flex-1 min-w-0">
                     <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
                       {{ getOtherTeam(currentConversation).name }}
@@ -748,7 +749,14 @@ watch(() => route.query.user, async (userId) => {
 
                 <div v-for="message in currentMessages" :key="message.id" class="flex"
                      :class="messageSentByViewer(message, currentConversation) ? 'justify-end' : 'justify-start'">
-                  <div class="max-w-xs lg:max-w-md">
+                  <div class="flex items-end gap-2 max-w-xs lg:max-w-md">
+                    <UserAvatar
+                      v-if="!messageSentByViewer(message, currentConversation) && (isGroupConversation(currentConversation) || isDirectConversation(currentConversation))"
+                      :src="message.sender_avatar_url || getOtherTeam(currentConversation).avatar || ''"
+                      :name="senderLabel(message, currentConversation)"
+                      size="sm"
+                    />
+                    <div class="max-w-xs lg:max-w-md">
                     <div class="text-xs text-gray-500 dark:text-gray-400 mb-1 px-1"
                          :class="messageSentByViewer(message, currentConversation) ? 'text-right' : 'text-left'">
                       {{ senderLabel(message, currentConversation) }}
@@ -767,6 +775,7 @@ watch(() => route.query.user, async (userId) => {
                           {{ formatMessageTime(message.sent_at) }}
                         </span>
                       </div>
+                    </div>
                     </div>
                   </div>
                 </div>
@@ -842,8 +851,13 @@ watch(() => route.query.user, async (userId) => {
             class="w-full text-left border border-gray-200 dark:border-slate-600 rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-slate-700"
             @click="startDirectWith(person.user_id)"
           >
-            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ person.display_name }}</p>
-            <p class="text-xs text-gray-500">{{ person.email }} · {{ person.role_label }}<template v-if="person.team_name"> · {{ person.team_name }}</template></p>
+            <div class="flex items-center gap-3">
+              <UserAvatar :src="person.avatar_url" :name="person.display_name" size="sm" />
+              <div>
+                <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ person.display_name }}</p>
+                <p class="text-xs text-gray-500">{{ person.role_label }}<template v-if="person.team_name"> · {{ person.team_name }}</template></p>
+              </div>
+            </div>
           </button>
           <p v-if="!directMessagesStore.recipients.length" class="text-sm text-gray-500">No one is available to message yet.</p>
         </div>
@@ -860,7 +874,8 @@ watch(() => route.query.user, async (userId) => {
         <div class="max-h-48 overflow-y-auto mb-4 space-y-2">
           <label v-for="person in groupMessagesStore.people.filter(person => person.user_id !== authStore.user?.id)" :key="person.user_id" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
             <input type="checkbox" :value="person.user_id" v-model="selectedMemberIds" />
-            {{ person.email }} · {{ person.role_label }}
+            <UserAvatar :src="person.avatar_url" :name="person.display_name" size="sm" />
+            {{ person.display_name }} · {{ person.role_label }}
           </label>
           <p v-if="groupMessagesStore.people.length <= 1" class="text-sm text-gray-500">Invite roster accounts first so they can join a group.</p>
         </div>

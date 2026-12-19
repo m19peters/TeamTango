@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
+import { useProfileStore } from './profile.js'
 
 const PUBLIC_TEAM_SELECT = `
   id,
@@ -65,7 +66,7 @@ export const useRosterStore = defineStore('roster', () => {
     try {
       const { data: links, error: linkError } = await supabase
         .from('player_users')
-        .select('player_id, relationship, player:players(id, first_name, last_name)')
+        .select('player_id, relationship, player:players(id, first_name, last_name, avatar_url)')
         .eq('user_id', authStore.user.id)
 
       if (linkError) throw linkError
@@ -122,7 +123,7 @@ export const useRosterStore = defineStore('roster', () => {
     try {
       const { data, error } = await supabase
         .from('team_roster')
-        .select('id, team_id, player_id, jersey_number, created_at, player:players(id, first_name, last_name, created_by)')
+        .select('id, team_id, player_id, jersey_number, created_at, player:players(id, first_name, last_name, avatar_url, created_by)')
         .eq('team_id', teamId)
         .order('created_at', { ascending: true })
 
@@ -153,13 +154,13 @@ export const useRosterStore = defineStore('roster', () => {
   const loadManagedPlayers = async () => {
     const { data, error } = await supabase
       .from('players')
-      .select('id, first_name, last_name, created_by')
+      .select('id, first_name, last_name, avatar_url, created_by')
       .order('last_name')
     if (error) throw error
     return data || []
   }
 
-  const addPlayerToTeam = async ({ teamId, firstName, lastName, email, guardianEmail, jerseyNumber, existingPlayerId }) => {
+  const addPlayerToTeam = async ({ teamId, firstName, lastName, email, guardianEmail, jerseyNumber, existingPlayerId, photoFile }) => {
     try {
       let playerId = existingPlayerId || null
       const playerEmail = email?.trim().toLowerCase() || ''
@@ -207,6 +208,11 @@ export const useRosterStore = defineStore('roster', () => {
         links.push(linked.data)
       }
 
+      if (photoFile && playerId) {
+        const photoResult = await useProfileStore().savePlayerAvatar(playerId, photoFile)
+        if (photoResult.error) throw photoResult.error
+      }
+
       await supabase.rpc('sync_team_group_members', { team_uuid: teamId })
       const waiting = links.filter(link => link?.status === 'invited').map(link => link.email)
       notificationStore.success(
@@ -247,7 +253,8 @@ export const useRosterStore = defineStore('roster', () => {
           id: row.player_id,
           first_name: row.first_name,
           last_name: row.last_name,
-          email: row.email
+          email: row.email,
+          avatar_url: row.avatar_url
         },
         linkedUsers: Array.isArray(row.linked_users) ? row.linked_users : [],
         pendingInvites: Array.isArray(row.pending_invites) ? row.pending_invites : []
@@ -264,7 +271,7 @@ export const useRosterStore = defineStore('roster', () => {
     }
   }
 
-  const updateRosterPlayer = async ({ teamId, playerId, firstName, lastName, email, jerseyNumber }) => {
+  const updateRosterPlayer = async ({ teamId, playerId, firstName, lastName, email, jerseyNumber, photoFile }) => {
     try {
       const { error } = await supabase.rpc('manager_update_roster_player', {
         team_uuid: teamId,
@@ -275,6 +282,10 @@ export const useRosterStore = defineStore('roster', () => {
         jersey_text: jerseyNumber || ''
       })
       if (error) throw error
+      if (photoFile && playerId) {
+        const photoResult = await useProfileStore().savePlayerAvatar(playerId, photoFile)
+        if (photoResult.error) throw photoResult.error
+      }
       notificationStore.success('Player Updated', 'Roster details were saved.')
       return { error: null }
     } catch (error) {

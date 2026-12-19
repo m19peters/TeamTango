@@ -17,6 +17,7 @@ import { useDirectMessagesStore } from './stores/directMessages.js'
 import { useRouter } from 'vue-router'
 import Toast from './components/Toast.vue'
 import ViewingAsTeamSelector from './components/ViewingAsTeamSelector.vue'
+import UserAvatar from './components/UserAvatar.vue'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
@@ -144,7 +145,10 @@ onUnmounted(() => {
             </router-link>
           </div>
           
-          <!-- Logout Button -->
+          <!-- Current user and logout -->
+          <div class="flex items-center gap-2">
+            <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+            <span class="text-sm font-medium text-gray-800 dark:text-gray-100 max-w-[8rem] truncate">{{ profileStore.displayName }}</span>
           <button
             @click="showLogoutConfirmation = true"
             class="p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
@@ -153,6 +157,7 @@ onUnmounted(() => {
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
           </button>
+          </div>
         </div>
       </header>
 
@@ -313,6 +318,10 @@ onUnmounted(() => {
 
               <!-- User Menu -->
               <div class="flex items-center space-x-4">
+                <div class="flex items-center gap-2">
+                  <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+                  <span class="text-sm font-medium text-gray-800 dark:text-gray-100">{{ profileStore.displayName }}</span>
+                </div>
                 <button 
                   @click="handleSignOut"
                   class="px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
