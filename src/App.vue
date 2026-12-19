@@ -59,6 +59,7 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
   if (isAuthenticated) {
     // Load user teams first, then initialize all stores
     await profileStore.loadProfile()
+    await rosterStore.claimPendingInvites()
     await teamStore.loadUserTeams()
     await rosterStore.loadRosterContext()
     await tournamentStore.loadMyTournaments()

@@ -1,5 +1,8 @@
 <template>
-  <PlayerHomeView v-if="profileStore.isPlayerSide" />
+  <div v-if="profileStore.loading || !profileStore.profile" class="min-h-screen bg-gray-50 dark:bg-slate-900 flex items-center justify-center">
+    <p class="text-gray-600 dark:text-gray-300">Loading teams...</p>
+  </div>
+  <PlayerHomeView v-else-if="profileStore.isPlayerSide" />
   <TeamManagementView v-else />
 </template>
 
