@@ -5,7 +5,7 @@ import { useAuthStore } from './auth.js'
 
 export const useProfileStore = defineStore('profile', () => {
   const profile = ref(null)
-  const loading = ref(false)
+  const loading = ref(true)
   const authStore = useAuthStore()
 
   const accountKind = computed(() => profile.value?.account_kind || 'manager')

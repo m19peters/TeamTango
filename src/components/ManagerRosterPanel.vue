@@ -1,7 +1,10 @@
 <template>
   <div class="space-y-6">
     <div>
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Add a player</h2>
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Add a player</h2>
+      <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+        A player email is optional. Enter the parent or guardian email if that person will be the one who signs in. At least one of those emails is required.
+      </p>
       <form class="grid grid-cols-1 md:grid-cols-2 gap-4" @submit.prevent="submitAddPlayer">
         <div class="md:col-span-2" v-if="availableExistingPlayers.length">
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Existing player</label>
@@ -27,6 +30,10 @@
         <div v-if="!addForm.existingPlayerId">
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Player email</label>
           <input v-model="addForm.email" type="email" maxlength="255" class="input-field" placeholder="Optional" />
+        </div>
+        <div v-if="!addForm.existingPlayerId" class="md:col-span-2">
+          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Parent or guardian email</label>
+          <input v-model="addForm.guardianEmail" type="email" maxlength="255" class="input-field" placeholder="The person who will sign in" />
         </div>
         <div class="md:col-span-2">
           <button type="submit" class="btn btn-primary" :disabled="savingPlayer">
@@ -105,7 +112,7 @@
             <div>
               <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">Link user</h3>
               <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">
-                Enter an email. If that person already has an account, they are linked now. If not, send them the invite link. They join from that page with one password.
+                Enter a player, parent, or guardian email. If that person already has an account, they are linked now. If not, they can sign in with that email and will see this team.
               </p>
               <form class="flex flex-col sm:flex-row gap-2" @submit.prevent="linkUser(row)">
                 <input
@@ -196,7 +203,8 @@ const addForm = reactive({
   firstName: '',
   lastName: '',
   jerseyNumber: '',
-  email: ''
+  email: '',
+  guardianEmail: ''
 })
 
 const editForm = reactive({
@@ -243,6 +251,7 @@ const submitAddPlayer = async () => {
     firstName: addForm.firstName,
     lastName: addForm.lastName,
     email: addForm.email,
+    guardianEmail: addForm.guardianEmail,
     jerseyNumber: addForm.jerseyNumber,
     existingPlayerId: addForm.existingPlayerId || null
   })
@@ -253,6 +262,9 @@ const submitAddPlayer = async () => {
   addForm.lastName = ''
   addForm.jerseyNumber = ''
   addForm.email = ''
+  addForm.guardianEmail = ''
+  const invited = (result.links || []).find(link => link?.status === 'invited' && link?.token)
+  if (invited) inviteLinks[result.playerId] = rosterStore.inviteLink(invited.token)
   await refreshRoster()
 }
 

@@ -45,6 +45,16 @@ export const useRosterStore = defineStore('roster', () => {
 
   const inviteLink = (token) => `${window.location.origin}/invite/${token}`
 
+  const claimPendingInvites = async () => {
+    if (!authStore.user?.id) return { data: 0, error: null }
+    const { data, error } = await supabase.rpc('claim_pending_player_invites')
+    if (error) {
+      console.error('Error claiming roster invites:', error)
+      return { data: 0, error }
+    }
+    return { data: data || 0, error: null }
+  }
+
   const loadRosterContext = async () => {
     if (!authStore.user?.id) {
       rosterTeams.value = []
@@ -139,9 +149,17 @@ export const useRosterStore = defineStore('roster', () => {
     return data || []
   }
 
-  const addPlayerToTeam = async ({ teamId, firstName, lastName, email, jerseyNumber, existingPlayerId }) => {
+  const addPlayerToTeam = async ({ teamId, firstName, lastName, email, guardianEmail, jerseyNumber, existingPlayerId }) => {
     try {
       let playerId = existingPlayerId || null
+      const playerEmail = email?.trim().toLowerCase() || ''
+      const guardian = guardianEmail?.trim().toLowerCase() || ''
+
+      if (!playerId && !playerEmail && !guardian) {
+        throw new Error('Enter a parent or guardian email, a player email, or both. The player email can be left blank.')
+      }
+      if (playerEmail && !playerEmail.includes('@')) throw new Error('Enter a valid player email')
+      if (guardian && !guardian.includes('@')) throw new Error('Enter a valid parent or guardian email')
 
       if (!playerId) {
         const { data: player, error: playerError } = await supabase
@@ -149,7 +167,7 @@ export const useRosterStore = defineStore('roster', () => {
           .insert([{
             first_name: firstName.trim(),
             last_name: lastName.trim(),
-            email: email?.trim().toLowerCase() || null,
+            email: playerEmail || null,
             created_by: authStore.user.id
           }])
           .select('id')
@@ -168,9 +186,26 @@ export const useRosterStore = defineStore('roster', () => {
 
       if (rosterError) throw rosterError
 
+      const contacts = []
+      if (guardian) contacts.push(guardian)
+      if (playerEmail && playerEmail !== guardian) contacts.push(playerEmail)
+
+      const links = []
+      for (const contact of contacts) {
+        const linked = await linkPlayerEmail({ teamId, playerId, email: contact, quiet: true })
+        if (linked.error) throw linked.error
+        links.push(linked.data)
+      }
+
       await supabase.rpc('sync_team_group_members', { team_uuid: teamId })
-      notificationStore.success('Player Added', 'The player is on this team roster.')
-      return { error: null, playerId }
+      const waiting = links.filter(link => link?.status === 'invited').map(link => link.email)
+      notificationStore.success(
+        'Player Added',
+        waiting.length
+          ? `${waiting.join(' and ')} can sign in with that email to see this team.`
+          : 'The player is on this team roster.'
+      )
+      return { error: null, playerId, links }
     } catch (error) {
       console.error('Error adding player:', error)
       notificationStore.error('Could Not Add Player', error.message)
@@ -238,7 +273,7 @@ export const useRosterStore = defineStore('roster', () => {
     }
   }
 
-  const linkPlayerEmail = async ({ teamId, playerId, email }) => {
+  const linkPlayerEmail = async ({ teamId, playerId, email, quiet = false }) => {
     try {
       const { data, error } = await supabase.rpc('manager_link_player_email', {
         team_uuid: teamId,
@@ -246,14 +281,16 @@ export const useRosterStore = defineStore('roster', () => {
         email_text: email
       })
       if (error) throw error
-      if (data?.status === 'linked') {
-        notificationStore.success('User Linked', `${data.email} is now linked to this player.`)
-      } else {
-        notificationStore.success('Invite Created', `Send the invite link to ${data.email}. They can join from that page.`)
+      if (!quiet) {
+        if (data?.status === 'linked') {
+          notificationStore.success('User Linked', `${data.email} is now linked to this player.`)
+        } else {
+          notificationStore.success('Invite Created', `${data.email} can sign in with that email to see this team.`)
+        }
       }
       return { data, error: null }
     } catch (error) {
-      notificationStore.error('Could Not Link User', error.message)
+      if (!quiet) notificationStore.error('Could Not Link User', error.message)
       return { data: null, error }
     }
   }
@@ -419,6 +456,7 @@ export const useRosterStore = defineStore('roster', () => {
     rosterTeamIds,
     playerName,
     inviteLink,
+    claimPendingInvites,
     loadRosterContext,
     loadTeamRoster,
     loadManagedPlayers,

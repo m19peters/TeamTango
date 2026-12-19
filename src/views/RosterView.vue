@@ -6,7 +6,7 @@
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Roster</h1>
             <p class="text-gray-600 dark:text-gray-300">
-              {{ canManageRoster ? 'Add players with a name, number, and email. Expand a player to link or remove a user.' : 'Players on this team, and people linked to them.' }}
+              {{ canManageRoster ? 'Add the player, then a parent or guardian email if the player will not sign in. A linked account sees this team even if the player never logs in.' : 'Players on this team, and people linked to them.' }}
             </p>
           </div>
           <div class="w-full sm:w-auto">
@@ -214,11 +214,14 @@ const cancelInvite = async (invite) => {
 }
 
 onMounted(async () => {
+  rosterStore.loading = true
   await profileStore.loadProfile()
+  await rosterStore.claimPendingInvites()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   viewingAsTeamStore.validateSelection()
   await refreshRoster()
+  if (!viewingAsTeamStore.selectedTeamId) rosterStore.loading = false
 })
 
 watch(() => viewingAsTeamStore.selectedTeamId, () => {

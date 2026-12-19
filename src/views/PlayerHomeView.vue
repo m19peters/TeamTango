@@ -24,10 +24,14 @@
     </div>
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-      <div v-if="rosterStore.rosterTeams.length === 0" class="text-center py-12">
+      <div v-if="loadingTeams" class="text-center py-12">
+        <p class="text-gray-600 dark:text-gray-300">Loading teams...</p>
+      </div>
+
+      <div v-else-if="rosterStore.rosterTeams.length === 0" class="text-center py-12">
         <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">No teams yet</h3>
         <p class="text-gray-600 dark:text-gray-300 mb-6">
-          A manager needs to roster your player, or you can accept an invite from another parent or guardian.
+          A manager needs to add this email as the player or as a parent or guardian. After that, this account sees the same team view even if the player never signs in.
         </p>
       </div>
 
@@ -91,6 +95,7 @@ const rosterStore = useRosterStore()
 const themeStore = useThemeStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const rosterRows = ref([])
+const loadingTeams = ref(true)
 
 const playersOnTeam = (teamId) => {
   const playerIds = new Set(
@@ -110,11 +115,14 @@ const openCalendar = (team) => {
 }
 
 onMounted(async () => {
+  loadingTeams.value = true
+  await rosterStore.claimPendingInvites()
   await rosterStore.loadRosterContext()
   viewingAsTeamStore.initializeViewingAsTeam()
   const playerIds = rosterStore.myPlayers.map(player => player.id)
   if (!playerIds.length) {
     rosterRows.value = []
+    loadingTeams.value = false
     return
   }
   const { data } = await supabase
@@ -122,5 +130,6 @@ onMounted(async () => {
     .select('team_id, player_id')
     .in('player_id', playerIds)
   rosterRows.value = data || []
+  loadingTeams.value = false
 })
 </script>
