@@ -7,10 +7,13 @@ import './assets/main.css'
 // Import views
 import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
-import TeamManagementView from './views/TeamManagementView.vue'
+import HomeSwitchView from './views/HomeSwitchView.vue'
 import CalendarView from './views/CalendarView.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
 import MessageView from './views/MessageView.vue'
+import RosterView from './views/RosterView.vue'
+import RankingsView from './views/RankingsView.vue'
+import InviteView from './views/InviteView.vue'
 
 // Import auth store for route guards
 import { useAuthStore } from './stores/auth.js'
@@ -21,10 +24,13 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'Home', component: HomeView },
     { path: '/login', name: 'Login', component: LoginView },
-    { path: '/teams', name: 'Teams', component: TeamManagementView, meta: { requiresAuth: true } },
+    { path: '/teams', name: 'Teams', component: HomeSwitchView, meta: { requiresAuth: true } },
     { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true } },
     { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true } },
+    { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true } },
+    { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
+    { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
     { path: '/tournaments', redirect: '/teams', meta: { requiresAuth: true } },
     // Redirect old dashboard URLs to teams (requires auth)
@@ -43,23 +49,19 @@ const pinia = createPinia()
 // Use pinia first
 app.use(pinia)
 
+const authStore = useAuthStore()
+authStore.initialize()
+
 // Authentication guard (after pinia is available)
-router.beforeEach((to, from, next) => {
-  // Check if the route requires authentication
-  if (to.meta.requiresAuth) {
-    // Get the auth store
-    const authStore = useAuthStore()
-    
-    // Check if user is authenticated
-    if (!authStore.isAuthenticated) {
-      // Store the intended destination for redirect after login
-      const redirectPath = to.fullPath
-      next(`/login?redirect=${encodeURIComponent(redirectPath)}`)
-      return
-    }
+router.beforeEach(async (to, from, next) => {
+  await authStore.waitUntilReady()
+
+  if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+    const redirectPath = to.fullPath
+    next(`/login?redirect=${encodeURIComponent(redirectPath)}`)
+    return
   }
-  
-  // If route doesn't require auth or user is authenticated, proceed
+
   next()
 })
 

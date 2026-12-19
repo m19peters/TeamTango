@@ -436,6 +436,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useRouter } from 'vue-router'
+import { useProfileStore } from '../stores/profile.js'
 import { calculateDistance } from '../services/geocoding.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
@@ -1312,6 +1313,12 @@ watch(viewingSportName, () => {
 
 // Initialize
 onMounted(async () => {
+  const profileStore = useProfileStore()
+  await profileStore.loadProfile()
+  if (profileStore.isPlayerSide) {
+    router.push('/roster')
+    return
+  }
   await Promise.all([
     loadUserData(),
     interactionsStore.initialize(),

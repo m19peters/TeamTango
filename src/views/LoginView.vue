@@ -66,6 +66,15 @@
           </div>
 
           <div v-if="isSignUp">
+            <p class="block text-sm font-medium text-gray-700 mb-2">I am signing up as</p>
+            <label class="flex items-start gap-2 text-sm text-gray-700 mb-2">
+              <input v-model="form.accountKind" type="radio" value="manager" class="mt-1" />
+              <span>A team manager or tournament director</span>
+            </label>
+            <label class="flex items-start gap-2 text-sm text-gray-700 mb-4">
+              <input v-model="form.accountKind" type="radio" value="player" class="mt-1" />
+              <span>A parent, guardian, or player</span>
+            </label>
             <label for="confirm-password" class="block text-sm font-medium text-gray-700">
               Confirm Password
             </label>
@@ -154,7 +163,8 @@ const successMessage = ref('')
 const form = reactive({
   email: '',
   password: '',
-  confirmPassword: ''
+  confirmPassword: '',
+  accountKind: 'manager'
 })
 
 const toggleMode = () => {
@@ -164,6 +174,7 @@ const toggleMode = () => {
   form.email = ''
   form.password = ''
   form.confirmPassword = ''
+  form.accountKind = route.query.account === 'player' ? 'player' : 'manager'
 }
 
 const handleSubmit = async () => {
@@ -186,8 +197,19 @@ const handleSubmit = async () => {
     let result
     
     if (isSignUp.value) {
-      result = await authStore.signUp(form.email, form.password)
+      result = await authStore.signUp(form.email, form.password, form.accountKind)
       if (!result.error) {
+        if (result.data?.session) {
+          notificationStore.success('Account created', `Signed in as ${result.data.user.email}`)
+          let redirectPath = route.query.redirect || '/teams'
+          try {
+            redirectPath = decodeURIComponent(redirectPath)
+          } catch (e) {
+            redirectPath = '/teams'
+          }
+          router.push(redirectPath)
+          return
+        }
         successMessage.value = 'Account created! Please check your email to verify your account.'
         form.email = ''
         form.password = ''
@@ -240,4 +262,13 @@ const handleSubmit = async () => {
     loading.value = false
   }
 }
+
+onMounted(() => {
+  if (route.query.signup === 'true' || route.query.account === 'player') {
+    isSignUp.value = true
+  }
+  if (route.query.account === 'player') {
+    form.accountKind = 'player'
+  }
+})
 </script> 
