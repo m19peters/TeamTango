@@ -6,7 +6,9 @@
         <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
-            <p class="text-sm text-gray-600 dark:text-gray-300">Enter games, practices, and other events, and mark host, travel, or unavailable dates</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">
+              {{ canEditCalendar ? 'Enter games, practices, and other events, and mark host, travel, or unavailable dates' : 'Team schedule for your rostered teams' }}
+            </p>
           </div>
           
           <div class="flex flex-col sm:flex-row sm:items-end gap-2">
@@ -19,7 +21,7 @@
             </div>
             
             <div class="flex items-center gap-2">
-              <div class="relative add-menu-root" ref="addMenuRef">
+              <div v-if="canEditCalendar" class="relative add-menu-root" ref="addMenuRef">
                 <button
                   type="button"
                   class="btn btn-primary inline-flex items-center justify-center"
@@ -64,6 +66,7 @@
                 Advanced Filters
               </button>
               <button
+                v-if="canEditCalendar"
                 type="button"
                 class="px-2 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100 disabled:opacity-50"
                 :disabled="!viewingAsTeamStore.selectedTeam"
@@ -186,6 +189,7 @@
                     </span>
                     <!-- Desktop-only delete button -->
                     <button 
+                      v-if="canEditCalendar"
                       @click.stop="deleteEvent(event)"
                       class="hidden md:block opacity-0 group-hover:opacity-100 ml-1 text-red-600 hover:text-red-800 transition-opacity"
                       title="Delete"
@@ -222,7 +226,7 @@
         <div class="p-4">
           <div v-if="listEvents.length === 0" class="text-center py-8">
             <p class="text-gray-500 dark:text-gray-400">No events match this view</p>
-            <div class="relative inline-block mt-4 add-menu-root">
+            <div v-if="canEditCalendar" class="relative inline-block mt-4 add-menu-root">
               <button
                 type="button"
                 class="btn btn-primary"
@@ -267,7 +271,7 @@
                 </p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">{{ event.team }}</p>
               </div>
-              <div class="flex flex-wrap gap-2">
+              <div v-if="canEditCalendar" class="flex flex-wrap gap-2">
                 <button
                   v-if="event.kind === 'game' && event.type === 'game'"
                   @click="recordOutcome(event)"
@@ -304,7 +308,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
             <p class="text-gray-500 dark:text-gray-400">No upcoming events or availability</p>
-            <div class="relative inline-block mt-4 add-menu-root">
+            <div v-if="canEditCalendar" class="relative inline-block mt-4 add-menu-root">
               <button
                 type="button"
                 class="btn btn-primary"
@@ -347,7 +351,7 @@
                 </p>
                 <p class="text-xs text-gray-500 dark:text-gray-400">{{ event.team }}</p>
               </div>
-              <div class="flex flex-wrap gap-2">
+              <div v-if="canEditCalendar" class="flex flex-wrap gap-2">
                 <button
                   v-if="event.kind === 'game' && event.type === 'game'"
                   @click="recordOutcome(event)"
@@ -848,19 +852,21 @@
               Close
             </button>
             <button
-              v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.type === 'game'"
+              v-if="canEditCalendar && selectedEventForDetail.kind === 'game' && selectedEventForDetail.type === 'game'"
               @click="recordOutcome(selectedEventForDetail); closeEventDetailModal()"
               class="btn btn-secondary flex-1"
             >
               Outcome
             </button>
             <button 
+              v-if="canEditCalendar"
               @click="editEvent(selectedEventForDetail); closeEventDetailModal()"
               class="btn btn-primary flex-1"
             >
               Edit
             </button>
             <button 
+              v-if="canEditCalendar"
               @click="deleteEvent(selectedEventForDetail)"
               class="btn text-sm px-3 py-2 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-200 dark:hover:bg-red-800 rounded-lg font-medium transition-colors"
             >
@@ -881,11 +887,16 @@ import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import ScheduleExportModal from '../components/ScheduleExportModal.vue'
+import { useProfileStore } from '../stores/profile.js'
+import { useRosterStore } from '../stores/roster.js'
 
 const teamStore = useTeamStore()
 const scheduleStore = useScheduleStore()
 const notificationStore = useNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const profileStore = useProfileStore()
+const rosterStore = useRosterStore()
+const canEditCalendar = computed(() => !profileStore.isPlayerSide)
 
 const showAddAvailabilityModal = ref(false)
 const showGameModal = ref(false)
@@ -1677,7 +1688,10 @@ const formatDateShort = (dateStr) => {
 
 onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
+  await profileStore.loadProfile()
   await teamStore.loadUserTeams()
+  await rosterStore.loadRosterContext()
+  viewingAsTeamStore.validateSelection()
   await loadTeamCalendar()
 })
 

@@ -7,16 +7,21 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref(null)
   const session = ref(null)
   const loading = ref(true)
+  let initializePromise = null
 
   // Getters
   const isAuthenticated = computed(() => !!user.value && !!session.value)
   const userEmail = computed(() => user.value?.email)
 
   // Actions
-  const signUp = async (email, password) => {
+  const signUp = async (email, password, accountKind = 'manager') => {
+    const kind = accountKind === 'player' ? 'player' : 'manager'
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
+      options: {
+        data: { account_kind: kind }
+      }
     })
     return { data, error }
   }
@@ -39,20 +44,19 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   const initialize = () => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
+    if (initializePromise) return initializePromise
+
+    initializePromise = supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
       if (currentSession) {
         user.value = currentSession.user
         session.value = currentSession
       } else {
-        // Ensure state is properly cleared if no session
         user.value = null
         session.value = null
       }
       loading.value = false
     })
 
-    // Listen for auth changes
     onAuthStateChange((event, currentSession) => {
       if (currentSession) {
         user.value = currentSession.user
@@ -63,6 +67,13 @@ export const useAuthStore = defineStore('auth', () => {
       }
       loading.value = false
     })
+
+    return initializePromise
+  }
+
+  const waitUntilReady = async () => {
+    if (!loading.value) return
+    await initialize()
   }
 
   return {
@@ -74,6 +85,7 @@ export const useAuthStore = defineStore('auth', () => {
     signUp,
     signIn,
     signOut,
-    initialize
+    initialize,
+    waitUntilReady
   }
 }) 

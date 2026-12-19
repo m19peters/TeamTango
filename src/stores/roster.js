@@ -1,0 +1,322 @@
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import { supabase } from '../config/supabase.js'
+import { useAuthStore } from './auth.js'
+import { useNotificationStore } from './notifications.js'
+
+const PUBLIC_TEAM_SELECT = `
+  id,
+  user_id,
+  name,
+  sport_id,
+  age_group,
+  skill_level,
+  city,
+  state,
+  zip,
+  home_venue,
+  description,
+  logo_url,
+  status,
+  active,
+  season,
+  season_year,
+  created_at,
+  updated_at,
+  sport:sports(*)
+`
+
+export const useRosterStore = defineStore('roster', () => {
+  const rosterTeams = ref([])
+  const myPlayers = ref([])
+  const teamRoster = ref([])
+  const invites = ref([])
+  const loading = ref(false)
+
+  const authStore = useAuthStore()
+  const notificationStore = useNotificationStore()
+
+  const rosterTeamIds = computed(() => rosterTeams.value.map(team => team.id))
+
+  const playerName = (player) => {
+    if (!player) return ''
+    return `${player.first_name} ${player.last_name}`.trim()
+  }
+
+  const inviteLink = (token) => `${window.location.origin}/invite/${token}`
+
+  const loadRosterContext = async () => {
+    if (!authStore.user?.id) {
+      rosterTeams.value = []
+      myPlayers.value = []
+      return { error: null }
+    }
+
+    try {
+      const { data: links, error: linkError } = await supabase
+        .from('player_users')
+        .select('player_id, relationship, player:players(id, first_name, last_name)')
+        .eq('user_id', authStore.user.id)
+
+      if (linkError) throw linkError
+
+      myPlayers.value = (links || []).map(link => ({
+        ...(link.player || {}),
+        relationship: link.relationship
+      })).filter(player => player.id)
+
+      const playerIds = myPlayers.value.map(player => player.id)
+      if (!playerIds.length) {
+        rosterTeams.value = []
+        return { error: null }
+      }
+
+      const { data: rosterRows, error: rosterError } = await supabase
+        .from('team_roster')
+        .select(`team_id, player_id, jersey_number, team:teams(${PUBLIC_TEAM_SELECT})`)
+        .in('player_id', playerIds)
+
+      if (rosterError) throw rosterError
+
+      const teamsById = {}
+      for (const row of rosterRows || []) {
+        if (row.team && row.team.active !== false) {
+          teamsById[row.team.id] = row.team
+        }
+      }
+      rosterTeams.value = Object.values(teamsById)
+      return { error: null }
+    } catch (error) {
+      console.error('Error loading roster context:', error)
+      return { error }
+    }
+  }
+
+  const loadTeamRoster = async (teamId) => {
+    if (!teamId) {
+      teamRoster.value = []
+      return { data: [], error: null }
+    }
+
+    loading.value = true
+    try {
+      const { data, error } = await supabase
+        .from('team_roster')
+        .select('id, team_id, player_id, jersey_number, created_at, player:players(id, first_name, last_name, created_by)')
+        .eq('team_id', teamId)
+        .order('created_at', { ascending: true })
+
+      if (error) throw error
+
+      const rows = []
+      for (const row of data || []) {
+        const { data: linkedUsers } = await supabase.rpc('get_roster_linked_users', {
+          player_uuid: row.player_id
+        })
+        rows.push({
+          ...row,
+          linkedUsers: linkedUsers || []
+        })
+      }
+
+      teamRoster.value = rows
+      return { data: rows, error: null }
+    } catch (error) {
+      console.error('Error loading team roster:', error)
+      notificationStore.error('Roster Failed', error.message)
+      return { data: null, error }
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const loadManagedPlayers = async () => {
+    const { data, error } = await supabase
+      .from('players')
+      .select('id, first_name, last_name, created_by')
+      .order('last_name')
+    if (error) throw error
+    return data || []
+  }
+
+  const addPlayerToTeam = async ({ teamId, firstName, lastName, jerseyNumber, existingPlayerId }) => {
+    try {
+      let playerId = existingPlayerId || null
+
+      if (!playerId) {
+        const { data: player, error: playerError } = await supabase
+          .from('players')
+          .insert([{
+            first_name: firstName.trim(),
+            last_name: lastName.trim(),
+            created_by: authStore.user.id
+          }])
+          .select('id')
+          .single()
+        if (playerError) throw playerError
+        playerId = player.id
+      }
+
+      const { error: rosterError } = await supabase
+        .from('team_roster')
+        .insert([{
+          team_id: teamId,
+          player_id: playerId,
+          jersey_number: jerseyNumber?.trim() || null
+        }])
+
+      if (rosterError) throw rosterError
+
+      await supabase.rpc('sync_team_group_members', { team_uuid: teamId })
+      await loadTeamRoster(teamId)
+      notificationStore.success('Player Added', 'The player is on this team roster.')
+      return { error: null }
+    } catch (error) {
+      console.error('Error adding player:', error)
+      notificationStore.error('Could Not Add Player', error.message)
+      return { error }
+    }
+  }
+
+  const removePlayerFromTeam = async (teamId, rosterId) => {
+    try {
+      const { error } = await supabase
+        .from('team_roster')
+        .delete()
+        .eq('id', rosterId)
+        .eq('team_id', teamId)
+      if (error) throw error
+      await loadTeamRoster(teamId)
+      notificationStore.success('Player Removed', 'The player is no longer on this roster.')
+      return { error: null }
+    } catch (error) {
+      notificationStore.error('Could Not Remove Player', error.message)
+      return { error }
+    }
+  }
+
+  const loadInvitesForPlayers = async (playerIds) => {
+    if (!playerIds?.length) {
+      invites.value = []
+      return { data: [], error: null }
+    }
+
+    try {
+      const { data: invitePlayers, error } = await supabase
+        .from('player_invite_players')
+        .select('invite_id, player_id, invite:player_invites(id, token, email, relationship, status, created_at, invited_by)')
+        .in('player_id', playerIds)
+
+      if (error) throw error
+
+      const byId = {}
+      for (const row of invitePlayers || []) {
+        if (!row.invite) continue
+        if (!byId[row.invite.id]) {
+          byId[row.invite.id] = { ...row.invite, playerIds: [] }
+        }
+        byId[row.invite.id].playerIds.push(row.player_id)
+      }
+      invites.value = Object.values(byId).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      return { data: invites.value, error: null }
+    } catch (error) {
+      console.error('Error loading invites:', error)
+      return { data: [], error }
+    }
+  }
+
+  const createInvite = async ({ email, relationship, playerIds, teamIds }) => {
+    try {
+      const normalizedEmail = email.trim().toLowerCase()
+      if (!normalizedEmail) throw new Error('Email is required')
+      if (!playerIds?.length) throw new Error('Choose at least one player')
+
+      const { data: invite, error } = await supabase
+        .from('player_invites')
+        .insert([{
+          email: normalizedEmail,
+          invited_by: authStore.user.id,
+          relationship: relationship || 'guardian'
+        }])
+        .select('id, token, email, relationship, status')
+        .single()
+      if (error) throw error
+
+      const { error: playerError } = await supabase
+        .from('player_invite_players')
+        .insert(playerIds.map(playerId => ({ invite_id: invite.id, player_id: playerId })))
+      if (playerError) throw playerError
+
+      if (teamIds?.length) {
+        const { error: teamError } = await supabase
+          .from('player_invite_teams')
+          .insert(teamIds.map(teamId => ({ invite_id: invite.id, team_id: teamId })))
+        if (teamError) throw teamError
+      }
+
+      notificationStore.success('Invite Created', 'Copy the invite link and send it to them.')
+      return { data: invite, error: null }
+    } catch (error) {
+      notificationStore.error('Invite Failed', error.message)
+      return { data: null, error }
+    }
+  }
+
+  const cancelInvite = async (inviteId) => {
+    const { error } = await supabase
+      .from('player_invites')
+      .update({ status: 'cancelled' })
+      .eq('id', inviteId)
+    if (error) {
+      notificationStore.error('Cancel Failed', error.message)
+      return { error }
+    }
+    return { error: null }
+  }
+
+  const previewInvite = async (token) => {
+    const { data, error } = await supabase.rpc('get_player_invite_preview', { invite_token: token })
+    if (error) return { data: null, error }
+    return { data: Array.isArray(data) ? data[0] : data, error: null }
+  }
+
+  const acceptInvite = async (token) => {
+    const { data, error } = await supabase.rpc('accept_player_invite', { invite_token: token })
+    if (error) {
+      notificationStore.error('Could Not Accept Invite', error.message)
+      return { error }
+    }
+    await loadRosterContext()
+    notificationStore.success('Invite Accepted', 'You are now linked to this player.')
+    return { data, error: null }
+  }
+
+  const clearRoster = () => {
+    rosterTeams.value = []
+    myPlayers.value = []
+    teamRoster.value = []
+    invites.value = []
+  }
+
+  return {
+    rosterTeams,
+    myPlayers,
+    teamRoster,
+    invites,
+    loading,
+    rosterTeamIds,
+    playerName,
+    inviteLink,
+    loadRosterContext,
+    loadTeamRoster,
+    loadManagedPlayers,
+    addPlayerToTeam,
+    removePlayerFromTeam,
+    loadInvitesForPlayers,
+    createInvite,
+    cancelInvite,
+    previewInvite,
+    acceptInvite,
+    clearRoster
+  }
+})

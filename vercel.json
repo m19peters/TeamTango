@@ -57,6 +57,26 @@
       "destination": "/index.html"
     },
     {
+      "source": "/roster",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/roster/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/rankings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/rankings/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/invite/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/dashboard",
       "destination": "/index.html"
     },

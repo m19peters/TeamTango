@@ -172,6 +172,12 @@
                 </svg>
                 Discover
               </button>
+              <button
+                @click="openRoster(team)"
+                class="btn btn-secondary text-sm px-3 py-1"
+              >
+                Roster
+              </button>
               <button 
                 @click="editTeam(team)"
                 class="btn btn-secondary text-sm px-3 py-1"
@@ -1355,6 +1361,11 @@ const discoverForTeam = (team) => {
   // Set the viewing team and navigate to discovery
   viewingAsTeamStore.setViewingAsTeam(team.id)
   router.push('/discovery')
+}
+
+const openRoster = (team) => {
+  viewingAsTeamStore.setViewingAsTeam(team.id)
+  router.push('/roster')
 }
 
 const saveTeam = async () => {
