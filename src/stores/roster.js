@@ -102,6 +102,16 @@ export const useRosterStore = defineStore('roster', () => {
     }
   }
 
+  const loadPlayerDetails = async (teamId, playerId) => {
+    const { data, error } = await supabase.rpc('get_roster_player_details', {
+      team_uuid: teamId,
+      player_uuid: playerId
+    })
+    if (error) return { data: null, error }
+    const row = Array.isArray(data) ? data[0] : data
+    return { data: row || null, error: null }
+  }
+
   const loadTeamRoster = async (teamId) => {
     if (!teamId) {
       teamRoster.value = []
@@ -458,6 +468,7 @@ export const useRosterStore = defineStore('roster', () => {
     inviteLink,
     claimPendingInvites,
     loadRosterContext,
+    loadPlayerDetails,
     loadTeamRoster,
     loadManagedPlayers,
     addPlayerToTeam,

@@ -13,6 +13,7 @@ import { useTournamentMessagesStore } from './stores/tournamentMessages.js'
 import { useProfileStore } from './stores/profile.js'
 import { useRosterStore } from './stores/roster.js'
 import { useGroupMessagesStore } from './stores/groupMessages.js'
+import { useDirectMessagesStore } from './stores/directMessages.js'
 import { useRouter } from 'vue-router'
 import Toast from './components/Toast.vue'
 import ViewingAsTeamSelector from './components/ViewingAsTeamSelector.vue'
@@ -30,9 +31,10 @@ const tournamentMessagesStore = useTournamentMessagesStore()
 const profileStore = useProfileStore()
 const rosterStore = useRosterStore()
 const groupMessagesStore = useGroupMessagesStore()
+const directMessagesStore = useDirectMessagesStore()
 const router = useRouter()
 
-const unreadTotal = () => messagesStore.unreadCount + tournamentMessagesStore.unreadCount + groupMessagesStore.unreadCount
+const unreadTotal = () => messagesStore.unreadCount + tournamentMessagesStore.unreadCount + groupMessagesStore.unreadCount + directMessagesStore.unreadCount
 
 // Mobile logout confirmation
 const showLogoutConfirmation = ref(false)
@@ -68,6 +70,8 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
     messagesStore.initialize()
     tournamentMessagesStore.loadConversations()
     groupMessagesStore.setupRealtimeSubscription()
+    directMessagesStore.setupRealtimeSubscription()
+    directMessagesStore.loadConversations()
     if (viewingAsTeamStore.selectedTeamId) {
       groupMessagesStore.loadConversations(viewingAsTeamStore.selectedTeamId)
     } else {
@@ -80,6 +84,7 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
     messagesStore.clearMessages()
     tournamentMessagesStore.clear()
     groupMessagesStore.clear()
+    directMessagesStore.clear()
     rosterStore.clearRoster()
     profileStore.clearProfile()
     interactionsStore.clearInteractions()
@@ -111,6 +116,7 @@ onMounted(async () => {
 onUnmounted(() => {
   messagesStore.cleanupSubscription()
   groupMessagesStore.cleanupSubscription()
+  directMessagesStore.cleanupSubscription()
 })
 </script>
 

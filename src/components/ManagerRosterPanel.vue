@@ -147,9 +147,14 @@
                   class="flex items-center justify-between gap-3 text-sm bg-white dark:bg-slate-800 rounded-md px-3 py-2 border border-gray-200 dark:border-slate-600"
                 >
                   <span class="text-gray-800 dark:text-gray-100 break-all">{{ user.email }} · linked</span>
-                  <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeLinkedUser(row, user)">
-                    Delete
-                  </button>
+                  <div class="flex gap-2 shrink-0">
+                    <button type="button" class="btn btn-secondary text-sm px-3 py-1" @click="messageLinkedUser(user)">
+                      Message
+                    </button>
+                    <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeLinkedUser(row, user)">
+                      Delete
+                    </button>
+                  </div>
                 </li>
                 <li
                   v-for="invite in row.pendingInvites"
@@ -177,6 +182,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useRosterStore } from '../stores/roster.js'
 import { useNotificationStore } from '../stores/notifications.js'
 
@@ -189,6 +195,7 @@ const props = defineProps({
 
 const rosterStore = useRosterStore()
 const notificationStore = useNotificationStore()
+const router = useRouter()
 
 const savingPlayer = ref(false)
 const savingEdit = ref(false)
@@ -323,6 +330,10 @@ const removeInvite = async (row, invite) => {
   })
   if (inviteLinks[row.player_id]) inviteLinks[row.player_id] = ''
   await refreshRoster()
+}
+
+const messageLinkedUser = (user) => {
+  router.push({ path: '/messages', query: { user: user.user_id } })
 }
 
 const copyInvite = async (playerId) => {
