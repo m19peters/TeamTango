@@ -168,7 +168,7 @@ onUnmounted(() => {
 
       <!-- Mobile Navigation (Bottom) -->
       <nav v-if="authStore.isAuthenticated" class="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 md:hidden z-50">
-        <div class="grid h-16" :class="profileStore.isPlayerSide ? 'grid-cols-5' : 'grid-cols-4'">
+        <div class="grid h-16 grid-cols-5">
           <router-link 
             to="/teams" 
             class="nav-link"
@@ -233,7 +233,6 @@ onUnmounted(() => {
           </router-link>
 
           <router-link
-            v-if="profileStore.isPlayerSide"
             to="/rankings"
             class="nav-link"
             :class="$route.name === 'Rankings' ? 'nav-link-active' : 'nav-link-inactive'"
@@ -308,7 +307,6 @@ onUnmounted(() => {
               </router-link>
 
               <router-link
-                v-if="profileStore.isPlayerSide"
                 to="/rankings"
                 :class="$route.name === 'Rankings' ? 'text-primary-600 dark:text-primary-400' : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100'"
                 class="px-3 py-2 text-sm font-medium transition-colors"
