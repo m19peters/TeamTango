@@ -1,0 +1,339 @@
+<template>
+  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
+    <div class="max-w-3xl mx-auto px-4 py-6 space-y-6 overflow-x-hidden">
+      <div v-if="!assignmentStore.assignmentOpen" class="card text-center py-10">
+        <p class="text-gray-700 dark:text-gray-200">Choose an assignment first.</p>
+        <router-link to="/assignments" class="btn btn-primary mt-4 inline-flex">Open Assignments</router-link>
+      </div>
+
+      <template v-else-if="assignmentStore.currentKind === 'tournament' && tournament">
+        <div class="card space-y-3">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ tournament.name }}</h1>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.sports?.name || 'Sport not set' }} · {{ tournament.start_date }} to {{ tournament.end_date }}</p>
+            </div>
+            <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
+          </div>
+          <p v-if="tournament.venue || tournament.city" class="text-sm">{{ [tournament.venue, tournament.city, tournament.state].filter(Boolean).join(', ') }}</p>
+          <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
+          <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
+          <p class="text-sm text-gray-500">Tournament ID: {{ tournament.join_code }}</p>
+          <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete tournament</button>
+        </div>
+      </template>
+
+      <template v-else-if="team">
+        <div class="card space-y-3">
+          <div class="flex items-start gap-4">
+            <div class="w-16 h-16 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold">
+              <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover" />
+              <span v-else>{{ team.name.charAt(0) }}</span>
+            </div>
+            <div class="flex-1">
+              <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ team.name }}</h1>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
+            </div>
+            <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTeam = true">Edit</button>
+          </div>
+          <p class="text-sm">{{ team.city }}, {{ team.state }} · {{ team.home_venue }}</p>
+          <p v-if="team.description" class="text-sm">{{ team.description }}</p>
+          <p class="text-sm text-gray-500">Team ID: {{ team.join_code }}</p>
+          <p class="text-sm text-gray-500">Rankings for this team will show here later.</p>
+          <div v-if="assignmentStore.isManager" class="flex gap-2">
+            <button v-if="team.active !== false" type="button" class="btn text-sm bg-orange-100 text-orange-700" @click="deactivateTeam">Mark inactive</button>
+            <button v-else type="button" class="btn text-sm bg-green-100 text-green-700" @click="reactivateTeam">Reactivate</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500 mb-3">Next event</h2>
+          <p v-if="!nextEvent" class="text-sm text-gray-600 dark:text-gray-300">No upcoming event.</p>
+          <div v-else>
+            <p class="text-xl font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.location || team.home_venue }}</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500 mb-3">Recent games</h2>
+          <div v-if="recentGames.length" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div v-for="game in recentGames" :key="game.id" class="rounded-xl border border-gray-200 dark:border-slate-700 p-3">
+              <p class="text-sm font-medium">{{ game.date }} · {{ game.opponent_name }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ game.outcome || 'No outcome yet' }} {{ scoreLabel(game) }}</p>
+            </div>
+          </div>
+          <p v-else class="text-sm text-gray-600 dark:text-gray-300">No recent games.</p>
+        </div>
+      </template>
+
+      <div v-if="assignmentStore.assignmentOpen" class="card space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Staff</h2>
+        </div>
+        <div v-for="person in currentStaff" :key="person.id" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <UserAvatar :src="person.avatar_url" :name="person.display_name" size="sm" />
+            <div class="min-w-0">
+              <p class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ person.display_name }}</p>
+              <p class="text-xs text-gray-500">{{ person.role }}</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn btn-secondary text-sm" @click="messageUser(person.user_id)">Message</button>
+            <a v-if="team?.phone" class="btn btn-secondary text-sm" :href="`tel:${team.phone}`">Call</a>
+            <button
+              v-if="canRemoveStaff(person)"
+              type="button"
+              class="btn text-sm bg-red-100 text-red-700"
+              @click="removeStaff(person)"
+            >
+              Remove
+            </button>
+          </div>
+        </div>
+
+        <form v-if="assignmentStore.isStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
+          <input v-model="staffInvite.email" type="email" required class="input-field" placeholder="Staff email" />
+          <select v-model="staffInvite.role" class="input-field">
+            <option v-for="role in staffRoleOptions" :key="role" :value="role">{{ role }}</option>
+          </select>
+          <button type="submit" class="btn btn-primary">Invite staff</button>
+          <p v-if="staffInviteLink" class="text-xs break-all text-gray-600 dark:text-gray-300">They join by signing in with the invited email. {{ staffInviteLink }}</p>
+          <button v-if="staffInviteLink" type="button" class="btn btn-secondary text-sm" @click="copyStaffInvite">Copy invite link</button>
+        </form>
+      </div>
+
+      <div v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team'" class="card space-y-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join requests</h2>
+        <div v-for="request in assignmentStore.joinRequests" :key="request.id" class="flex items-center justify-between gap-3">
+          <p class="text-sm">{{ request.requested_role }} · {{ request.player_first_name || 'Player' }} {{ request.player_last_name || '' }}</p>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-primary text-sm" @click="review(request.id, true)">Approve</button>
+            <button type="button" class="btn btn-secondary text-sm" @click="review(request.id, false)">Decline</button>
+          </div>
+        </div>
+        <p v-if="!assignmentStore.joinRequests.length" class="text-sm text-gray-600 dark:text-gray-300">No pending requests.</p>
+      </div>
+
+      <div v-if="assignmentStore.isStaff && team && dashboard" class="card">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Team activity</h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button type="button" class="dashboard-tile text-left" @click="openDisliked">
+            <p class="text-sm">Disliked</p>
+            <p class="text-2xl font-bold">{{ dashboard.dislikedCount }}</p>
+          </button>
+          <button type="button" class="dashboard-tile text-left" @click="openLiked">
+            <p class="text-sm">Likes</p>
+            <p class="text-2xl font-bold">{{ dashboard.likesCount }}</p>
+          </button>
+          <button type="button" class="dashboard-tile text-left" @click="openRequests">
+            <p class="text-sm">Messages</p>
+            <p class="text-2xl font-bold">{{ dashboard.requestsCount }}</p>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <TeamEditorModal v-if="editTeam && team" :team="team" @close="editTeam = false" @saved="reload" />
+    <TournamentEditorModal v-if="editTournament && tournament" :tournament="tournament" @close="editTournament = false" @saved="reload" />
+
+    <div v-if="dashboardStore.showDislikedModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
+        <div class="p-6 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between">
+          <h3 class="text-xl font-bold">Disliked Teams</h3>
+          <button type="button" @click="dashboardStore.closeAllModals">Close</button>
+        </div>
+        <div class="p-6 max-h-[60vh] overflow-y-auto space-y-3">
+          <p v-if="!dashboardStore.dislikedTeams.length" class="text-sm text-gray-600">No disliked teams yet</p>
+          <div v-for="item in dashboardStore.dislikedTeams" :key="item.interaction.id" class="flex items-center justify-between gap-3">
+            <p>{{ item.targetTeam.name }}</p>
+            <button type="button" class="btn btn-secondary text-sm" @click="removeDislike(item)">Remove</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="dashboardStore.showLikedModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
+        <div class="p-6 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between">
+          <h3 class="text-xl font-bold">Liked Teams</h3>
+          <button type="button" @click="dashboardStore.closeAllModals">Close</button>
+        </div>
+        <div class="p-6 max-h-[60vh] overflow-y-auto space-y-3">
+          <p v-if="!dashboardStore.likedTeams.length" class="text-sm text-gray-600">No liked teams yet</p>
+          <div v-for="item in dashboardStore.likedTeams" :key="`${item.interaction.id}-${item.direction}`" class="flex items-center justify-between gap-3">
+            <p>{{ item.targetTeam.name }} · {{ item.direction }}</p>
+            <button type="button" class="btn btn-secondary text-sm" @click="toggleLike(item)">
+              {{ item.direction === 'incoming' ? 'Like Back' : 'Unlike' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="dashboardStore.showRequestsModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-7xl w-full h-[95vh] flex flex-col overflow-hidden">
+        <div class="p-6 border-b flex items-center justify-between">
+          <h3 class="text-xl font-bold">Team Messages</h3>
+          <button type="button" @click="dashboardStore.closeAllModals">Close</button>
+        </div>
+        <div class="flex-1 overflow-hidden">
+          <MessageView :is-modal="true" />
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAssignmentStore } from '../stores/assignments.js'
+import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { useScheduleStore } from '../stores/schedule.js'
+import { useDashboardStore } from '../stores/dashboard.js'
+import { useTeamStore } from '../stores/teams.js'
+import { useTournamentStore } from '../stores/tournaments.js'
+import UserAvatar from '../components/UserAvatar.vue'
+import TeamEditorModal from '../components/TeamEditorModal.vue'
+import TournamentEditorModal from '../components/TournamentEditorModal.vue'
+import MessageView from './MessageView.vue'
+
+const router = useRouter()
+const assignmentStore = useAssignmentStore()
+const viewingAsTeamStore = useViewingAsTeamStore()
+const scheduleStore = useScheduleStore()
+const dashboardStore = useDashboardStore()
+const teamStore = useTeamStore()
+const tournamentStore = useTournamentStore()
+
+const editTeam = ref(false)
+const editTournament = ref(false)
+const staffInvite = reactive({ email: '', role: 'coach' })
+const staffInviteLink = ref('')
+
+const team = computed(() => viewingAsTeamStore.selectedTeam)
+const tournament = computed(() => viewingAsTeamStore.selectedTournament)
+const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
+const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])
+
+const upcomingGames = computed(() => {
+  const today = new Date().toISOString().slice(0, 10)
+  return [...scheduleStore.games].filter(game => game.date >= today).sort((a, b) => `${a.date}${a.time || ''}`.localeCompare(`${b.date}${b.time || ''}`))
+})
+const nextEvent = computed(() => upcomingGames.value[0] || null)
+const nextEventLabel = computed(() => {
+  if (!nextEvent.value) return ''
+  if (nextEvent.value.event_type === 'game') return `Game vs ${nextEvent.value.opponent_name}`
+  return nextEvent.value.title || 'Event'
+})
+const recentGames = computed(() => {
+  const today = new Date().toISOString().slice(0, 10)
+  return [...scheduleStore.games].filter(game => game.event_type === 'game' && game.date < today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4)
+})
+const dashboard = computed(() => dashboardStore.dashboardData.find(row => row.team?.id === team.value?.id) || null)
+
+const scoreLabel = (game) => {
+  if (game.team_score == null || game.opponent_score == null) return ''
+  return `${game.team_score}-${game.opponent_score}`
+}
+
+const canRemoveStaff = (person) => {
+  if (!assignmentStore.isStaff) return false
+  if (assignmentStore.currentKind === 'team' && person.role === 'manager' && !assignmentStore.isManager) return false
+  return true
+}
+
+const messageUser = (userId) => {
+  router.push({ path: '/messages', query: { user: userId } })
+}
+
+const inviteStaff = async () => {
+  const result = await assignmentStore.inviteStaff({
+    teamId: assignmentStore.currentKind === 'team' ? team.value?.id : null,
+    tournamentId: assignmentStore.currentKind === 'tournament' ? tournament.value?.id : null,
+    email: staffInvite.email,
+    role: staffInvite.role
+  })
+  if (!result.error && result.data?.token) {
+    staffInviteLink.value = `${window.location.origin}/login?redirect=${encodeURIComponent('/assignments')}`
+    staffInvite.email = ''
+  }
+}
+
+const copyStaffInvite = async () => {
+  if (!staffInviteLink.value) return
+  await navigator.clipboard.writeText(staffInviteLink.value)
+}
+
+const removeStaff = async (person) => {
+  if (assignmentStore.currentKind === 'tournament') await assignmentStore.removeTournamentStaff(person)
+  else await assignmentStore.removeTeamStaff(person)
+}
+
+const review = async (id, approve) => {
+  await assignmentStore.reviewJoin(id, approve)
+  await assignmentStore.loadJoinRequests(team.value?.id)
+}
+
+const deactivateTeam = async () => {
+  await teamStore.deleteTeam(team.value.id)
+  router.push('/assignments')
+}
+
+const reactivateTeam = async () => {
+  await teamStore.reactivateTeam(team.value.id)
+  await reload()
+}
+
+const removeTournament = async () => {
+  if (!confirm(`Remove ${tournament.value.name}?`)) return
+  await tournamentStore.deleteTournament(tournament.value.id)
+  router.push('/assignments')
+}
+
+const openDisliked = async () => {
+  await dashboardStore.openDislikedModal()
+}
+
+const openLiked = async () => {
+  await dashboardStore.openLikedModal()
+}
+
+const openRequests = () => {
+  dashboardStore.openRequestsModal()
+}
+
+const removeDislike = async (item) => {
+  await dashboardStore.removeDislike(item.interaction.user_team_id, item.interaction.target_team_id)
+}
+
+const toggleLike = async (item) => {
+  await dashboardStore.toggleLike(item.userTeam.id, item.targetTeam.id, item.direction === 'incoming' ? 'incoming' : 'outgoing')
+}
+
+const reload = async () => {
+  editTeam.value = false
+  editTournament.value = false
+  await assignmentStore.loadAll()
+  if (team.value?.id) {
+    await scheduleStore.loadTeamSchedule(team.value.id)
+    await assignmentStore.loadStaffForTeam(team.value.id)
+    await assignmentStore.loadJoinRequests(team.value.id)
+    await dashboardStore.initialize()
+  }
+  if (tournament.value?.id) await assignmentStore.loadStaffForTournament(tournament.value.id)
+}
+
+onMounted(reload)
+watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], reload)
+</script>
+
+<style scoped>
+.dashboard-tile {
+  @apply bg-gray-50 dark:bg-slate-900 rounded-xl p-4 border border-gray-200 dark:border-slate-700;
+}
+</style>

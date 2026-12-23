@@ -9,12 +9,6 @@
               {{ canManageRoster ? 'Add the player, then a parent or guardian email if the player will not sign in. A linked account sees this team even if the player never logs in.' : 'Players on this team, and people linked to them.' }}
             </p>
           </div>
-          <div class="w-full sm:w-auto">
-            <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
-              Roster for
-            </label>
-            <ViewingAsTeamSelector />
-          </div>
         </div>
       </div>
     </div>
@@ -32,7 +26,7 @@
           <ManagerRosterPanel :team-id="selectedTeam.id" />
         </div>
 
-        <template v-else>
+        <template v-if="!canManageRoster || rosterStore.teamRoster.length">
           <div class="card">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">
               {{ selectedTeam.name }} players
@@ -169,7 +163,7 @@ import { useRosterStore } from '../stores/roster.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
-import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
+import { useAssignmentStore } from '../stores/assignments.js'
 import ManagerRosterPanel from '../components/ManagerRosterPanel.vue'
 import PlayerRosterDetailsModal from '../components/PlayerRosterDetailsModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
@@ -195,15 +189,13 @@ const inviteForm = reactive({
 })
 
 const selectedTeam = computed(() => viewingAsTeamStore.selectedTeam)
-const canManageRoster = computed(() => {
-  return Boolean(selectedTeam.value && teamStore.userTeams.some(team => team.id === selectedTeam.value.id))
-})
+const assignmentStore = useAssignmentStore()
+const canManageRoster = computed(() => assignmentStore.isStaff)
 
 const inviteablePlayers = computed(() => rosterStore.myPlayers)
 const inviteableTeams = computed(() => rosterStore.rosterTeams)
 
 const refreshRoster = async () => {
-  if (canManageRoster.value) return
   const teamId = viewingAsTeamStore.selectedTeamId
   if (!teamId) return
   await rosterStore.loadTeamRoster(teamId)
@@ -258,6 +250,7 @@ onMounted(async () => {
   rosterStore.loading = true
   await profileStore.loadProfile()
   await rosterStore.claimPendingInvites()
+  await assignmentStore.loadAll()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   viewingAsTeamStore.validateSelection()

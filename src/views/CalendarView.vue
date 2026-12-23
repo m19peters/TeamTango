@@ -12,13 +12,6 @@
           </div>
           
           <div class="flex flex-col sm:flex-row sm:items-end gap-2">
-            <!-- Viewing As Team Selector -->
-            <div class="w-full sm:w-auto">
-              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
-                Calendar for
-              </label>
-              <ViewingAsTeamSelector />
-            </div>
             
             <div class="flex items-center gap-2">
               <div v-if="canEditCalendar" class="relative add-menu-root" ref="addMenuRef">
@@ -68,11 +61,20 @@
               <button
                 v-if="canEditCalendar"
                 type="button"
-                class="px-2 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-100 disabled:opacity-50"
+                class="btn btn-secondary text-sm"
                 :disabled="!viewingAsTeamStore.selectedTeam"
                 @click="openExportModal"
               >
                 Export
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn btn-secondary text-sm"
+                :disabled="!viewingAsTeamStore.selectedTeam"
+                @click="downloadPlayerCalendar"
+              >
+                Download calendar
               </button>
             </div>
           </div>
@@ -885,9 +887,10 @@ import { useTeamStore } from '../stores/teams.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
-import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import ScheduleExportModal from '../components/ScheduleExportModal.vue'
 import { useProfileStore } from '../stores/profile.js'
+import { useAssignmentStore } from '../stores/assignments.js'
+import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
 import { useRosterStore } from '../stores/roster.js'
 
 const teamStore = useTeamStore()
@@ -896,7 +899,8 @@ const notificationStore = useNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const profileStore = useProfileStore()
 const rosterStore = useRosterStore()
-const canEditCalendar = computed(() => !profileStore.isPlayerSide)
+const assignmentStore = useAssignmentStore()
+const canEditCalendar = computed(() => assignmentStore.isStaff)
 
 const showAddAvailabilityModal = ref(false)
 const showGameModal = ref(false)
@@ -1552,6 +1556,17 @@ const mapGameEvent = (game, teamName) => {
   }
 }
 
+const downloadPlayerCalendar = () => {
+  const team = viewingAsTeamStore.selectedTeam
+  if (!team) return
+  const games = scheduleStore.games || []
+  downloadExport({
+    filename: `${team.name.replace(/\s+/g, '-').toLowerCase()}-schedule.ics`,
+    mime: 'text/calendar;charset=utf-8',
+    text: buildIcs(team, games)
+  })
+}
+
 const loadTeamCalendar = async () => {
   try {
     loading.value = true
@@ -1689,6 +1704,7 @@ const formatDateShort = (dateStr) => {
 onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
   await profileStore.loadProfile()
+  await assignmentStore.loadAll()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   viewingAsTeamStore.validateSelection()

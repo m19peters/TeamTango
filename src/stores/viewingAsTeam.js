@@ -15,8 +15,11 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
   const rosterStore = useRosterStore()
 
   const contextTeams = computed(() => {
-    if (profileStore.isPlayerSide) return rosterStore.rosterTeams
-    return teamStore.userTeams
+    const byId = {}
+    for (const team of [...teamStore.userTeams, ...rosterStore.rosterTeams]) {
+      byId[team.id] = team
+    }
+    return Object.values(byId)
   })
 
   const selectedTeam = computed(() => {
@@ -74,8 +77,8 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     if (savedTeam && teams.some(team => team.id === savedTeam)) {
       selectedTeamId.value = savedTeam
     } else {
-      const firstActiveTeam = teams.find(team => team.status === 'Active') || teams[0]
-      selectedTeamId.value = firstActiveTeam?.id || null
+      selectedTeamId.value = null
+      localStorage.removeItem('viewingAsTeam')
     }
 
     const savedTournament = localStorage.getItem('viewingAsTournament')
@@ -97,8 +100,6 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
   const validateSelection = () => {
     const teams = contextTeams.value
     if (selectedTeamId.value && !teams.some(team => team.id === selectedTeamId.value) && !teamStore.userTeams.some(team => team.id === selectedTeamId.value)) {
-      initializeViewingAsTeam()
-    } else if (!selectedTeamId.value && teams.length > 0) {
       initializeViewingAsTeam()
     }
 
