@@ -26,7 +26,7 @@
           <ManagerRosterPanel :team-id="selectedTeam.id" />
         </div>
 
-        <template v-if="!canManageRoster || rosterStore.teamRoster.length">
+        <template v-if="!canManageRoster">
           <div class="card">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">
               {{ selectedTeam.name }} players

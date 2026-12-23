@@ -76,6 +76,7 @@ import { useRosterStore } from '../stores/roster.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
+import { seasonLabel } from '../data/seasonOptions.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
@@ -90,6 +91,7 @@ const joining = ref(false)
 const openCreateTeam = ref(false)
 const openCreateTournament = ref(false)
 const rosterRows = ref([])
+const rosterCounts = ref({})
 const joinForm = reactive({
   code: '',
   role: 'guardian',
@@ -114,7 +116,7 @@ const assignments = computed(() => {
       id: team.id,
       name: team.name,
       logo: team.logo_url,
-      subtitle: `${assignmentStore.roleForTeam(team.id) || 'staff'} · ${team.sport?.name || ''} ${team.age_group || ''}`.trim()
+      subtitle: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean).join(' · ')
     })
   }
 
@@ -127,7 +129,7 @@ const assignments = computed(() => {
       id: team.id,
       name: team.name,
       logo: team.logo_url,
-      subtitle: players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster')
+      subtitle: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, seasonLabel(team)].filter(Boolean).join(' · ')
     })
   }
 
@@ -177,9 +179,17 @@ const onCreated = async () => {
 
 onMounted(async () => {
   await assignmentStore.loadAll()
+  const { supabase } = await import('../config/supabase.js')
+  const staffTeamIds = teamStore.userTeams.map(team => team.id)
+  if (staffTeamIds.length) {
+    const { data: staffRoster } = await supabase.from('team_roster').select('team_id').in('team_id', staffTeamIds)
+    const counts = {}
+    for (const row of staffRoster || []) counts[row.team_id] = (counts[row.team_id] || 0) + 1
+    for (const teamId of staffTeamIds) counts[teamId] = counts[teamId] || 0
+    rosterCounts.value = counts
+  }
   const playerIds = rosterStore.myPlayers.map(player => player.id)
   if (!playerIds.length) return
-  const { supabase } = await import('../config/supabase.js')
   const { data } = await supabase.from('team_roster').select('team_id, player_id').in('player_id', playerIds)
   rosterRows.value = data || []
 })
