@@ -438,7 +438,7 @@
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Location</label>
-              <input v-model="gameForm.location" type="text" maxlength="120" class="input-field" placeholder="Rink, field, or city" :disabled="recordingOutcome" />
+              <LocationSearch v-model="gameForm.location" :disabled="recordingOutcome" />
             </div>
             <div v-if="gameForm.eventType === 'game'" class="space-y-4 rounded-lg border border-gray-200 dark:border-slate-600 p-3">
               <p class="text-sm font-medium text-gray-700 dark:text-gray-300">Game outcome</p>
@@ -888,6 +888,7 @@ import { useScheduleStore } from '../stores/schedule.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ScheduleExportModal from '../components/ScheduleExportModal.vue'
+import LocationSearch from '../components/LocationSearch.vue'
 import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { buildIcs, downloadExport } from '../utils/scheduleExport.js'

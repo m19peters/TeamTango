@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS public.team_games (
   event_type VARCHAR(20) NOT NULL DEFAULT 'game' CHECK (event_type IN ('game', 'practice', 'other')),
   title VARCHAR(120),
   opponent_name VARCHAR(100),
-  location VARCHAR(120),
+  location VARCHAR(200),
   notes TEXT,
   home_or_away VARCHAR(10) CHECK (home_or_away IS NULL OR home_or_away IN ('home', 'away')),
   duration_minutes INTEGER CHECK (duration_minutes IS NULL OR (duration_minutes BETWEEN 1 AND 720)),
