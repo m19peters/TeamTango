@@ -116,20 +116,10 @@
 
       <div v-if="assignmentStore.isStaff && team && dashboard" class="card">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Team activity</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <button type="button" class="dashboard-tile text-left" @click="openDisliked">
-            <p class="text-sm">Disliked</p>
-            <p class="text-2xl font-bold">{{ dashboard.dislikedCount }}</p>
-          </button>
-          <button type="button" class="dashboard-tile text-left" @click="openLiked">
-            <p class="text-sm">Likes</p>
-            <p class="text-2xl font-bold">{{ dashboard.likesCount }}</p>
-          </button>
-          <button type="button" class="dashboard-tile text-left" @click="openRequests">
-            <p class="text-sm">Messages</p>
-            <p class="text-2xl font-bold">{{ dashboard.requestsCount }}</p>
-          </button>
-        </div>
+        <button type="button" class="dashboard-tile text-left w-full" @click="openRequests">
+          <p class="text-sm">Messages</p>
+          <p class="text-2xl font-bold">{{ dashboard.requestsCount }}</p>
+        </button>
       </div>
     </div>
 

@@ -1,0 +1,45 @@
+<template>
+  <button
+    v-if="canShow"
+    type="button"
+    class="btn text-sm"
+    :class="followStore.isFollowing(kind, targetId) ? 'btn-secondary' : 'btn-primary'"
+    :disabled="busy"
+    @click.stop="onClick"
+  >
+    {{ followStore.isFollowing(kind, targetId) ? 'Following' : 'Follow' }}
+  </button>
+</template>
+
+<script setup>
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/auth.js'
+import { useFollowStore } from '../stores/follows.js'
+
+const props = defineProps({
+  kind: { type: String, required: true },
+  targetId: { type: String, required: true }
+})
+
+const router = useRouter()
+const authStore = useAuthStore()
+const followStore = useFollowStore()
+const busy = ref(false)
+
+const canShow = computed(() => {
+  if (!props.targetId) return false
+  if (!authStore.isAuthenticated) return true
+  return !followStore.belongsTo(props.kind, props.targetId)
+})
+
+const onClick = async () => {
+  if (!authStore.isAuthenticated) {
+    router.push(`/login?redirect=${encodeURIComponent('/rankings')}`)
+    return
+  }
+  busy.value = true
+  await followStore.toggleFollow(props.kind, props.targetId)
+  busy.value = false
+}
+</script>
