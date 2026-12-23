@@ -16,6 +16,9 @@ import { useRosterStore } from './stores/roster.js'
 import { useGroupMessagesStore } from './stores/groupMessages.js'
 import { useDirectMessagesStore } from './stores/directMessages.js'
 import { useAssignmentStore } from './stores/assignments.js'
+import { useFollowStore } from './stores/follows.js'
+import { useInboxNotificationStore } from './stores/inboxNotifications.js'
+import NotificationRail from './components/NotificationRail.vue'
 import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
 
@@ -34,10 +37,13 @@ const rosterStore = useRosterStore()
 const groupMessagesStore = useGroupMessagesStore()
 const directMessagesStore = useDirectMessagesStore()
 const assignmentStore = useAssignmentStore()
+const followStore = useFollowStore()
+const inboxStore = useInboxNotificationStore()
 const router = useRouter()
 const route = useRoute()
 
 const menuOpen = ref(false)
+const railOpen = ref(false)
 const showLogoutConfirmation = ref(false)
 
 const unreadTotal = () => messagesStore.unreadCount + tournamentMessagesStore.unreadCount + groupMessagesStore.unreadCount + directMessagesStore.unreadCount
@@ -95,6 +101,9 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
     await profileStore.loadProfile()
     await rosterStore.claimPendingInvites()
     await assignmentStore.loadAll()
+    await followStore.loadFollows()
+    await inboxStore.loadNotifications()
+    inboxStore.subscribe()
     await themeStore.initializeTheme()
     viewingAsTeamStore.initializeViewingAsTeam()
     messagesStore.initialize()
@@ -113,6 +122,8 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
     rosterStore.clearRoster()
     profileStore.clearProfile()
     assignmentStore.clear()
+    followStore.clear()
+    inboxStore.clear()
     interactionsStore.clearInteractions()
     dashboardStore.clearDashboard()
     viewingAsTeamStore.clearViewingAsTeam()
@@ -158,7 +169,12 @@ onUnmounted(() => {
             <img v-else src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-9 h-9 object-contain" />
             <p class="font-semibold text-gray-900 dark:text-gray-100 truncate">{{ assignmentStore.assignmentOpen ? assignmentTitle : 'TeamTango' }}</p>
           </div>
-          <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+          <button type="button" class="relative" aria-label="Open notifications" @click="railOpen = true">
+            <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+            <span v-if="inboxStore.unreadCount" class="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4">
+              {{ inboxStore.unreadCount > 99 ? '99+' : inboxStore.unreadCount }}
+            </span>
+          </button>
         </div>
       </header>
 
@@ -214,6 +230,8 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <NotificationRail :open="railOpen" @close="railOpen = false" />
 
     <Toast />
   </div>

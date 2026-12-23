@@ -96,9 +96,8 @@
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Interactions</label>
             <select v-model="advancedFilters.interactionFilter" @change="loadTeams" class="input-field">
               <option value="">All teams</option>
-              <option value="liked">Teams I liked</option>
-              <option value="disliked">Teams I disliked</option>
-              <option value="no_interaction">No interaction yet</option>
+              <option value="followed">Teams I follow</option>
+              <option value="no_interaction">Not following yet</option>
             </select>
           </div>
 
@@ -180,21 +179,6 @@
                 </div>
               </div>
 
-              <!-- Like/Dislike Stats -->
-              <div v-if="!viewingAsTeamStore.discoveringAsTournament && team.kind !== 'tournament'" class="flex items-center space-x-3 text-sm">
-                <div class="flex items-center text-green-600 dark:text-green-400">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
-                  </svg>
-                  <span>{{ team.stats.like_count }}</span>
-                </div>
-                <div class="flex items-center text-red-600 dark:text-red-400">
-                  <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M18 9.5a1.5 1.5 0 11-3 0v-6a1.5 1.5 0 013 0v6zM14 9.667v-5.43a2 2 0 00-1.106-1.79l-.05-.025A4 4 0 0011.057 2H5.641a2 2 0 00-1.962 1.608l-1.2 6A2 2 0 004.44 12H8v4a2 2 0 002 2 1 1 0 001-1v-.667a4 4 0 01.8-2.4l1.4-1.866a4 4 0 00.8-2.4z" />
-                  </svg>
-                  <span>{{ team.stats.dislike_count }}</span>
-                </div>
-              </div>
             </div>
 
             <!-- Team Description -->
@@ -227,44 +211,8 @@
 
           <!-- Action Buttons -->
           <div class="p-6 pt-0">
-            <div v-if="!viewingAsTeamStore.discoveringAsTournament && team.kind !== 'tournament'" class="flex space-x-3">
-              <!-- Dislike Button -->
-              <button 
-                @click="handleDislike(team)"
-                :disabled="loading || getUserInteractionType(team) === 'dislike'"
-                class="btn flex-1 flex items-center justify-center space-x-2 transition-all duration-200"
-                :class="[
-                  getUserInteractionType(team) === 'dislike' 
-                    ? 'bg-red-500 text-white cursor-not-allowed opacity-90' 
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/20 hover:text-red-600 dark:hover:text-red-400',
-                  (loading || getUserInteractionType(team) === 'dislike') ? 'pointer-events-none' : ''
-                ]"
-              >
-                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                  <path d="M18 9.5a1.5 1.5 0 11-3 0v-6a1.5 1.5 0 013 0v6zM14 9.667v-5.43a2 2 0 00-1.106-1.79l-.05-.025A4 4 0 0011.057 2H5.641a2 2 0 00-1.962 1.608l-1.2 6A2 2 0 004.44 12H8v4a2 2 0 002 2 1 1 0 001-1v-.667a4 4 0 01.8-2.4l1.4-1.866a4 4 0 00.8-2.4z" />
-                </svg>
-                <span>{{ getUserInteractionType(team) === 'dislike' ? 'Disliked' : 'Dislike' }}</span>
-                <span class="text-xs opacity-75">({{ team.stats.dislike_count }})</span>
-              </button>
-
-              <!-- Like Button -->
-              <button 
-                @click="handleLike(team)"
-                :disabled="loading || getUserInteractionType(team) === 'like'"
-                class="btn flex-1 flex items-center justify-center space-x-2 transition-all duration-200"
-                :class="[
-                  getUserInteractionType(team) === 'like' 
-                    ? 'bg-green-500 text-white cursor-not-allowed opacity-90' 
-                    : 'bg-primary-600 hover:bg-primary-700 text-white',
-                  (loading || getUserInteractionType(team) === 'like') ? 'pointer-events-none' : ''
-                ]"
-              >
-                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                  <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
-                </svg>
-                <span>{{ getUserInteractionType(team) === 'like' ? 'Liked' : 'Like' }}</span>
-                <span class="text-xs opacity-75">({{ team.stats.like_count }})</span>
-              </button>
+            <div class="flex justify-end">
+              <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
             </div>
 
             <!-- Message Status -->
@@ -431,6 +379,8 @@ import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useRouter } from 'vue-router'
 import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
+import { useFollowStore } from '../stores/follows.js'
+import FollowButton from '../components/FollowButton.vue'
 import { calculateDistance } from '../services/geocoding.js'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
@@ -444,6 +394,7 @@ const messagesStore = useMessagesStore()
 const notificationStore = useNotificationStore()
 const dashboardStore = useDashboardStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const followStore = useFollowStore()
 const tournamentStore = useTournamentStore()
 const tournamentMessagesStore = useTournamentMessagesStore()
 const router = useRouter()
@@ -669,12 +620,10 @@ const sortTeams = (teams) => {
       }
     }
 
-    // 5. Is disliked (if disliked before 1 else 0) ascending
-    const aDisliked = getUserInteractionType(a) === 'dislike' ? 1 : 0
-    const bDisliked = getUserInteractionType(b) === 'dislike' ? 1 : 0
-    
-    if (aDisliked !== bDisliked) {
-      return aDisliked - bDisliked
+    const aFollowed = followStore.isFollowing(a.kind === 'tournament' ? 'tournament' : 'team', a.id) ? 0 : 1
+    const bFollowed = followStore.isFollowing(b.kind === 'tournament' ? 'tournament' : 'team', b.id) ? 0 : 1
+    if (aFollowed !== bFollowed) {
+      return aFollowed - bFollowed
     }
 
     // Default: most recent teams first
@@ -1080,15 +1029,12 @@ const loadTeams = async () => {
     // Apply interaction filter
     if (advancedFilters.value.interactionFilter) {
       processedTeams = processedTeams.filter(team => {
-        const interaction = getUserInteractionType(team)
-        
+        const following = followStore.isFollowing(team.kind === 'tournament' ? 'tournament' : 'team', team.id)
         switch (advancedFilters.value.interactionFilter) {
-          case 'liked':
-            return interaction === 'like'
-          case 'disliked':
-            return interaction === 'dislike'
+          case 'followed':
+            return following
           case 'no_interaction':
-            return !interaction
+            return !following
           default:
             return true
         }
@@ -1097,7 +1043,7 @@ const loadTeams = async () => {
 
     // Filter out interacted teams if showInteracted is false
     if (!primaryFilters.value.showInteracted) {
-      processedTeams = processedTeams.filter(team => !getUserInteractionType(team))
+      processedTeams = processedTeams.filter(team => !followStore.isFollowing(team.kind === 'tournament' ? 'tournament' : 'team', team.id))
     }
 
     // Apply team name filter
@@ -1316,7 +1262,7 @@ onMounted(async () => {
   }
   await Promise.all([
     loadUserData(),
-    interactionsStore.initialize(),
+    followStore.loadFollows(),
     messagesStore.loadConversations(),
     messagesStore.loadBlocks(),
     tournamentMessagesStore.loadConversations()
