@@ -41,10 +41,6 @@
           <p v-if="team.description" class="text-sm">{{ team.description }}</p>
           <p class="text-sm text-gray-500">Team ID: {{ team.join_code }}</p>
           <p class="text-sm text-gray-500">Rankings for this team will show here later.</p>
-          <div v-if="assignmentStore.isManager" class="flex gap-2">
-            <button v-if="team.active !== false" type="button" class="btn text-sm bg-orange-100 text-orange-700" @click="deactivateTeam">Mark inactive</button>
-            <button v-else type="button" class="btn text-sm bg-green-100 text-green-700" @click="reactivateTeam">Reactivate</button>
-          </div>
         </div>
 
         <div class="card">
@@ -195,7 +191,6 @@ import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useDashboardStore } from '../stores/dashboard.js'
-import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
@@ -208,7 +203,6 @@ const assignmentStore = useAssignmentStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const scheduleStore = useScheduleStore()
 const dashboardStore = useDashboardStore()
-const teamStore = useTeamStore()
 const tournamentStore = useTournamentStore()
 
 const editTeam = ref(false)
@@ -278,16 +272,6 @@ const removeStaff = async (person) => {
 const review = async (id, approve) => {
   await assignmentStore.reviewJoin(id, approve)
   await assignmentStore.loadJoinRequests(team.value?.id)
-}
-
-const deactivateTeam = async () => {
-  await teamStore.deleteTeam(team.value.id)
-  router.push('/assignments')
-}
-
-const reactivateTeam = async () => {
-  await teamStore.reactivateTeam(team.value.id)
-  await reload()
 }
 
 const removeTournament = async () => {
