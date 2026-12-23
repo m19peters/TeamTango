@@ -32,7 +32,7 @@
             </div>
             <div class="flex-1">
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ team.name }}</h1>
-              <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }} · {{ seasonLabel(team) }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
             <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTeam = true">Edit</button>
@@ -201,6 +201,7 @@ import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import MessageView from './MessageView.vue'
+import { seasonLabel } from '../data/seasonOptions.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()

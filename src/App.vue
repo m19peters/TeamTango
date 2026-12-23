@@ -44,7 +44,10 @@ const unreadTotal = () => messagesStore.unreadCount + tournamentMessagesStore.un
 
 const assignmentTitle = computed(() => {
   if (viewingAsTeamStore.selectedTournament) return viewingAsTeamStore.selectedTournament.name
-  if (viewingAsTeamStore.selectedTeam) return viewingAsTeamStore.selectedTeam.name
+  if (viewingAsTeamStore.selectedTeam) {
+    const team = viewingAsTeamStore.selectedTeam
+    return team.season ? `${team.name} · ${team.season}` : team.name
+  }
   return 'TeamTango'
 })
 

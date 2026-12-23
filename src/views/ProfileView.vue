@@ -44,6 +44,7 @@ import { useRosterStore } from '../stores/roster.js'
 import { useThemeStore } from '../stores/theme.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import { seasonLabel } from '../data/seasonOptions.js'
 
 const assignmentStore = useAssignmentStore()
 const teamStore = useTeamStore()
@@ -65,7 +66,7 @@ const linkedItems = computed(() => {
       kind: 'team',
       id: team.id,
       name: team.name,
-      role: assignmentStore.roleForTeam(team.id) || 'member',
+      role: [assignmentStore.roleForTeam(team.id) || 'member', seasonLabel(team)].filter(Boolean).join(' · '),
       code: team.join_code || team.id
     })
   }
