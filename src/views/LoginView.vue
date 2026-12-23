@@ -132,15 +132,6 @@
           </div>
 
           <div v-if="mode === 'signup'">
-            <p class="block text-sm font-medium text-gray-700 mb-2">I am signing up as</p>
-            <label class="flex items-start gap-2 text-sm text-gray-700 mb-2">
-              <input v-model="form.accountKind" type="radio" value="manager" class="mt-1" />
-              <span>A team manager or tournament director</span>
-            </label>
-            <label class="flex items-start gap-2 text-sm text-gray-700 mb-4">
-              <input v-model="form.accountKind" type="radio" value="player" class="mt-1" />
-              <span>A parent, guardian, or player</span>
-            </label>
             <label for="confirm-password" class="block text-sm font-medium text-gray-700">Confirm Password</label>
             <div class="mt-1">
               <input
@@ -249,7 +240,7 @@ const subheading = computed(() => {
   return 'Welcome back!'
 })
 
-const redirectPath = () => safeRedirectPath(route.query.redirect, '/teams')
+const redirectPath = () => safeRedirectPath(route.query.redirect, '/assignments')
 
 const confirmationRedirectPath = () => {
   const next = redirectPath()

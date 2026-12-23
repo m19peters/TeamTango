@@ -1,0 +1,131 @@
+<template>
+  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
+      <div class="p-6">
+        <div class="flex items-center justify-between mb-6">
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ team ? 'Edit Team' : 'Create New Team' }}</h3>
+          <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
+        </div>
+        <form class="space-y-4" @submit.prevent="save">
+          <div>
+            <label class="block text-sm font-medium mb-2">Team logo</label>
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="onLogo" />
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <input v-model="form.name" class="input-field" required maxlength="100" placeholder="Team name" />
+            <select v-model="form.sport" class="input-field" required @change="onSportChanged">
+              <option value="">Sport</option>
+              <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.name">{{ sport.name }}</option>
+            </select>
+            <select v-model="form.ageGroup" class="input-field" required :disabled="!form.sport">
+              <option value="">Age group</option>
+              <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
+            </select>
+            <select v-model="form.skillLevel" class="input-field" required :disabled="!form.sport">
+              <option value="">Level</option>
+              <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
+            </select>
+            <input v-model="form.phone" class="input-field" required placeholder="Phone" />
+            <input v-model="form.city" class="input-field" required placeholder="City" />
+            <input v-model="form.state" class="input-field" required placeholder="State/Province" />
+            <input v-model="form.zip" class="input-field" required placeholder="ZIP" />
+            <input v-model="form.homeVenue" class="input-field" required placeholder="Home venue" />
+            <input v-model="form.season" class="input-field" required placeholder="Season" />
+            <select v-model="form.seasonYear" class="input-field" required>
+              <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
+            </select>
+          </div>
+          <textarea v-model="form.venueAddress" class="input-field" rows="2" placeholder="Home venue address"></textarea>
+          <textarea v-model="form.description" class="input-field" rows="3" placeholder="Team description"></textarea>
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">Does this team require a guardian?</legend>
+            <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="true" /> Yes, a guardian is required</label>
+            <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="false" /> No, players can join without a guardian</label>
+          </fieldset>
+          <div class="flex gap-3">
+            <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
+            <button type="submit" class="btn btn-primary flex-1" :disabled="saving">{{ saving ? 'Saving...' : 'Save team' }}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useTeamStore } from '../stores/teams.js'
+import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
+import { allowedSeasonYears } from '../data/seasonOptions.js'
+
+const props = defineProps({
+  team: { type: Object, default: null }
+})
+const emit = defineEmits(['close', 'saved'])
+const teamStore = useTeamStore()
+const saving = ref(false)
+const form = reactive({
+  name: '',
+  sport: '',
+  ageGroup: '',
+  skillLevel: '',
+  phone: '',
+  city: '',
+  state: '',
+  zip: '',
+  homeVenue: '',
+  venueAddress: '',
+  description: '',
+  season: '',
+  seasonYear: allowedSeasonYears()[0],
+  requiresGuardian: true,
+  logo: null,
+  deleteLogo: false
+})
+
+const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
+const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
+const levelOptions = computed(() => withCurrentValue(getSportLevels(form.sport), form.skillLevel))
+
+const onSportChanged = () => {
+  if (!getSportAgeGroups(form.sport).includes(form.ageGroup)) form.ageGroup = ''
+  if (!getSportLevels(form.sport).includes(form.skillLevel)) form.skillLevel = ''
+}
+
+const onLogo = (event) => {
+  form.logo = event.target.files?.[0] || null
+}
+
+const save = async () => {
+  saving.value = true
+  const sport = teamStore.getSportByName(form.sport)
+  const payload = {
+    ...form,
+    sport_id: sport?.id
+  }
+  const result = props.team
+    ? await teamStore.updateTeam(props.team.id, payload)
+    : await teamStore.createTeam(payload)
+  saving.value = false
+  if (!result.error) emit('saved', result.data)
+}
+
+onMounted(async () => {
+  if (!teamStore.sports.length) await teamStore.loadSports()
+  if (!props.team) return
+  form.name = props.team.name || ''
+  form.sport = props.team.sport?.name || ''
+  form.ageGroup = props.team.age_group || ''
+  form.skillLevel = props.team.skill_level || ''
+  form.phone = props.team.phone || ''
+  form.city = props.team.city || ''
+  form.state = props.team.state || ''
+  form.zip = props.team.zip || ''
+  form.homeVenue = props.team.home_venue || ''
+  form.venueAddress = props.team.venue_address || ''
+  form.description = props.team.description || ''
+  form.season = props.team.season || ''
+  form.seasonYear = props.team.season_year || allowedSeasonYears()[0]
+  form.requiresGuardian = props.team.requires_guardian !== false
+})
+</script>

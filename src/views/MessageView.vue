@@ -8,10 +8,10 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useProfileStore } from '../stores/profile.js'
+import { useAssignmentStore } from '../stores/assignments.js'
 import { useGroupMessagesStore } from '../stores/groupMessages.js'
 import { useDirectMessagesStore } from '../stores/directMessages.js'
 import { useRosterStore } from '../stores/roster.js'
-import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import MessageDisplay from '../components/MessageDisplay.vue'
@@ -34,6 +34,8 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const tournamentStore = useTournamentStore()
 const tournamentMessagesStore = useTournamentMessagesStore()
 const profileStore = useProfileStore()
+const assignmentStore = useAssignmentStore()
+const isPlayerSide = computed(() => assignmentStore.isPlayerSide)
 const groupMessagesStore = useGroupMessagesStore()
 const directMessagesStore = useDirectMessagesStore()
 const rosterStore = useRosterStore()
@@ -71,7 +73,7 @@ const groupConversations = computed(() => {
 const ownConversations = computed(() => {
   const directs = directMessagesStore.conversations
 
-  if (profileStore.isPlayerSide) {
+  if (isPlayerSide.value) {
     return [...groupConversations.value, ...directs].sort((a, b) => new Date(b.last_activity_at) - new Date(a.last_activity_at))
   }
 
@@ -131,7 +133,7 @@ const unreadCount = computed(() => {
 
 const inboxFilters = computed(() => {
   const filters = [{ id: 'all', label: 'All' }, { id: 'direct', label: 'Direct' }, { id: 'group', label: 'Groups' }]
-  if (!profileStore.isPlayerSide) {
+  if (!isPlayerSide.value) {
     filters.push({ id: 'team', label: 'Teams' }, { id: 'tournament', label: 'Tournaments' })
   }
   if (directMessagesStore.supervisedThreads.length) {
@@ -416,10 +418,10 @@ const openGroupModal = async () => {
 }
 
 const openDirectModal = async () => {
-  const teamId = profileStore.isPlayerSide || !viewingAsTeamStore.discoveringAsTournament
+  const teamId = isPlayerSide.value || !viewingAsTeamStore.discoveringAsTournament
     ? viewingAsTeamStore.selectedTeamId
     : null
-  await directMessagesStore.loadRecipients(profileStore.isPlayerSide ? teamId : null)
+  await directMessagesStore.loadRecipients(isPlayerSide.value ? teamId : null)
   showDirectModal.value = true
 }
 
@@ -457,6 +459,7 @@ const openRequestedUser = async () => {
 
 onMounted(async () => {
   await profileStore.loadProfile()
+  await assignmentStore.loadAll()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   await tournamentStore.loadMyTournaments()
@@ -506,7 +509,7 @@ watch(() => route.query.user, async (userId) => {
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Messages</h1>
             <p class="text-gray-600 dark:text-gray-300">
-              {{ profileStore.isPlayerSide
+              {{ isPlayerSide
                 ? 'Message people on your team. Parents and guardians can also review a player’s messages.'
                 : (viewingAsTeamStore.discoveringAsTournament
                   ? 'Tournament threads and direct messages with team managers.'
@@ -514,12 +517,6 @@ watch(() => route.query.user, async (userId) => {
             </p>
           </div>
 
-          <div class="w-full sm:w-auto">
-            <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
-              Messaging as
-            </label>
-            <ViewingAsTeamSelector include-tournaments />
-          </div>
         </div>
       </div>
     </div>
@@ -595,12 +592,12 @@ watch(() => route.query.user, async (userId) => {
                   <p class="text-xs mb-4">
                     {{ inboxFilter === 'player'
                       ? 'Player messages appear here when a linked player or household account has a group or direct thread.'
-                      : (profileStore.isPlayerSide
+                      : (isPlayerSide
                         ? 'Start a direct message with someone on this team, or open the team group.'
                         : 'Start a direct message, or find teams and tournaments to contact.') }}
                   </p>
                   <router-link
-                    v-if="!profileStore.isPlayerSide && inboxFilter !== 'player'"
+                    v-if="!isPlayerSide && inboxFilter !== 'player'"
                     to="/discovery"
                     class="inline-flex items-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium rounded-lg transition-colors">
                     Discover Teams
@@ -839,7 +836,7 @@ watch(() => route.query.user, async (userId) => {
       <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
         <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">New message</h3>
         <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
-          {{ profileStore.isPlayerSide
+          {{ isPlayerSide
             ? 'Players and guardians can message the manager and linked users on this team.'
             : 'Team managers can message roster users and tournament directors. Directors can message team managers.' }}
         </p>

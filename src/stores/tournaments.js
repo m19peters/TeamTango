@@ -20,10 +20,21 @@ export const useTournamentStore = defineStore('tournaments', () => {
 
     loading.value = true
     try {
+      const { data: staffRows, error: staffError } = await supabase
+        .from('tournament_staff')
+        .select('tournament_id')
+        .eq('user_id', userId)
+      if (staffError) throw staffError
+      const tournamentIds = (staffRows || []).map(row => row.tournament_id)
+      if (!tournamentIds.length) {
+        tournaments.value = []
+        return { error: null }
+      }
+
       const { data, error } = await supabase
         .from('tournaments')
         .select('*, sports(name)')
-        .eq('user_id', userId)
+        .in('id', tournamentIds)
         .order('start_date', { ascending: true })
 
       if (error) throw error
@@ -62,7 +73,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
       }
 
       const query = tournamentId
-        ? supabase.from('tournaments').update(payload).eq('id', tournamentId).eq('user_id', userId)
+        ? supabase.from('tournaments').update(payload).eq('id', tournamentId)
         : supabase.from('tournaments').insert([payload])
 
       const { data, error } = await query.select('*, sports(name)').single()
@@ -153,7 +164,6 @@ export const useTournamentStore = defineStore('tournaments', () => {
         .from('tournaments')
         .delete()
         .eq('id', tournamentId)
-        .eq('user_id', userId)
 
       if (error) throw error
       tournaments.value = tournaments.value.filter(tournament => tournament.id !== tournamentId)

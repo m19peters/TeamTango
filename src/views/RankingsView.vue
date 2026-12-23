@@ -1,6 +1,6 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0">
-    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
+  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
+    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
           <div>
@@ -9,11 +9,53 @@
               Your team ranking, and a way to browse registered teams across sports.
             </p>
           </div>
-          <div class="w-full sm:w-auto">
+          <div v-if="ownTeams.length" class="w-full lg:w-96">
             <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
               Ranking for
             </label>
-            <ViewingAsTeamSelector />
+            <div v-if="ownTeams.length > 1" class="relative" data-testid="ranking-team-selector">
+              <button
+                type="button"
+                class="w-full flex items-center gap-3 px-3 py-2 bg-white dark:bg-slate-800 rounded-lg border border-gray-200 dark:border-slate-600 text-left"
+                :aria-expanded="teamMenuOpen"
+                @click="teamMenuOpen = !teamMenuOpen"
+              >
+                <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center text-sm font-bold shrink-0">
+                  <img v-if="selectedTeam?.logo_url" :src="selectedTeam.logo_url" :alt="`${selectedTeam.name} logo`" class="w-full h-full object-cover" />
+                  <span v-else>{{ selectedTeam?.name?.charAt(0).toUpperCase() }}</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{{ selectedTeam?.name }}</p>
+                  <p class="text-xs text-gray-500 dark:text-gray-400 truncate">{{ selectedTeam?.sport?.name }} · {{ selectedTeam?.age_group }} · {{ seasonLabel(selectedTeam) }}</p>
+                </div>
+              </button>
+              <div
+                v-if="teamMenuOpen"
+                class="absolute right-0 z-20 mt-1 w-full rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1"
+              >
+                <button
+                  v-for="team in ownTeams"
+                  :key="team.id"
+                  type="button"
+                  class="w-full text-left px-3 py-2 hover:bg-gray-50 dark:hover:bg-slate-700"
+                  :class="team.id === rankingTeamId ? 'bg-primary-50 dark:bg-primary-900/20' : ''"
+                  @click="chooseRankingTeam(team.id)"
+                >
+                  <p class="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{{ team.name }}</p>
+                  <p class="text-xs text-gray-500 dark:text-gray-400 truncate">{{ team.sport?.name }} · {{ team.age_group }} · {{ seasonLabel(team) }}</p>
+                </button>
+              </div>
+            </div>
+            <div v-else class="flex items-center gap-3 px-3 py-2 bg-white dark:bg-slate-800 rounded-lg border border-gray-200 dark:border-slate-600">
+              <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center text-sm font-bold">
+                <img v-if="selectedTeam?.logo_url" :src="selectedTeam.logo_url" :alt="`${selectedTeam.name} logo`" class="w-full h-full object-cover" />
+                <span v-else>{{ selectedTeam?.name?.charAt(0).toUpperCase() }}</span>
+              </div>
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{{ selectedTeam?.name }}</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400 truncate">{{ selectedTeam?.sport?.name }} · {{ selectedTeam?.age_group }}</p>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -43,11 +85,10 @@
 
         <div v-else-if="!selectedTeam" class="text-center py-8" data-testid="own-ranking-empty">
           <h3 class="text-base font-medium text-gray-900 dark:text-gray-100 mb-2">No team ranking to show</h3>
-          <p class="text-sm text-gray-600 dark:text-gray-300">
-            {{ profileStore.isPlayerSide
-              ? 'Ask a team manager to roster your player, or accept an invite. Then this page can show that team.'
-              : 'Create a team on Home to see its ranking here.' }}
+          <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+            Create or join a team from Assignments. Then this page can show that team.
           </p>
+          <router-link to="/assignments" class="btn btn-primary inline-flex">Open Assignments</router-link>
         </div>
 
         <div v-else class="flex flex-col sm:flex-row sm:items-start gap-4">
@@ -84,7 +125,7 @@
 
             <div v-if="ownPeople.length" class="mt-4 space-y-2" data-testid="own-ranking-people">
               <p class="text-sm text-gray-600 dark:text-gray-300">
-                {{ profileStore.isPlayerSide ? 'Your players on this team' : 'Players on this team' }}
+                {{ selectedTeamIsStaff ? 'Players on this team' : 'Your players on this team' }}
               </p>
               <div
                 v-for="person in ownPeople"
@@ -125,14 +166,14 @@
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Age group</label>
-            <select v-model="browseAgeGroup" class="input-field" data-testid="browse-age-filter" @change="loadBrowse">
+            <select v-model="browseAgeGroup" class="input-field" data-testid="browse-age-filter" @change="userChangedBrowse = true; loadBrowse()">
               <option value="">All ages</option>
               <option v-for="age in browseAgeGroups" :key="age" :value="age">{{ age }}</option>
             </select>
           </div>
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Level</label>
-            <select v-model="browseLevel" class="input-field" data-testid="browse-level-filter" @change="loadBrowse">
+            <select v-model="browseLevel" class="input-field" data-testid="browse-level-filter" @change="userChangedBrowse = true; loadBrowse()">
               <option value="">All levels</option>
               <option v-for="level in browseLevels" :key="level" :value="level">{{ level }}</option>
             </select>
@@ -174,48 +215,48 @@
                 </td>
               </tr>
               <template v-else>
-              <tr
-                v-for="team in visibleBrowseTeams"
-                :key="team.id"
-                class="border-b border-gray-100 dark:border-slate-700"
-                :class="isOwnTeam(team.id) ? 'bg-primary-50/70 dark:bg-primary-900/20' : ''"
-                data-testid="browse-team-row"
-              >
-                <td class="py-3 pr-4 text-gray-400 dark:text-gray-500 font-semibold" data-testid="browse-rank-placeholder">—</td>
-                <td class="py-3 pr-4">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-10 h-10 shrink-0">
-                      <img
-                        v-if="team.logo_url"
-                        :src="team.logo_url"
-                        :alt="`${team.name} logo`"
-                        class="w-full h-full rounded-full object-cover border border-gray-200 dark:border-gray-600"
-                      />
-                      <div
-                        v-else
-                        class="w-full h-full bg-gradient-to-br from-primary-500 to-primary-600 rounded-full flex items-center justify-center text-white text-sm font-bold"
-                      >
-                        {{ team.name.charAt(0).toUpperCase() }}
+                <tr
+                  v-for="team in visibleBrowseTeams"
+                  :key="team.id"
+                  class="border-b border-gray-100 dark:border-slate-700"
+                  :class="isOwnTeam(team.id) ? 'bg-primary-50/70 dark:bg-primary-900/20' : ''"
+                  data-testid="browse-team-row"
+                >
+                  <td class="py-3 pr-4 text-gray-400 dark:text-gray-500 font-semibold" data-testid="browse-rank-placeholder">—</td>
+                  <td class="py-3 pr-4">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-10 h-10 shrink-0">
+                        <img
+                          v-if="team.logo_url"
+                          :src="team.logo_url"
+                          :alt="`${team.name} logo`"
+                          class="w-full h-full rounded-full object-cover border border-gray-200 dark:border-gray-600"
+                        />
+                        <div
+                          v-else
+                          class="w-full h-full bg-gradient-to-br from-primary-500 to-primary-600 rounded-full flex items-center justify-center text-white text-sm font-bold"
+                        >
+                          {{ team.name.charAt(0).toUpperCase() }}
+                        </div>
+                      </div>
+                      <div class="min-w-0">
+                        <div class="font-medium text-gray-900 dark:text-gray-100 truncate">
+                          {{ team.name }}
+                          <span v-if="isOwnTeam(team.id)" class="ml-1 text-xs font-semibold text-primary-700 dark:text-primary-300">Your team</span>
+                        </div>
+                        <div class="text-xs text-gray-500 dark:text-gray-400">
+                          {{ team.sport?.name }}<template v-if="team.season"> • {{ seasonLabel(team) }}</template>
+                        </div>
                       </div>
                     </div>
-                    <div class="min-w-0">
-                      <div class="font-medium text-gray-900 dark:text-gray-100 truncate">
-                        {{ team.name }}
-                        <span v-if="isOwnTeam(team.id)" class="ml-1 text-xs font-semibold text-primary-700 dark:text-primary-300">Your team</span>
-                      </div>
-                      <div class="text-xs text-gray-500 dark:text-gray-400">
-                        {{ team.sport?.name }}<template v-if="team.season"> • {{ seasonLabel(team) }}</template>
-                      </div>
-                    </div>
-                  </div>
-                </td>
-                <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</td>
-                <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</td>
-                <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">
-                  {{ team.city }}{{ team.city && team.state ? ', ' : '' }}{{ team.state }}
-                </td>
-                <td class="py-3 text-gray-400 dark:text-gray-500">—</td>
-              </tr>
+                  </td>
+                  <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</td>
+                  <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</td>
+                  <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">
+                    {{ team.city }}{{ team.city && team.state ? ', ' : '' }}{{ team.state }}
+                  </td>
+                  <td class="py-3 text-gray-400 dark:text-gray-500">—</td>
+                </tr>
               </template>
             </tbody>
           </table>
@@ -228,6 +269,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
+import { useAssignmentStore } from '../stores/assignments.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useRankingsStore } from '../stores/rankings.js'
 import { useRosterStore } from '../stores/roster.js'
@@ -236,8 +278,10 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import UserAvatar from '../components/UserAvatar.vue'
-import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 
+const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff'])
+
+const assignmentStore = useAssignmentStore()
 const profileStore = useProfileStore()
 const rankingsStore = useRankingsStore()
 const rosterStore = useRosterStore()
@@ -245,15 +289,28 @@ const teamStore = useTeamStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 
 const pageLoading = ref(true)
+const rankingTeamId = ref('')
+const teamMenuOpen = ref(false)
 const browseSportId = ref('')
 const browseAgeGroup = ref('')
 const browseLevel = ref('')
 const browseName = ref('')
 const rosterRows = ref([])
-const managerRoster = ref([])
-const didApplyOwnDefaults = ref(false)
+const staffRoster = ref([])
+const userChangedBrowse = ref(false)
 
-const selectedTeam = computed(() => viewingAsTeamStore.selectedTeam)
+const ownTeams = computed(() => {
+  return viewingAsTeamStore.contextTeams
+    .filter(team => team.active !== false)
+    .slice()
+    .sort((left, right) => {
+      const nameOrder = String(left.name || '').localeCompare(String(right.name || ''))
+      if (nameOrder !== 0) return nameOrder
+      return Number(right.season_year || 0) - Number(left.season_year || 0)
+    })
+})
+const selectedTeam = computed(() => ownTeams.value.find(team => team.id === rankingTeamId.value) || null)
+const selectedTeamIsStaff = computed(() => STAFF_ROLES.has(assignmentStore.roleForTeam(selectedTeam.value?.id)))
 
 const sportChoices = computed(() => {
   const sports = [...(teamStore.sports || [])]
@@ -265,10 +322,7 @@ const selectedSportName = computed(() => selectedSport.value?.name || '')
 const browseAgeGroups = computed(() => getSportAgeGroups(selectedSportName.value))
 const browseLevels = computed(() => getSportLevels(selectedSportName.value))
 
-const ownTeamIds = computed(() => {
-  const teams = profileStore.isPlayerSide ? rosterStore.rosterTeams : teamStore.userTeams
-  return new Set((teams || []).map(team => team.id))
-})
+const ownTeamIds = computed(() => new Set(ownTeams.value.map(team => team.id)))
 
 const visibleBrowseTeams = computed(() => {
   const term = browseName.value.trim().toLowerCase()
@@ -280,45 +334,55 @@ const visibleBrowseTeams = computed(() => {
 
 const ownPeople = computed(() => {
   if (!selectedTeam.value) return []
-  if (profileStore.isPlayerSide) {
-    const playerIds = new Set(
-      rosterRows.value.filter(row => row.team_id === selectedTeam.value.id).map(row => row.player_id)
-    )
-    return rosterStore.myPlayers
-      .filter(player => playerIds.has(player.id))
-      .map(player => ({
-        id: player.id,
-        name: rosterStore.playerName(player),
-        avatar_url: player.avatar_url
-      }))
+  if (selectedTeamIsStaff.value) {
+    return staffRoster.value.map(row => ({
+      id: row.player_id || row.id,
+      name: rosterStore.playerName(row.player),
+      avatar_url: row.player?.avatar_url
+    }))
   }
-  return managerRoster.value.map(row => ({
-    id: row.player_id || row.id,
-    name: rosterStore.playerName(row.player),
-    avatar_url: row.player?.avatar_url
-  }))
+  const playerIds = new Set(
+    rosterRows.value.filter(row => row.team_id === selectedTeam.value.id).map(row => row.player_id)
+  )
+  return rosterStore.myPlayers
+    .filter(player => playerIds.has(player.id))
+    .map(player => ({
+      id: player.id,
+      name: rosterStore.playerName(player),
+      avatar_url: player.avatar_url
+    }))
 })
 
 const isOwnTeam = (teamId) => ownTeamIds.value.has(teamId)
 
+const ensureRankingTeam = () => {
+  if (rankingTeamId.value && ownTeams.value.some(team => team.id === rankingTeamId.value)) return
+  rankingTeamId.value = ownTeams.value[0]?.id || ''
+}
+
+const chooseRankingTeam = (teamId) => {
+  rankingTeamId.value = teamId
+  teamMenuOpen.value = false
+}
+
 const loadOwnPeople = async () => {
   rosterRows.value = []
-  managerRoster.value = []
+  staffRoster.value = []
   if (!selectedTeam.value) return
 
-  if (profileStore.isPlayerSide) {
-    const playerIds = rosterStore.myPlayers.map(player => player.id)
-    if (!playerIds.length) return
-    const { data } = await supabase
-      .from('team_roster')
-      .select('team_id, player_id')
-      .in('player_id', playerIds)
-    rosterRows.value = data || []
+  if (selectedTeamIsStaff.value) {
+    const result = await rosterStore.loadManagerTeamRoster(selectedTeam.value.id)
+    staffRoster.value = result.data || []
     return
   }
 
-  const result = await rosterStore.loadManagerTeamRoster(selectedTeam.value.id)
-  managerRoster.value = result.data || []
+  const playerIds = rosterStore.myPlayers.map(player => player.id)
+  if (!playerIds.length) return
+  const { data } = await supabase
+    .from('team_roster')
+    .select('team_id, player_id')
+    .in('player_id', playerIds)
+  rosterRows.value = data || []
 }
 
 const loadBrowse = async () => {
@@ -330,6 +394,7 @@ const loadBrowse = async () => {
 }
 
 const selectSport = async (sportId) => {
+  userChangedBrowse.value = true
   browseSportId.value = sportId
   browseAgeGroup.value = ''
   browseLevel.value = ''
@@ -338,46 +403,44 @@ const selectSport = async (sportId) => {
 }
 
 const applyOwnDefaults = () => {
-  if (didApplyOwnDefaults.value) return
+  if (userChangedBrowse.value) return false
   const team = selectedTeam.value
-  if (!team?.sport_id && !sportChoices.value.length) return
-
   if (team?.sport_id) {
     browseSportId.value = team.sport_id
     browseAgeGroup.value = team.age_group || ''
-  } else if (sportChoices.value.length) {
-    browseSportId.value = sportChoices.value[0].id
+    return true
   }
-  didApplyOwnDefaults.value = true
+  if (!browseSportId.value && sportChoices.value.length) {
+    browseSportId.value = sportChoices.value[0].id
+    return true
+  }
+  return false
 }
 
-watch(selectedTeam, async () => {
-  if (!didApplyOwnDefaults.value) {
-    applyOwnDefaults()
-    await loadBrowse()
-  }
+watch(rankingTeamId, async () => {
+  if (applyOwnDefaults()) await loadBrowse()
   await loadOwnPeople()
 })
 
+watch(ownTeams, async () => {
+  ensureRankingTeam()
+  if (applyOwnDefaults()) await loadBrowse()
+})
+
 watch(() => teamStore.sports, async () => {
-  if (!browseSportId.value) {
-    applyOwnDefaults()
-    if (browseSportId.value) await loadBrowse()
-  }
+  if (applyOwnDefaults()) await loadBrowse()
 })
 
 onMounted(async () => {
   pageLoading.value = true
   await profileStore.loadProfile()
+  if (!assignmentStore.roles.length) {
+    await assignmentStore.loadAll()
+  }
   if (!teamStore.sports.length) {
     await teamStore.loadSports()
   }
-  if (profileStore.isPlayerSide) {
-    await rosterStore.loadRosterContext()
-  } else if (!teamStore.userTeams.length) {
-    await teamStore.loadUserTeams()
-  }
-  viewingAsTeamStore.initializeViewingAsTeam()
+  ensureRankingTeam()
   applyOwnDefaults()
   await loadOwnPeople()
   await loadBrowse()

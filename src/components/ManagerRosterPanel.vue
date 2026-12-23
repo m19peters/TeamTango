@@ -39,7 +39,7 @@
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Player picture</label>
           <div class="flex items-center gap-3">
             <UserAvatar :src="addPhotoPreview || existingAddPlayerAvatar" :name="addPlayerPreviewName" />
-            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm" @change="onAddPhoto" />
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm max-w-full" @change="onAddPhoto" />
           </div>
         </div>
         <div class="md:col-span-2">
@@ -113,7 +113,7 @@
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Player picture</label>
                 <div class="flex items-center gap-3">
                   <UserAvatar :src="editPhotoPreview || currentEditPlayer?.avatar_url" :name="rosterStore.playerName(currentEditPlayer)" />
-                  <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm" @change="onEditPhoto" />
+                  <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm max-w-full" @change="onEditPhoto" />
                 </div>
               </div>
               <div class="md:col-span-2 flex flex-wrap gap-2">
