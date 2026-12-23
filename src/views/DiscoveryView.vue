@@ -12,13 +12,6 @@
           </div>
           
                     <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
-            <!-- Viewing As Team Selector -->
-            <div class="w-full sm:w-auto">
-              <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 uppercase tracking-wide">
-                Discovering as
-              </label>
-              <ViewingAsTeamSelector include-tournaments />
-            </div>
             
             <!-- Show Only New Teams Toggle -->
             <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex items-center space-x-2">
@@ -437,8 +430,8 @@ import { useTournamentStore } from '../stores/tournaments.js'
 import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useRouter } from 'vue-router'
 import { useProfileStore } from '../stores/profile.js'
+import { useAssignmentStore } from '../stores/assignments.js'
 import { calculateDistance } from '../services/geocoding.js'
-import ViewingAsTeamSelector from '../components/ViewingAsTeamSelector.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
 import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
@@ -1315,8 +1308,10 @@ watch(viewingSportName, () => {
 onMounted(async () => {
   const profileStore = useProfileStore()
   await profileStore.loadProfile()
-  if (profileStore.isPlayerSide) {
-    router.push('/roster')
+  const assignmentStore = useAssignmentStore()
+  await assignmentStore.loadAll()
+  if (assignmentStore.isPlayerSide) {
+    router.push('/home')
     return
   }
   await Promise.all([

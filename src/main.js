@@ -4,10 +4,11 @@ import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import './assets/main.css'
 
-// Import views
 import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
-import HomeSwitchView from './views/HomeSwitchView.vue'
+import AssignmentsView from './views/AssignmentsView.vue'
+import AssignmentHomeView from './views/AssignmentHomeView.vue'
+import ProfileView from './views/ProfileView.vue'
 import CalendarView from './views/CalendarView.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
 import MessageView from './views/MessageView.vue'
@@ -15,44 +16,40 @@ import RosterView from './views/RosterView.vue'
 import RankingsView from './views/RankingsView.vue'
 import InviteView from './views/InviteView.vue'
 
-// Import auth store for route guards
 import { useAuthStore } from './stores/auth.js'
+import { useAssignmentStore } from './stores/assignments.js'
+import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
 
-// Create router
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'Home', component: HomeView },
     { path: '/login', name: 'Login', component: LoginView },
-    { path: '/teams', name: 'Teams', component: HomeSwitchView, meta: { requiresAuth: true } },
-    { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true } },
+    { path: '/assignments', name: 'Assignments', component: AssignmentsView, meta: { requiresAuth: true } },
+    { path: '/home', name: 'AssignmentHome', component: AssignmentHomeView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/profile', name: 'Profile', component: ProfileView, meta: { requiresAuth: true } },
+    { path: '/teams', redirect: '/assignments' },
+    { path: '/calendar', name: 'Calendar', component: CalendarView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
-    { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true } },
-    { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true } },
-    { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
+    { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/rankings', name: 'Rankings', component: RankingsView },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
-    { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
-    { path: '/tournaments', redirect: '/teams', meta: { requiresAuth: true } },
-    // Redirect old dashboard URLs to teams (requires auth)
-    { path: '/dashboard', redirect: '/teams', meta: { requiresAuth: true } },
-    // Redirect old requests URLs to messages (requires auth)
+    { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/tournaments', redirect: '/assignments', meta: { requiresAuth: true } },
+    { path: '/dashboard', redirect: '/assignments', meta: { requiresAuth: true } },
     { path: '/requests', redirect: '/messages', meta: { requiresAuth: true } },
-    // Catch-all route for 404s - redirect to home
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ]
 })
 
-// Create app and pinia instance
 const app = createApp(App)
 const pinia = createPinia()
-
-// Use pinia first
 app.use(pinia)
 
 const authStore = useAuthStore()
 authStore.initialize()
 
-// Authentication guard (after pinia is available)
 router.beforeEach(async (to, from, next) => {
   await authStore.waitUntilReady()
 
@@ -62,16 +59,40 @@ router.beforeEach(async (to, from, next) => {
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
-    const redirectPath = to.fullPath
-    next(`/login?redirect=${encodeURIComponent(redirectPath)}`)
+    next(`/login?redirect=${encodeURIComponent(to.fullPath)}`)
     return
+  }
+
+  if (authStore.isAuthenticated && (to.path === '/' || to.path === '/login') && to.path !== '/login') {
+    next('/assignments')
+    return
+  }
+
+  if (authStore.isAuthenticated && to.path === '/') {
+    next('/assignments')
+    return
+  }
+
+  if (to.meta.needsAssignment) {
+    const viewingAsTeamStore = useViewingAsTeamStore()
+    const assignmentStore = useAssignmentStore()
+    if (!assignmentStore.roles.length) await assignmentStore.loadAll()
+    if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
+      next('/assignments')
+      return
+    }
+    if (to.name === 'Discovery' && assignmentStore.isPlayerSide) {
+      next('/home')
+      return
+    }
+    if ((to.name === 'Roster' || to.name === 'Calendar') && assignmentStore.currentKind === 'tournament') {
+      next('/home')
+      return
+    }
   }
 
   next()
 })
 
-// Use router
 app.use(router)
-
-// Mount app
 app.mount('#app')

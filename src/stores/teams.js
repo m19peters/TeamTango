@@ -29,6 +29,8 @@ const PUBLIC_TEAM_COLUMNS = `
   geocoding_failed,
   season,
   season_year,
+  join_code,
+  requires_guardian,
   created_at,
   updated_at
 `
@@ -56,7 +58,7 @@ export const useTeamStore = defineStore('teams', () => {
   const notificationStore = useNotificationStore()
 
   // Getters
-  const userTeams = computed(() => teams.value.filter(team => team.user_id === authStore.user?.id))
+  const userTeams = computed(() => teams.value)
   const activeTeams = computed(() => userTeams.value.filter(team => team.status === 'Active'))
 
   // Sports Management
@@ -286,6 +288,8 @@ export const useTeamStore = defineStore('teams', () => {
         home_venue: teamData.homeVenue,
         venue_address: teamData.venueAddress,
         description: teamData.description,
+        requires_guardian: teamData.requiresGuardian !== false,
+        requires_guardian_confirmed: true,
         status: 'Active',
         // Add geocoding results
         latitude: geocodeResult.latitude,
@@ -413,6 +417,8 @@ export const useTeamStore = defineStore('teams', () => {
         home_venue: updateData.homeVenue,
         venue_address: updateData.venueAddress,
         description: updateData.description,
+        requires_guardian: updateData.requiresGuardian !== false,
+        requires_guardian_confirmed: true,
         logo_url: logoUrl,
         updated_at: new Date().toISOString(),
         // Add geocoding results if location was updated
@@ -428,7 +434,6 @@ export const useTeamStore = defineStore('teams', () => {
         .from('teams')
         .update(dbUpdateData)
         .eq('id', teamId)
-        .eq('user_id', authStore.user.id) // Security: only update own teams
         .select(PUBLIC_TEAM_SELECT)
         .single()
 
@@ -462,7 +467,6 @@ export const useTeamStore = defineStore('teams', () => {
         .from('teams')
         .update({ active: false })
         .eq('id', teamId)
-        .eq('user_id', authStore.user.id) // Security: only modify own teams
 
       if (error) throw error
 
@@ -489,7 +493,6 @@ export const useTeamStore = defineStore('teams', () => {
         .from('teams')
         .update({ active: true })
         .eq('id', teamId)
-        .eq('user_id', authStore.user.id) // Security: only modify own teams
 
       if (error) throw error
 
@@ -508,13 +511,23 @@ export const useTeamStore = defineStore('teams', () => {
     try {
       loading.value = true
 
+      const { data: staffRows, error: staffError } = await supabase
+        .from('team_staff')
+        .select('team_id')
+        .eq('user_id', authStore.user.id)
+      if (staffError) throw staffError
+      const staffTeamIds = (staffRows || []).map(row => row.team_id)
+      if (!staffTeamIds.length) {
+        return { data: [], error: null }
+      }
+
       const { data, error } = await supabase
         .from('teams')
         .select(`
           ${PUBLIC_TEAM_COLUMNS},
           sport:sports(*)
         `)
-        .eq('user_id', authStore.user.id)
+        .in('id', staffTeamIds)
         .eq('active', false) // Only load inactive teams
         .order('updated_at', { ascending: false })
 
@@ -534,6 +547,17 @@ export const useTeamStore = defineStore('teams', () => {
     try {
       loading.value = true
 
+      const { data: staffRows, error: staffError } = await supabase
+        .from('team_staff')
+        .select('team_id')
+        .eq('user_id', authStore.user.id)
+      if (staffError) throw staffError
+      const staffTeamIds = (staffRows || []).map(row => row.team_id)
+      if (!staffTeamIds.length) {
+        teams.value = []
+        return { data: [], error: null }
+      }
+
       const { data, error } = await supabase
         .from('teams')
         .select(`
@@ -542,7 +566,7 @@ export const useTeamStore = defineStore('teams', () => {
           match_requests_made:match_requests!requesting_team_id(count),
           match_requests_received:match_requests!target_team_id(count)
         `)
-        .eq('user_id', authStore.user.id)
+        .in('id', staffTeamIds)
         .eq('active', true) // Only load active teams
         .order('created_at', { ascending: false })
 
@@ -578,7 +602,7 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (error) throw error
 
-      if (data?.user_id === authStore.user?.id) {
+      if (teams.value.some(team => team.id === data?.id) || data?.user_id === authStore.user?.id) {
         const [teamWithPrivateFields] = await attachOwnPrivateFields([data])
         return { data: teamWithPrivateFields, error: null }
       }
