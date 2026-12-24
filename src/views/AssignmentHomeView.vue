@@ -19,6 +19,7 @@
           <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">Tournament ID: {{ tournament.join_code }}</p>
+          <FollowCount kind="tournament" :target-id="tournament.id" />
           <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete tournament</button>
         </div>
       </template>
@@ -40,6 +41,7 @@
           <p class="text-sm">{{ team.city }}, {{ team.state }} · {{ team.home_venue }}</p>
           <p v-if="team.description" class="text-sm">{{ team.description }}</p>
           <p class="text-sm text-gray-500">Team ID: {{ team.join_code }}</p>
+          <FollowCount kind="team" :target-id="team.id" />
           <p class="text-sm text-gray-500">Rankings for this team will show here later.</p>
         </div>
 
@@ -182,6 +184,8 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useDashboardStore } from '../stores/dashboard.js'
 import { useTournamentStore } from '../stores/tournaments.js'
+import { useFollowStore } from '../stores/follows.js'
+import FollowCount from '../components/FollowCount.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
@@ -190,6 +194,7 @@ import { seasonLabel } from '../data/seasonOptions.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
+const followStore = useFollowStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const scheduleStore = useScheduleStore()
 const dashboardStore = useDashboardStore()
@@ -299,8 +304,12 @@ const reload = async () => {
     await assignmentStore.loadStaffForTeam(team.value.id)
     await assignmentStore.loadJoinRequests(team.value.id)
     await dashboardStore.initialize()
+    await followStore.loadFollowCounts('team', [team.value.id])
   }
-  if (tournament.value?.id) await assignmentStore.loadStaffForTournament(tournament.value.id)
+  if (tournament.value?.id) {
+    await assignmentStore.loadStaffForTournament(tournament.value.id)
+    await followStore.loadFollowCounts('tournament', [tournament.value.id])
+  }
 }
 
 onMounted(reload)
