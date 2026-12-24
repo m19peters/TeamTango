@@ -43,7 +43,10 @@
             <h2 class="font-semibold text-gray-900 dark:text-gray-100">{{ team.name }}</h2>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }} · {{ team.city }}, {{ team.state }}</p>
           </div>
-          <FollowButton kind="team" :target-id="team.id" />
+          <div class="flex flex-col items-end gap-1">
+            <FollowCount kind="team" :target-id="team.id" />
+            <FollowButton kind="team" :target-id="team.id" />
+          </div>
         </article>
         <p v-if="!filteredTeams.length" class="text-gray-600 dark:text-gray-300">No teams match that search.</p>
       </div>
@@ -58,6 +61,7 @@ import { useAuthStore } from '../stores/auth.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useFollowStore } from '../stores/follows.js'
 import FollowButton from '../components/FollowButton.vue'
+import FollowCount from '../components/FollowCount.vue'
 
 const authStore = useAuthStore()
 const assignmentStore = useAssignmentStore()
@@ -102,5 +106,6 @@ onMounted(async () => {
     return
   }
   teams.value = data || []
+  await followStore.loadFollowCounts('team', teams.value.map(team => team.id))
 })
 </script>

@@ -211,7 +211,8 @@
 
           <!-- Action Buttons -->
           <div class="p-6 pt-0">
-            <div class="flex justify-end">
+            <div class="flex items-center justify-end gap-3">
+              <FollowCount :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
               <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
             </div>
 
@@ -381,6 +382,7 @@ import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useFollowStore } from '../stores/follows.js'
 import FollowButton from '../components/FollowButton.vue'
+import FollowCount from '../components/FollowCount.vue'
 import { calculateDistance } from '../services/geocoding.js'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
@@ -1098,6 +1100,15 @@ const loadTeams = async () => {
     loading.value = false
   }
 }
+
+watch(teams, async (list) => {
+  const teamIds = list.filter(item => item.kind !== 'tournament').map(item => item.id)
+  const tournamentIds = list.filter(item => item.kind === 'tournament').map(item => item.id)
+  await Promise.all([
+    followStore.loadFollowCounts('team', teamIds),
+    followStore.loadFollowCounts('tournament', tournamentIds)
+  ])
+})
 
 // Load user teams and messages
 const loadUserData = async () => {

@@ -7,6 +7,7 @@ import { useAssignmentStore } from './assignments.js'
 
 export const useFollowStore = defineStore('follows', () => {
   const follows = ref([])
+  const followerCounts = ref({})
   const loading = ref(false)
   const authStore = useAuthStore()
   const notificationStore = useNotificationStore()
@@ -17,6 +18,37 @@ export const useFollowStore = defineStore('follows', () => {
   const followedKeys = computed(() => new Set(follows.value.map(row => followKey(row.target_kind, row.target_id))))
 
   const isFollowing = (kind, id) => followedKeys.value.has(followKey(kind, id))
+
+  const followerCount = (kind, id) => {
+    const key = followKey(kind, id)
+    return Object.prototype.hasOwnProperty.call(followerCounts.value, key) ? followerCounts.value[key] : null
+  }
+
+  const setFollowerCount = (kind, id, count) => {
+    followerCounts.value = {
+      ...followerCounts.value,
+      [followKey(kind, id)]: Math.max(0, count)
+    }
+  }
+
+  const loadFollowCounts = async (kind, ids) => {
+    const uniqueIds = [...new Set((ids || []).filter(Boolean))]
+    if (!uniqueIds.length) return
+    const { data, error } = await supabase.rpc('follow_counts', {
+      p_kind: kind,
+      p_ids: uniqueIds
+    })
+    if (error) {
+      console.error('Error loading follower counts:', error)
+      return
+    }
+    const next = { ...followerCounts.value }
+    for (const id of uniqueIds) next[followKey(kind, id)] = 0
+    for (const row of data || []) {
+      next[followKey(kind, row.target_id)] = Number(row.follower_count) || 0
+    }
+    followerCounts.value = next
+  }
 
   const belongsTo = (kind, id) => {
     if (kind === 'tournament') return Boolean(assignmentStore.roleForTournament(id))
@@ -61,6 +93,8 @@ export const useFollowStore = defineStore('follows', () => {
       return { error }
     }
     follows.value = [data, ...follows.value]
+    const current = followerCount(kind, id)
+    if (current != null) setFollowerCount(kind, id, current + 1)
     notificationStore.success('Following', 'You will get updates from this assignment.')
     return { data, error: null }
   }
@@ -77,6 +111,8 @@ export const useFollowStore = defineStore('follows', () => {
       return { error }
     }
     follows.value = follows.value.filter(row => !(row.target_kind === kind && row.target_id === id))
+    const current = followerCount(kind, id)
+    if (current != null) setFollowerCount(kind, id, current - 1)
     return { error: null }
   }
 
@@ -93,8 +129,10 @@ export const useFollowStore = defineStore('follows', () => {
     follows,
     loading,
     isFollowing,
+    followerCount,
     belongsTo,
     loadFollows,
+    loadFollowCounts,
     follow,
     unfollow,
     toggleFollow,
