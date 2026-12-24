@@ -22,6 +22,7 @@ const PUBLIC_TEAM_SELECT = `
   active,
   season,
   season_year,
+  sport_details,
   created_at,
   updated_at,
   sport:sports(*)

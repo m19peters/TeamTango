@@ -35,6 +35,22 @@
               <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
             </select>
           </div>
+          <div v-if="sportFields.length" class="space-y-3">
+            <div v-for="field in sportFields" :key="field.key">
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1" :for="`sport-detail-${field.key}`">{{ field.label }}</label>
+              <input
+                :id="`sport-detail-${field.key}`"
+                v-model="form.sportDetails[field.key]"
+                class="input-field"
+                :type="field.type === 'number' ? 'number' : 'text'"
+                :min="field.min"
+                :max="field.max"
+                :step="field.step"
+                :placeholder="field.label"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ field.description }}</p>
+            </div>
+          </div>
           <textarea v-model="form.venueAddress" class="input-field" rows="2" placeholder="Home venue address"></textarea>
           <textarea v-model="form.description" class="input-field" rows="3" placeholder="Team description"></textarea>
           <fieldset class="space-y-2">
@@ -56,6 +72,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
+import { getSportDetailFields } from '../data/sportDetailFields.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
 
 const props = defineProps({
@@ -78,6 +95,7 @@ const form = reactive({
   description: '',
   season: '',
   seasonYear: allowedSeasonYears()[0],
+  sportDetails: {},
   requiresGuardian: true,
   logo: null,
   deleteLogo: false
@@ -86,10 +104,16 @@ const form = reactive({
 const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
 const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
 const levelOptions = computed(() => withCurrentValue(getSportLevels(form.sport), form.skillLevel))
+const sportFields = computed(() => getSportDetailFields(form.sport))
 
 const onSportChanged = () => {
   if (!getSportAgeGroups(form.sport).includes(form.ageGroup)) form.ageGroup = ''
   if (!getSportLevels(form.sport).includes(form.skillLevel)) form.skillLevel = ''
+  const next = {}
+  for (const field of getSportDetailFields(form.sport)) {
+    if (form.sportDetails[field.key] != null) next[field.key] = form.sportDetails[field.key]
+  }
+  form.sportDetails = next
 }
 
 const onLogo = (event) => {
@@ -126,6 +150,7 @@ onMounted(async () => {
   form.description = props.team.description || ''
   form.season = props.team.season || ''
   form.seasonYear = props.team.season_year || allowedSeasonYears()[0]
+  form.sportDetails = { ...(props.team.sport_details || {}) }
   form.requiresGuardian = props.team.requires_guardian !== false
 })
 </script>
