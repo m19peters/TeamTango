@@ -95,6 +95,7 @@ export const useFollowStore = defineStore('follows', () => {
     follows.value = [data, ...follows.value]
     const current = followerCount(kind, id)
     if (current != null) setFollowerCount(kind, id, current + 1)
+    else await loadFollowCounts(kind, [id])
     notificationStore.success('Following', 'You will get updates from this assignment.')
     return { data, error: null }
   }
@@ -113,6 +114,7 @@ export const useFollowStore = defineStore('follows', () => {
     follows.value = follows.value.filter(row => !(row.target_kind === kind && row.target_id === id))
     const current = followerCount(kind, id)
     if (current != null) setFollowerCount(kind, id, current - 1)
+    else await loadFollowCounts(kind, [id])
     return { error: null }
   }
 
