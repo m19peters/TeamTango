@@ -166,7 +166,11 @@ const reactivate = async (item) => {
 
 const signOut = async () => {
   const result = await authStore.signOut()
-  if (!result.error) router.push('/')
+  if (result.error) {
+    notificationStore.error('Could not sign out', result.error.message || 'Please try again.')
+    return
+  }
+  router.push('/')
 }
 
 onMounted(async () => {
