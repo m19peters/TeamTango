@@ -91,7 +91,7 @@
   ],
   "headers": [
     {
-      "source": "/team_tango_logo.png",
+      "source": "/(favicon.ico|apple-touch-icon.png|team_tango_mark_light.png|team_tango_mark_dark.png)",
       "headers": [
         {
           "key": "Cache-Control",

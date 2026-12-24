@@ -21,6 +21,7 @@ import { useInboxNotificationStore } from './stores/inboxNotifications.js'
 import NotificationRail from './components/NotificationRail.vue'
 import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
+import BrandLogo from './components/BrandLogo.vue'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
@@ -166,7 +167,7 @@ onUnmounted(() => {
           </button>
           <div class="flex items-center gap-3 min-w-0">
             <img v-if="assignmentLogo" :src="assignmentLogo" alt="" class="w-9 h-9 rounded-full object-cover" />
-            <img v-else src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-9 h-9 object-contain" />
+            <BrandLogo v-else class="h-9 w-14" />
             <p class="font-semibold text-gray-900 dark:text-gray-100 truncate">{{ assignmentStore.assignmentOpen ? assignmentTitle : 'TeamTango' }}</p>
           </div>
           <button type="button" class="relative" aria-label="Open notifications" @click="railOpen = true">
@@ -180,7 +181,7 @@ onUnmounted(() => {
 
       <aside v-if="authStore.isAuthenticated" class="hidden md:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-slate-800 border-r border-gray-200 dark:border-slate-700 z-40 flex-col">
         <div class="h-16 flex items-center gap-3 px-4 border-b border-gray-200 dark:border-slate-700">
-          <img src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-10 h-10 object-contain" />
+          <BrandLogo class="h-10 w-16" />
           <span class="font-semibold">TeamTango</span>
         </div>
         <nav class="p-3 space-y-1">
