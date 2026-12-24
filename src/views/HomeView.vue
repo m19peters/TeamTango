@@ -3,7 +3,7 @@
     <header v-if="!authStore.isAuthenticated" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3">
-          <img src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-12 h-12 object-contain" />
+          <BrandLogo class="h-12 w-20" />
           <div>
             <p class="font-semibold text-gray-900 dark:text-gray-100">TeamTango</p>
             <p class="text-sm text-gray-500">Rankings and team search</p>
@@ -62,6 +62,7 @@ import { useAssignmentStore } from '../stores/assignments.js'
 import { useFollowStore } from '../stores/follows.js'
 import FollowButton from '../components/FollowButton.vue'
 import FollowCount from '../components/FollowCount.vue'
+import BrandLogo from '../components/BrandLogo.vue'
 
 const authStore = useAuthStore()
 const assignmentStore = useAssignmentStore()
