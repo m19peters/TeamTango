@@ -34,6 +34,7 @@
             <div class="flex-1">
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ team.name }}</h1>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }} · {{ seasonLabel(team) }}</p>
+              <p v-if="teamSportDetails.length" class="text-sm text-gray-600 dark:text-gray-300">{{ teamSportDetails.join(' · ') }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
             <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTeam = true">Edit</button>
@@ -191,6 +192,7 @@ import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import MessageView from './MessageView.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { sportDetailSummary } from '../data/sportDetailFields.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
@@ -206,6 +208,7 @@ const staffInvite = reactive({ email: '', role: 'coach' })
 const staffInviteLink = ref('')
 
 const team = computed(() => viewingAsTeamStore.selectedTeam)
+const teamSportDetails = computed(() => sportDetailSummary(team.value?.sport?.name, team.value?.sport_details))
 const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
 const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])

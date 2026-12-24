@@ -7,6 +7,7 @@ import { useMessagesStore } from './messages.js'
 import { geocodeAddress } from '../services/geocoding.js'
 import { skillDistance } from '../data/sportOptions.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
+import { normalizeSportDetails } from '../data/sportDetailFields.js'
 
 const PUBLIC_TEAM_COLUMNS = `
   id,
@@ -29,6 +30,7 @@ const PUBLIC_TEAM_COLUMNS = `
   geocoding_failed,
   season,
   season_year,
+  sport_details,
   join_code,
   requires_guardian,
   created_at,
@@ -273,6 +275,8 @@ export const useTeamStore = defineStore('teams', () => {
         throw new Error('Season year must be the current year or next year')
       }
 
+      const sportDetails = normalizeSportDetails(teamData.sport, teamData.sportDetails)
+
       const newTeam = {
         user_id: authStore.user.id,
         name: teamData.name,
@@ -281,6 +285,7 @@ export const useTeamStore = defineStore('teams', () => {
         skill_level: teamData.skillLevel,
         season,
         season_year: seasonYear,
+        sport_details: sportDetails,
         phone: teamData.phone,
         city: teamData.city,
         state: teamData.state,
@@ -403,6 +408,9 @@ export const useTeamStore = defineStore('teams', () => {
         throw new Error('Season year must be the current year or next year')
       }
 
+      const sportName = updateData.sport || getSportById(updateData.sport_id)?.name || existingTeam?.sport?.name
+      const sportDetails = normalizeSportDetails(sportName, updateData.sportDetails)
+
       const dbUpdateData = {
         name: updateData.name,
         sport_id: updateData.sport_id,
@@ -410,6 +418,7 @@ export const useTeamStore = defineStore('teams', () => {
         skill_level: updateData.skillLevel,
         season,
         season_year: seasonYear,
+        sport_details: sportDetails,
         phone: updateData.phone,
         city: updateData.city,
         state: updateData.state,

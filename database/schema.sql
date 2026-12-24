@@ -70,6 +70,17 @@ CREATE TABLE IF NOT EXISTS public.teams (
   geocoding_failed BOOLEAN DEFAULT FALSE,
   season VARCHAR(80) NOT NULL,
   season_year INTEGER NOT NULL CHECK (season_year BETWEEN 2000 AND 2100),
+  sport_details JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (
+    jsonb_typeof(sport_details) = 'object'
+    AND (
+      NOT (sport_details ? 'mhr')
+      OR (
+        jsonb_typeof(sport_details -> 'mhr') = 'number'
+        AND (sport_details ->> 'mhr')::numeric >= 50
+        AND (sport_details ->> 'mhr')::numeric <= 100
+      )
+    )
+  ),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -1060,7 +1071,8 @@ GRANT SELECT (
   created_at,
   updated_at,
   season,
-  season_year
+  season_year,
+  sport_details
 ) ON public.teams TO anon, authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.teams TO authenticated;
 GRANT SELECT ON public.team_availability TO anon, authenticated;
