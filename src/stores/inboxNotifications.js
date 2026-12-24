@@ -6,6 +6,7 @@ import { useNotificationStore } from './notifications.js'
 
 export const useInboxNotificationStore = defineStore('inboxNotifications', () => {
   const items = ref([])
+  const followerNames = ref({})
   const loading = ref(false)
   let channel = null
 
@@ -33,6 +34,17 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
       return
     }
     items.value = data || []
+    await loadFollowerNames(items.value)
+  }
+
+  const loadFollowerNames = async (rows) => {
+    const ids = [...new Set(rows.filter(row => row.kind === 'follow' && row.payload?.follower_id).map(row => row.payload.follower_id))]
+    const next = { ...followerNames.value }
+    await Promise.all(ids.map(async (id) => {
+      const { data, error } = await supabase.rpc('get_follower_summary', { p_user_id: id })
+      if (!error && data?.display_name) next[id] = data.display_name
+    }))
+    followerNames.value = next
   }
 
   const markRead = async (id) => {
@@ -62,7 +74,11 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
         const row = payload.new
         if (!row?.id || items.value.some(item => item.id === row.id)) return
         items.value = [row, ...items.value]
-        toastStore.info(row.title, row.body || '')
+        loadFollowerNames([row]).then(() => {
+          const name = row.kind === 'follow' ? followerNames.value[row.payload?.follower_id] : ''
+          const followed = String(row.title || '').split(' followed ').slice(1).join(' followed ')
+          toastStore.info(name && followed ? `${name} followed ${followed}` : row.title, row.body || '')
+        })
       })
       .subscribe()
   }
@@ -77,10 +93,12 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
   const clear = () => {
     unsubscribe()
     items.value = []
+    followerNames.value = {}
   }
 
   return {
     items,
+    followerNames,
     loading,
     unreadCount,
     loadNotifications,
