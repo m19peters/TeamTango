@@ -6,7 +6,7 @@ export const SPORT_DETAIL_FIELDS = {
     {
       key: 'mhr',
       label: 'MHR',
-      description: 'Approximate MyHockey rating',
+      description: 'Approximate MyHockey rating, 50 to 100',
       type: 'number',
       min: 50,
       max: 100,
