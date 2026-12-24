@@ -27,14 +27,15 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
       .eq('user_id', authStore.user.id)
       .order('created_at', { ascending: false })
       .limit(100)
-    loading.value = false
     if (error) {
+      loading.value = false
       console.error('Error loading notifications:', error)
       items.value = []
       return
     }
     items.value = data || []
     await loadFollowerNames(items.value)
+    loading.value = false
   }
 
   const loadFollowerNames = async (rows) => {
