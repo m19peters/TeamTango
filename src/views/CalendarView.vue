@@ -798,7 +798,17 @@
 
             <div v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.location">
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Location</p>
-              <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.location }}</p>
+              <a
+                v-if="eventDirectionsUrl"
+                :href="eventDirectionsUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block text-lg text-primary-700 dark:text-primary-300 underline underline-offset-2"
+              >
+                {{ selectedEventForDetail.location }}
+              </a>
+              <p v-else class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.location }}</p>
+              <p v-if="eventDirectionsUrl" class="text-sm text-gray-500 dark:text-gray-400">Directions</p>
             </div>
 
             <!-- Date -->
@@ -892,6 +902,7 @@ import LocationSearch from '../components/LocationSearch.vue'
 import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
+import { directionsUrl } from '../utils/mapsNavigation.js'
 import { useRosterStore } from '../stores/roster.js'
 
 const teamStore = useTeamStore()
@@ -1351,6 +1362,14 @@ const deleteEvent = async (event) => {
     }
   }
 }
+
+const eventDirectionsUrl = computed(() => {
+  const location = selectedEventForDetail.value?.location
+  if (!location) return ''
+  const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent
+  const iPadOs = typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1
+  return directionsUrl(location, iPadOs ? 'iPad' : agent)
+})
 
 const openEventDetailModal = (event) => {
   selectedEventForDetail.value = event
