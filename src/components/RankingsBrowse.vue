@@ -91,8 +91,15 @@
                     </div>
                   </div>
                   <div class="min-w-0">
-                    <div class="font-medium text-gray-900 dark:text-gray-100 truncate">
-                      {{ team.name }}
+                    <div class="font-medium truncate">
+                      <a
+                        href="#"
+                        class="text-primary-700 dark:text-primary-300 hover:underline"
+                        data-testid="browse-team-name"
+                        @click.prevent="openPublicTeam(team)"
+                      >
+                        {{ team.name }}
+                      </a>
                       <span v-if="isOwnTeam(team.id)" class="ml-1 text-xs font-semibold text-primary-700 dark:text-primary-300">Your team</span>
                     </div>
                     <div class="text-xs text-gray-500 dark:text-gray-400">{{ seasonLabel(team) }}</div>
@@ -121,7 +128,14 @@
         >
           <div class="flex items-start justify-between gap-3">
             <div>
-              <p class="font-semibold text-gray-900 dark:text-gray-100">{{ team.name }}</p>
+              <a
+                href="#"
+                class="font-semibold text-primary-700 dark:text-primary-300 hover:underline"
+                data-testid="browse-team-name"
+                @click.prevent="openPublicTeam(team)"
+              >
+                {{ team.name }}
+              </a>
               <p class="text-sm text-gray-600 dark:text-gray-300">Rank {{ team.follower_rank ?? '—' }}</p>
             </div>
             <FollowButton v-if="showFollow" kind="team" :target-id="team.id" />
@@ -139,12 +153,20 @@
       <p class="text-sm text-gray-600 dark:text-gray-300">Page {{ page }} of {{ pageCount }}</p>
       <button type="button" class="btn btn-secondary text-sm" :disabled="page >= pageCount" @click="page += 1">Next</button>
     </div>
+
+    <PublicTeamPageModal
+      v-if="selectedPublicTeam"
+      :team-id="selectedPublicTeam.id"
+      :team-name="selectedPublicTeam.name"
+      @close="selectedPublicTeam = null"
+    />
   </section>
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
+import { useFollowStore } from '../stores/follows.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useRankingsStore } from '../stores/rankings.js'
 import { useTeamStore } from '../stores/teams.js'
@@ -152,6 +174,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import FollowButton from './FollowButton.vue'
+import PublicTeamPageModal from './PublicTeamPageModal.vue'
 
 const PAGE_SIZE = 10
 const PUBLIC_DEFAULT_KEY = 'publicRankingsDefault'
@@ -162,6 +185,7 @@ const props = defineProps({
 })
 
 const authStore = useAuthStore()
+const followStore = useFollowStore()
 const profileStore = useProfileStore()
 const rankingsStore = useRankingsStore()
 const teamStore = useTeamStore()
@@ -173,6 +197,7 @@ const browseLevel = ref('')
 const browseName = ref('')
 const page = ref(1)
 const ready = ref(false)
+const selectedPublicTeam = ref(null)
 let nameTimer = null
 let saveTimer = null
 
@@ -205,6 +230,10 @@ const followerLabel = (count) => {
 
 const locationLabel = (team) => [team.city, team.state].filter(Boolean).join(', ')
 const isOwnTeam = (teamId) => props.persistForUser && ownTeamIds.value.has(teamId)
+
+const openPublicTeam = (team) => {
+  selectedPublicTeam.value = team
+}
 
 const readPublicDefault = () => {
   try {
@@ -252,7 +281,7 @@ const persistDefault = () => {
 }
 
 const loadBrowse = async ({ quiet = false } = {}) => {
-  page.value = 1
+  if (!quiet) page.value = 1
   await rankingsStore.loadBrowseTeams({
     sportId: browseSportId.value,
     ageGroup: browseAgeGroup.value,
@@ -288,6 +317,7 @@ watch(pageCount, (count) => {
 
 onMounted(async () => {
   if (!teamStore.sports.length) await teamStore.loadSports()
+  if (authStore.isAuthenticated) await followStore.loadFollows()
   if (props.persistForUser && !profileStore.profile) await profileStore.loadProfile()
   applySavedDefault()
   ready.value = true

@@ -15,13 +15,16 @@
 <script setup>
 import { onMounted } from 'vue'
 import { useAssignmentStore } from '../stores/assignments.js'
+import { useFollowStore } from '../stores/follows.js'
 import RankingsBrowse from '../components/RankingsBrowse.vue'
 
 const assignmentStore = useAssignmentStore()
+const followStore = useFollowStore()
 
 onMounted(async () => {
   if (!assignmentStore.roles.length) {
     await assignmentStore.loadAll()
   }
+  await followStore.loadFollows()
 })
 </script>
