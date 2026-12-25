@@ -176,7 +176,7 @@ import { seasonLabel } from '../data/seasonOptions.js'
 import FollowButton from './FollowButton.vue'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
 
-const PAGE_SIZE = 10
+const PAGE_SIZE = 100
 const PUBLIC_DEFAULT_KEY = 'publicRankingsDefault'
 
 const props = defineProps({

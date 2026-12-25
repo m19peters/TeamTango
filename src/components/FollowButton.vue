@@ -2,7 +2,7 @@
   <button
     v-if="canShow"
     type="button"
-    class="btn text-sm"
+    class="btn text-sm whitespace-nowrap shrink-0"
     :class="followStore.isFollowing(kind, targetId) ? 'btn-secondary' : 'btn-primary'"
     :disabled="busy"
     @click.stop="onClick"
