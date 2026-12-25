@@ -2,9 +2,7 @@
   <div class="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
     <div class="sm:mx-auto sm:w-full sm:max-w-md">
       <div class="flex justify-center">
-        <div class="w-16 h-16 rounded-full overflow-hidden bg-white shadow-lg">
-          <img src="@/assets/team_tango_logo.png" alt="TeamTango Logo" class="w-full h-full object-contain">
-        </div>
+        <BrandLogo variant="lockup" surface="light" class="h-28 w-56" />
       </div>
 
       <h2 class="mt-6 text-center text-3xl font-extrabold text-gray-900">
@@ -203,6 +201,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { friendlyAuthError, readAuthLinkError, safeRedirectPath } from '../utils/authMessages.js'
+import BrandLogo from '../components/BrandLogo.vue'
 
 const PENDING_EMAIL_KEY = 'teamtango.pendingConfirmEmail'
 

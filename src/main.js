@@ -73,6 +73,12 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
+  // Signed-in users can open Rankings to follow teams.
+  if (to.path === '/rankings') {
+    next()
+    return
+  }
+
   if (to.meta.needsAssignment) {
     const viewingAsTeamStore = useViewingAsTeamStore()
     const assignmentStore = useAssignmentStore()

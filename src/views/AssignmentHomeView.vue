@@ -19,6 +19,7 @@
           <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">Tournament ID: {{ tournament.join_code }}</p>
+          <FollowCount kind="tournament" :target-id="tournament.id" />
           <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete tournament</button>
         </div>
       </template>
@@ -32,7 +33,8 @@
             </div>
             <div class="flex-1">
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ team.name }}</h1>
-              <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }} · {{ seasonLabel(team) }}</p>
+              <p v-if="teamSportDetails.length" class="text-sm text-gray-600 dark:text-gray-300">{{ teamSportDetails.join(' · ') }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
             <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTeam = true">Edit</button>
@@ -40,11 +42,8 @@
           <p class="text-sm">{{ team.city }}, {{ team.state }} · {{ team.home_venue }}</p>
           <p v-if="team.description" class="text-sm">{{ team.description }}</p>
           <p class="text-sm text-gray-500">Team ID: {{ team.join_code }}</p>
+          <FollowCount kind="team" :target-id="team.id" />
           <p class="text-sm text-gray-500">Rankings for this team will show here later.</p>
-          <div v-if="assignmentStore.isManager" class="flex gap-2">
-            <button v-if="team.active !== false" type="button" class="btn text-sm bg-orange-100 text-orange-700" @click="deactivateTeam">Mark inactive</button>
-            <button v-else type="button" class="btn text-sm bg-green-100 text-green-700" @click="reactivateTeam">Reactivate</button>
-          </div>
         </div>
 
         <div class="card">
@@ -120,20 +119,10 @@
 
       <div v-if="assignmentStore.isStaff && team && dashboard" class="card">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Team activity</h2>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <button type="button" class="dashboard-tile text-left" @click="openDisliked">
-            <p class="text-sm">Disliked</p>
-            <p class="text-2xl font-bold">{{ dashboard.dislikedCount }}</p>
-          </button>
-          <button type="button" class="dashboard-tile text-left" @click="openLiked">
-            <p class="text-sm">Likes</p>
-            <p class="text-2xl font-bold">{{ dashboard.likesCount }}</p>
-          </button>
-          <button type="button" class="dashboard-tile text-left" @click="openRequests">
-            <p class="text-sm">Messages</p>
-            <p class="text-2xl font-bold">{{ dashboard.requestsCount }}</p>
-          </button>
-        </div>
+        <button type="button" class="dashboard-tile text-left w-full" @click="openRequests">
+          <p class="text-sm">Messages</p>
+          <p class="text-2xl font-bold">{{ dashboard.requestsCount }}</p>
+        </button>
       </div>
     </div>
 
@@ -195,19 +184,22 @@ import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useDashboardStore } from '../stores/dashboard.js'
-import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
+import { useFollowStore } from '../stores/follows.js'
+import FollowCount from '../components/FollowCount.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import MessageView from './MessageView.vue'
+import { seasonLabel } from '../data/seasonOptions.js'
+import { sportDetailSummary } from '../data/sportDetailFields.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
+const followStore = useFollowStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const scheduleStore = useScheduleStore()
 const dashboardStore = useDashboardStore()
-const teamStore = useTeamStore()
 const tournamentStore = useTournamentStore()
 
 const editTeam = ref(false)
@@ -216,6 +208,7 @@ const staffInvite = reactive({ email: '', role: 'coach' })
 const staffInviteLink = ref('')
 
 const team = computed(() => viewingAsTeamStore.selectedTeam)
+const teamSportDetails = computed(() => sportDetailSummary(team.value?.sport?.name, team.value?.sport_details))
 const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
 const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])
@@ -279,16 +272,6 @@ const review = async (id, approve) => {
   await assignmentStore.loadJoinRequests(team.value?.id)
 }
 
-const deactivateTeam = async () => {
-  await teamStore.deleteTeam(team.value.id)
-  router.push('/assignments')
-}
-
-const reactivateTeam = async () => {
-  await teamStore.reactivateTeam(team.value.id)
-  await reload()
-}
-
 const removeTournament = async () => {
   if (!confirm(`Remove ${tournament.value.name}?`)) return
   await tournamentStore.deleteTournament(tournament.value.id)
@@ -324,8 +307,12 @@ const reload = async () => {
     await assignmentStore.loadStaffForTeam(team.value.id)
     await assignmentStore.loadJoinRequests(team.value.id)
     await dashboardStore.initialize()
+    await followStore.loadFollowCounts('team', [team.value.id])
   }
-  if (tournament.value?.id) await assignmentStore.loadStaffForTournament(tournament.value.id)
+  if (tournament.value?.id) {
+    await assignmentStore.loadStaffForTournament(tournament.value.id)
+    await followStore.loadFollowCounts('tournament', [tournament.value.id])
+  }
 }
 
 onMounted(reload)

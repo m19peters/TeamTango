@@ -16,8 +16,12 @@ import { useRosterStore } from './stores/roster.js'
 import { useGroupMessagesStore } from './stores/groupMessages.js'
 import { useDirectMessagesStore } from './stores/directMessages.js'
 import { useAssignmentStore } from './stores/assignments.js'
+import { useFollowStore } from './stores/follows.js'
+import { useInboxNotificationStore } from './stores/inboxNotifications.js'
+import NotificationRail from './components/NotificationRail.vue'
 import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
+import BrandLogo from './components/BrandLogo.vue'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
@@ -34,17 +38,23 @@ const rosterStore = useRosterStore()
 const groupMessagesStore = useGroupMessagesStore()
 const directMessagesStore = useDirectMessagesStore()
 const assignmentStore = useAssignmentStore()
+const followStore = useFollowStore()
+const inboxStore = useInboxNotificationStore()
 const router = useRouter()
 const route = useRoute()
 
 const menuOpen = ref(false)
+const railOpen = ref(false)
 const showLogoutConfirmation = ref(false)
 
 const unreadTotal = () => messagesStore.unreadCount + tournamentMessagesStore.unreadCount + groupMessagesStore.unreadCount + directMessagesStore.unreadCount
 
 const assignmentTitle = computed(() => {
   if (viewingAsTeamStore.selectedTournament) return viewingAsTeamStore.selectedTournament.name
-  if (viewingAsTeamStore.selectedTeam) return viewingAsTeamStore.selectedTeam.name
+  if (viewingAsTeamStore.selectedTeam) {
+    const team = viewingAsTeamStore.selectedTeam
+    return team.season ? `${team.name} · ${team.season}` : team.name
+  }
   return 'TeamTango'
 })
 
@@ -92,6 +102,9 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
     await profileStore.loadProfile()
     await rosterStore.claimPendingInvites()
     await assignmentStore.loadAll()
+    await followStore.loadFollows()
+    await inboxStore.loadNotifications()
+    inboxStore.subscribe()
     await themeStore.initializeTheme()
     viewingAsTeamStore.initializeViewingAsTeam()
     messagesStore.initialize()
@@ -110,6 +123,8 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
     rosterStore.clearRoster()
     profileStore.clearProfile()
     assignmentStore.clear()
+    followStore.clear()
+    inboxStore.clear()
     interactionsStore.clearInteractions()
     dashboardStore.clearDashboard()
     viewingAsTeamStore.clearViewingAsTeam()
@@ -152,16 +167,21 @@ onUnmounted(() => {
           </button>
           <div class="flex items-center gap-3 min-w-0">
             <img v-if="assignmentLogo" :src="assignmentLogo" alt="" class="w-9 h-9 rounded-full object-cover" />
-            <img v-else src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-9 h-9 object-contain" />
+            <BrandLogo v-else class="h-9 w-14" />
             <p class="font-semibold text-gray-900 dark:text-gray-100 truncate">{{ assignmentStore.assignmentOpen ? assignmentTitle : 'TeamTango' }}</p>
           </div>
-          <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+          <button type="button" class="relative" aria-label="Open notifications" @click="railOpen = true">
+            <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+            <span v-if="inboxStore.unreadCount" class="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4">
+              {{ inboxStore.unreadCount > 99 ? '99+' : inboxStore.unreadCount }}
+            </span>
+          </button>
         </div>
       </header>
 
       <aside v-if="authStore.isAuthenticated" class="hidden md:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-slate-800 border-r border-gray-200 dark:border-slate-700 z-40 flex-col">
         <div class="h-16 flex items-center gap-3 px-4 border-b border-gray-200 dark:border-slate-700">
-          <img src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-10 h-10 object-contain" />
+          <BrandLogo class="h-10 w-16" />
           <span class="font-semibold">TeamTango</span>
         </div>
         <nav class="p-3 space-y-1">
@@ -211,6 +231,8 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <NotificationRail :open="railOpen" @close="railOpen = false" />
 
     <Toast />
   </div>

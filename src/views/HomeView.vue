@@ -1,9 +1,9 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
-    <header class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
+    <header v-if="!authStore.isAuthenticated" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3">
-          <img src="@/assets/team_tango_logo.png" alt="TeamTango" class="w-12 h-12 object-contain" />
+          <BrandLogo class="h-12 w-20" />
           <div>
             <p class="font-semibold text-gray-900 dark:text-gray-100">TeamTango</p>
             <p class="text-sm text-gray-500">Rankings and team search</p>
@@ -39,9 +39,13 @@
             <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover" />
             <span v-else>{{ team.name.charAt(0) }}</span>
           </div>
-          <div>
+          <div class="flex-1 min-w-0">
             <h2 class="font-semibold text-gray-900 dark:text-gray-100">{{ team.name }}</h2>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }} · {{ team.age_group }} · {{ team.skill_level }} · {{ team.city }}, {{ team.state }}</p>
+          </div>
+          <div class="flex flex-col items-end gap-1">
+            <FollowCount kind="team" :target-id="team.id" />
+            <FollowButton kind="team" :target-id="team.id" />
           </div>
         </article>
         <p v-if="!filteredTeams.length" class="text-gray-600 dark:text-gray-300">No teams match that search.</p>
@@ -53,6 +57,16 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { supabase } from '../config/supabase.js'
+import { useAuthStore } from '../stores/auth.js'
+import { useAssignmentStore } from '../stores/assignments.js'
+import { useFollowStore } from '../stores/follows.js'
+import FollowButton from '../components/FollowButton.vue'
+import FollowCount from '../components/FollowCount.vue'
+import BrandLogo from '../components/BrandLogo.vue'
+
+const authStore = useAuthStore()
+const assignmentStore = useAssignmentStore()
+const followStore = useFollowStore()
 
 const teams = ref([])
 const loading = ref(true)
@@ -78,6 +92,10 @@ const filteredTeams = computed(() => {
 })
 
 onMounted(async () => {
+  if (authStore.isAuthenticated) {
+    await assignmentStore.loadAll()
+    await followStore.loadFollows()
+  }
   const { data, error } = await supabase
     .from('teams')
     .select('id, name, age_group, skill_level, city, state, logo_url, sport:sports(name)')
@@ -89,5 +107,6 @@ onMounted(async () => {
     return
   }
   teams.value = data || []
+  await followStore.loadFollowCounts('team', teams.value.map(team => team.id))
 })
 </script>
