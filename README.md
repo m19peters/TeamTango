@@ -98,7 +98,7 @@ TeamTango is a comprehensive mobile-first application that connects youth sports
    npm run db:cleanup
    npm run db:seed
    ```
-   Cleanup and seed need `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TEST_LOGIN_EMAIL`, `TEST_GUARDIAN_LOGIN`, and `TEST_LOGIN_PASSWORD`. Seeded `@example.com` accounts are created already confirmed and share one password from `SEED_ACCOUNT_PASSWORD`, or from `TEST_LOGIN_PASSWORD` when that extra variable is unset. Do not create those accounts through public signup.
+   Cleanup and seed need `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TEST_LOGIN_EMAIL`, `TEST_GUARDIAN_LOGIN`, and `TEST_LOGIN_PASSWORD`. Seeded `@example.com` accounts are created already confirmed and share one password from `SEED_ACCOUNT_PASSWORD`, or from `TEST_LOGIN_PASSWORD` when that extra variable is unset. Each team gets one player login, linked as the player of that organization's guardian. Do not create those accounts through public signup.
 
 4. **Start Development Server**
    ```bash
