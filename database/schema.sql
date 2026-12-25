@@ -161,6 +161,10 @@ CREATE TABLE IF NOT EXISTS public.tournaments (
   registration TEXT,
   details TEXT,
   published BOOLEAN NOT NULL DEFAULT TRUE,
+  latitude DECIMAL(10, 8),
+  longitude DECIMAL(11, 8),
+  geocoded_at TIMESTAMPTZ,
+  geocoding_failed BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   CONSTRAINT tournaments_dates CHECK (end_date >= start_date)
@@ -299,6 +303,9 @@ CREATE INDEX IF NOT EXISTS idx_team_games_event_type ON public.team_games(event_
 CREATE INDEX IF NOT EXISTS idx_tournaments_user_id ON public.tournaments(user_id);
 CREATE INDEX IF NOT EXISTS idx_tournaments_dates ON public.tournaments(start_date, end_date);
 CREATE INDEX IF NOT EXISTS idx_tournaments_sport_id ON public.tournaments(sport_id);
+CREATE INDEX IF NOT EXISTS idx_teams_sport_active_status ON public.teams(sport_id, active, status);
+CREATE INDEX IF NOT EXISTS idx_team_availability_date_type_team ON public.team_availability(date, type, team_id);
+CREATE INDEX IF NOT EXISTS idx_tournaments_published_end_sport ON public.tournaments(published, end_date, sport_id);
 CREATE INDEX IF NOT EXISTS idx_tournament_conversations_tournament ON public.tournament_conversations(tournament_id);
 CREATE INDEX IF NOT EXISTS idx_tournament_conversations_team ON public.tournament_conversations(team_id);
 CREATE INDEX IF NOT EXISTS idx_tournament_messages_conversation ON public.tournament_messages(conversation_id);
@@ -535,6 +542,21 @@ DROP FUNCTION IF EXISTS public.teams_within_distance(
   TEXT
 );
 
+DROP FUNCTION IF EXISTS public.teams_within_distance(
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  DOUBLE PRECISION,
+  UUID[],
+  UUID,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  TEXT,
+  UUID[]
+);
+
 CREATE FUNCTION public.teams_within_distance(
   user_lat DOUBLE PRECISION,
   user_lng DOUBLE PRECISION,
@@ -546,7 +568,8 @@ CREATE FUNCTION public.teams_within_distance(
   city_filter TEXT DEFAULT NULL,
   state_filter TEXT DEFAULT NULL,
   sport_name_filter TEXT DEFAULT NULL,
-  availability_filter TEXT DEFAULT NULL
+  availability_filter TEXT DEFAULT NULL,
+  team_id_filter UUID[] DEFAULT NULL
 )
 RETURNS TABLE (
   id UUID,
@@ -623,6 +646,7 @@ AS $$
     AND (city_filter IS NULL OR t.city ILIKE '%' || city_filter || '%')
     AND (state_filter IS NULL OR t.state ILIKE '%' || state_filter || '%')
     AND (sport_name_filter IS NULL OR s.name = sport_name_filter)
+    AND (team_id_filter IS NULL OR t.id = ANY (team_id_filter))
     AND (
       availability_filter IS NULL
       OR (
@@ -1110,7 +1134,8 @@ REVOKE ALL ON FUNCTION public.teams_within_distance(
   TEXT,
   TEXT,
   TEXT,
-  TEXT
+  TEXT,
+  UUID[]
 ) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.teams_within_distance(
   DOUBLE PRECISION,
@@ -1123,7 +1148,8 @@ GRANT EXECUTE ON FUNCTION public.teams_within_distance(
   TEXT,
   TEXT,
   TEXT,
-  TEXT
+  TEXT,
+  UUID[]
 ) TO authenticated;
 REVOKE ALL ON FUNCTION public.get_own_team_private_fields() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_own_team_private_fields() TO authenticated;
@@ -1193,8 +1219,20 @@ END;
 $$;
 
 -- Existing databases created before sport-specific labels still need wider columns.
-ALTER TABLE public.teams
-  ALTER COLUMN age_group TYPE VARCHAR(40);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'teams'
+      AND column_name = 'age_group'
+      AND (character_maximum_length IS NULL OR character_maximum_length < 40)
+  ) THEN
+    ALTER TABLE public.teams
+      ALTER COLUMN age_group TYPE VARCHAR(40);
+  END IF;
+END $$;
 
 DO $$
 DECLARE
@@ -1214,8 +1252,20 @@ BEGIN
   END LOOP;
 END $$;
 
-ALTER TABLE public.teams
-  ALTER COLUMN skill_level TYPE VARCHAR(40);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'teams'
+      AND column_name = 'skill_level'
+      AND (character_maximum_length IS NULL OR character_maximum_length < 40)
+  ) THEN
+    ALTER TABLE public.teams
+      ALTER COLUMN skill_level TYPE VARCHAR(40);
+  END IF;
+END $$;
 
 ALTER TABLE public.teams
   ALTER COLUMN state TYPE VARCHAR(100);
@@ -1774,6 +1824,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_roster_linked_users(UUID);
 CREATE OR REPLACE FUNCTION public.get_roster_linked_users(player_uuid UUID)
 RETURNS TABLE (
   user_id UUID,
@@ -1795,6 +1846,7 @@ AS $$
     );
 $$;
 
+DROP FUNCTION IF EXISTS public.get_team_group_people(UUID);
 CREATE OR REPLACE FUNCTION public.get_team_group_people(team_uuid UUID)
 RETURNS TABLE (
   user_id UUID,
@@ -2208,6 +2260,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_manager_team_roster(UUID);
 CREATE OR REPLACE FUNCTION public.get_manager_team_roster(team_uuid UUID)
 RETURNS TABLE (
   roster_id UUID,
@@ -2677,6 +2730,7 @@ CREATE TRIGGER update_direct_conversations_updated_at
 -- Access helpers
 -- ---------------------------------------------------------------------------
 
+DROP FUNCTION IF EXISTS public.user_display_name(UUID);
 CREATE OR REPLACE FUNCTION public.user_display_name(profile_id UUID)
 RETURNS TEXT
 LANGUAGE sql
@@ -2881,6 +2935,7 @@ AS $$
 $$;
 
 -- Teammates can see linked contacts so they can message a rostered player.
+DROP FUNCTION IF EXISTS public.get_roster_linked_users(UUID);
 CREATE OR REPLACE FUNCTION public.get_roster_linked_users(player_uuid UUID)
 RETURNS TABLE (
   user_id UUID,
@@ -2903,6 +2958,7 @@ AS $$
     );
 $$;
 
+DROP FUNCTION IF EXISTS public.get_roster_player_details(UUID, UUID);
 CREATE OR REPLACE FUNCTION public.get_roster_player_details(team_uuid UUID, player_uuid UUID)
 RETURNS TABLE (
   player_id UUID,
@@ -2962,6 +3018,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_direct_message_recipients(UUID);
 CREATE OR REPLACE FUNCTION public.get_direct_message_recipients(team_uuid UUID DEFAULT NULL)
 RETURNS TABLE (
   user_id UUID,
@@ -3085,6 +3142,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_direct_conversation_list();
 CREATE OR REPLACE FUNCTION public.get_direct_conversation_list()
 RETURNS TABLE (
   id UUID,
@@ -3132,6 +3190,7 @@ AS $$
   ORDER BY COALESCE(last_msg.sent_at, dc.updated_at, dc.created_at) DESC;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_direct_messages(UUID);
 CREATE OR REPLACE FUNCTION public.get_direct_messages(conversation_uuid UUID)
 RETURNS TABLE (
   id UUID,
@@ -3165,6 +3224,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_group_messages_for_reader(UUID);
 CREATE OR REPLACE FUNCTION public.get_group_messages_for_reader(conversation_uuid UUID)
 RETURNS TABLE (
   id UUID,
@@ -3198,6 +3258,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_supervised_message_threads();
 CREATE OR REPLACE FUNCTION public.get_supervised_message_threads()
 RETURNS TABLE (
   kind TEXT,
@@ -3468,6 +3529,7 @@ GRANT SELECT (
   updated_at
 ) ON public.players TO authenticated;
 
+DROP FUNCTION IF EXISTS public.user_display_name(UUID);
 CREATE OR REPLACE FUNCTION public.user_display_name(profile_id UUID)
 RETURNS TEXT
 LANGUAGE sql
@@ -3788,6 +3850,7 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS public.get_direct_message_recipients(UUID);
+DROP FUNCTION IF EXISTS public.get_direct_message_recipients(UUID);
 CREATE OR REPLACE FUNCTION public.get_direct_message_recipients(team_uuid UUID DEFAULT NULL)
 RETURNS TABLE (
   user_id UUID,
@@ -3919,6 +3982,7 @@ AS $$
 $$;
 
 DROP FUNCTION IF EXISTS public.get_direct_messages(UUID);
+DROP FUNCTION IF EXISTS public.get_direct_messages(UUID);
 CREATE OR REPLACE FUNCTION public.get_direct_messages(conversation_uuid UUID)
 RETURNS TABLE (
   id UUID,
@@ -3955,6 +4019,7 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS public.get_group_messages_for_reader(UUID);
+DROP FUNCTION IF EXISTS public.get_group_messages_for_reader(UUID);
 CREATE OR REPLACE FUNCTION public.get_group_messages_for_reader(conversation_uuid UUID)
 RETURNS TABLE (
   id UUID,
@@ -3990,6 +4055,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_supervised_message_threads();
 DROP FUNCTION IF EXISTS public.get_supervised_message_threads();
 CREATE OR REPLACE FUNCTION public.get_supervised_message_threads()
 RETURNS TABLE (
@@ -5226,6 +5292,7 @@ GRANT SELECT, INSERT, DELETE ON public.follows TO authenticated;
 GRANT SELECT, UPDATE ON public.notifications TO authenticated;
 
 -- Public follower counts. Returns totals only, not who follows.
+DROP FUNCTION IF EXISTS public.follow_counts(TEXT, UUID[]);
 CREATE OR REPLACE FUNCTION public.follow_counts(p_kind TEXT, p_ids UUID[])
 RETURNS TABLE(target_id UUID, follower_count BIGINT)
 LANGUAGE sql
@@ -5558,6 +5625,7 @@ REVOKE ALL ON FUNCTION public.sync_team_follower_count() FROM PUBLIC, anon, auth
 REVOKE ALL ON FUNCTION public.sync_team_follower_rank_pool() FROM PUBLIC, anon, authenticated;
 
 -- Team follower totals come from the stored count. Tournament totals still count follows.
+DROP FUNCTION IF EXISTS public.follow_counts(TEXT, UUID[]);
 CREATE OR REPLACE FUNCTION public.follow_counts(p_kind TEXT, p_ids UUID[])
 RETURNS TABLE(target_id UUID, follower_count BIGINT)
 LANGUAGE sql
@@ -5675,3 +5743,506 @@ GRANT EXECUTE ON FUNCTION public.get_team_page_messages(UUID) TO anon, authentic
 
 REVOKE ALL ON FUNCTION public.save_team_page_messages(UUID, TEXT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.save_team_page_messages(UUID, TEXT, TEXT) TO authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Discover speed: stored tournament coordinates and one-call Discover RPCs
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.tournaments
+  ADD COLUMN IF NOT EXISTS latitude DECIMAL(10, 8),
+  ADD COLUMN IF NOT EXISTS longitude DECIMAL(11, 8),
+  ADD COLUMN IF NOT EXISTS geocoded_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS geocoding_failed BOOLEAN DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_teams_sport_active_status ON public.teams(sport_id, active, status);
+CREATE INDEX IF NOT EXISTS idx_team_availability_date_type_team ON public.team_availability(date, type, team_id);
+CREATE INDEX IF NOT EXISTS idx_tournaments_published_end_sport ON public.tournaments(published, end_date, sport_id);
+
+CREATE OR REPLACE FUNCTION public.discover_miles(
+  lat1 DOUBLE PRECISION,
+  lng1 DOUBLE PRECISION,
+  lat2 DOUBLE PRECISION,
+  lng2 DOUBLE PRECISION
+)
+RETURNS DOUBLE PRECISION
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN lat1 IS NULL OR lng1 IS NULL OR lat2 IS NULL OR lng2 IS NULL THEN NULL
+    ELSE 3959 * ACOS(
+      LEAST(1, GREATEST(-1,
+        COS(RADIANS(lat1)) * COS(RADIANS(lat2)) *
+        COS(RADIANS(lng2) - RADIANS(lng1)) +
+        SIN(RADIANS(lat1)) * SIN(RADIANS(lat2))
+      ))
+    )
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.team_matches_availability(
+  team_uuid UUID,
+  availability_filter TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT
+    availability_filter IS NULL
+    OR availability_filter = ''
+    OR (
+      availability_filter = 'host'
+      AND EXISTS (
+        SELECT 1 FROM public.team_availability a
+        WHERE a.team_id = team_uuid
+          AND a.type = 'available'
+          AND a.date >= CURRENT_DATE
+      )
+    )
+    OR (
+      availability_filter = 'travel'
+      AND EXISTS (
+        SELECT 1 FROM public.team_availability a
+        WHERE a.team_id = team_uuid
+          AND a.type = 'travel'
+          AND a.date >= CURRENT_DATE
+      )
+    )
+    OR (
+      availability_filter = 'both'
+      AND EXISTS (
+        SELECT 1 FROM public.team_availability a
+        WHERE a.team_id = team_uuid
+          AND a.type = 'available'
+          AND a.date >= CURRENT_DATE
+      )
+      AND EXISTS (
+        SELECT 1 FROM public.team_availability a
+        WHERE a.team_id = team_uuid
+          AND a.type = 'travel'
+          AND a.date >= CURRENT_DATE
+      )
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.discover_for_team(
+  p_team_id UUID,
+  p_age_group TEXT DEFAULT NULL,
+  p_skill_level TEXT DEFAULT NULL,
+  p_distance_miles DOUBLE PRECISION DEFAULT NULL,
+  p_availability TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  has_open BOOLEAN := FALSE;
+  overlap_ids UUID[];
+  team_rows JSONB := '[]'::JSONB;
+  tournament_rows JSONB := '[]'::JSONB;
+  use_distance BOOLEAN := FALSE;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Discover requires a team staff assignment';
+  END IF;
+
+  SELECT * INTO viewing
+  FROM public.teams
+  WHERE id = p_team_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.team_availability a
+    WHERE a.team_id = p_team_id
+      AND a.date >= CURRENT_DATE
+      AND a.type IN ('available', 'travel')
+  ) INTO has_open;
+
+  IF has_open THEN
+    SELECT COALESCE(array_agg(DISTINCT other.team_id), ARRAY[]::UUID[])
+    INTO overlap_ids
+    FROM public.team_availability viewer
+    JOIN public.team_availability other
+      ON other.date = viewer.date
+     AND other.team_id <> p_team_id
+     AND other.type IN ('available', 'travel')
+    JOIN public.teams other_team
+      ON other_team.id = other.team_id
+    WHERE viewer.team_id = p_team_id
+      AND viewer.date >= CURRENT_DATE
+      AND viewer.type IN ('available', 'travel')
+      AND (
+        (viewer.type = 'available' AND other.type = 'travel')
+        OR (viewer.type = 'travel' AND other.type = 'available')
+      );
+  END IF;
+
+  use_distance := p_distance_miles IS NOT NULL
+    AND viewing.latitude IS NOT NULL
+    AND viewing.longitude IS NOT NULL;
+
+  IF use_distance THEN
+    SELECT COALESCE(jsonb_agg(team_json), '[]'::JSONB)
+    INTO team_rows
+    FROM (
+      SELECT jsonb_build_object(
+        'id', d.id,
+        'user_id', d.user_id,
+        'name', d.name,
+        'sport_id', d.sport_id,
+        'age_group', d.age_group,
+        'skill_level', d.skill_level,
+        'city', d.city,
+        'state', d.state,
+        'zip', d.zip,
+        'home_venue', d.home_venue,
+        'description', d.description,
+        'logo_url', d.logo_url,
+        'status', d.status,
+        'active', d.active,
+        'latitude', d.latitude,
+        'longitude', d.longitude,
+        'geocoded_at', d.geocoded_at,
+        'geocoding_failed', d.geocoding_failed,
+        'created_at', d.created_at,
+        'updated_at', d.updated_at,
+        'season', d.season,
+        'season_year', d.season_year,
+        'sport', jsonb_build_object('name', COALESCE(d.sport_name, 'Unknown')),
+        'distance', d.distance,
+        'overlapCount', COALESCE(overlap.overlap_count, 0),
+        'sharedDate', COALESCE(overlap.shared_date::TEXT, '')
+      ) AS team_json
+      FROM public.teams_within_distance(
+        viewing.latitude::DOUBLE PRECISION,
+        viewing.longitude::DOUBLE PRECISION,
+        p_distance_miles,
+        CASE WHEN viewing.sport_id IS NULL THEN NULL ELSE ARRAY[viewing.sport_id] END,
+        auth.uid(),
+        NULLIF(p_age_group, ''),
+        NULLIF(p_skill_level, ''),
+        NULL,
+        NULL,
+        NULL,
+        NULLIF(p_availability, ''),
+        CASE WHEN has_open THEN overlap_ids ELSE NULL END
+      ) d
+      LEFT JOIN LATERAL (
+        SELECT
+          COUNT(*)::INTEGER AS overlap_count,
+          MIN(other.date) AS shared_date
+        FROM public.team_availability viewer
+        JOIN public.team_availability other
+          ON other.date = viewer.date
+         AND other.team_id = d.id
+         AND other.type IN ('available', 'travel')
+        WHERE viewer.team_id = p_team_id
+          AND viewer.date >= CURRENT_DATE
+          AND viewer.type IN ('available', 'travel')
+          AND (
+            (viewer.type = 'available' AND other.type = 'travel')
+            OR (viewer.type = 'travel' AND other.type = 'available')
+          )
+      ) overlap ON TRUE
+    ) listed;
+  ELSE
+    SELECT COALESCE(jsonb_agg(team_json), '[]'::JSONB)
+    INTO team_rows
+    FROM (
+      SELECT jsonb_build_object(
+        'id', t.id,
+        'user_id', t.user_id,
+        'name', t.name,
+        'sport_id', t.sport_id,
+        'age_group', t.age_group,
+        'skill_level', t.skill_level,
+        'city', t.city,
+        'state', t.state,
+        'zip', t.zip,
+        'home_venue', t.home_venue,
+        'description', t.description,
+        'logo_url', t.logo_url,
+        'status', t.status,
+        'active', t.active,
+        'latitude', t.latitude,
+        'longitude', t.longitude,
+        'geocoded_at', t.geocoded_at,
+        'geocoding_failed', t.geocoding_failed,
+        'created_at', t.created_at,
+        'updated_at', t.updated_at,
+        'season', t.season,
+        'season_year', t.season_year,
+        'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
+        'sport_details', t.sport_details,
+        'distance', public.discover_miles(
+          viewing.latitude::DOUBLE PRECISION,
+          viewing.longitude::DOUBLE PRECISION,
+          t.latitude::DOUBLE PRECISION,
+          t.longitude::DOUBLE PRECISION
+        ),
+        'overlapCount', COALESCE(overlap.overlap_count, 0),
+        'sharedDate', COALESCE(overlap.shared_date::TEXT, '')
+      ) AS team_json
+      FROM public.teams t
+      LEFT JOIN public.sports s ON s.id = t.sport_id
+      LEFT JOIN LATERAL (
+        SELECT
+          COUNT(*)::INTEGER AS overlap_count,
+          MIN(other.date) AS shared_date
+        FROM public.team_availability viewer
+        JOIN public.team_availability other
+          ON other.date = viewer.date
+         AND other.team_id = t.id
+         AND other.type IN ('available', 'travel')
+        WHERE viewer.team_id = p_team_id
+          AND viewer.date >= CURRENT_DATE
+          AND viewer.type IN ('available', 'travel')
+          AND (
+            (viewer.type = 'available' AND other.type = 'travel')
+            OR (viewer.type = 'travel' AND other.type = 'available')
+          )
+      ) overlap ON TRUE
+      WHERE t.active = TRUE
+        AND t.status = 'Active'
+        AND t.user_id <> auth.uid()
+        AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
+        AND (NULLIF(p_age_group, '') IS NULL OR t.age_group = p_age_group)
+        AND (NULLIF(p_skill_level, '') IS NULL OR t.skill_level = p_skill_level)
+        AND public.team_matches_availability(t.id, NULLIF(p_availability, ''))
+        AND (NOT has_open OR t.id = ANY (overlap_ids))
+      LIMIT 50
+    ) listed;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(tournament_json), '[]'::JSONB)
+  INTO tournament_rows
+  FROM (
+    SELECT jsonb_build_object(
+      'id', tr.id,
+      'user_id', tr.user_id,
+      'name', tr.name,
+      'sport_id', tr.sport_id,
+      'start_date', tr.start_date,
+      'end_date', tr.end_date,
+      'city', tr.city,
+      'state', tr.state,
+      'venue', tr.venue,
+      'registration', tr.registration,
+      'details', tr.details,
+      'published', tr.published,
+      'latitude', tr.latitude,
+      'longitude', tr.longitude,
+      'created_at', tr.created_at,
+      'updated_at', tr.updated_at,
+      'sports', jsonb_build_object('name', s.name),
+      'distance', public.discover_miles(
+        viewing.latitude::DOUBLE PRECISION,
+        viewing.longitude::DOUBLE PRECISION,
+        tr.latitude::DOUBLE PRECISION,
+        tr.longitude::DOUBLE PRECISION
+      ),
+      'overlappingDates', CASE
+        WHEN has_open THEN COALESCE(overlap_dates.dates, '[]'::JSONB)
+        ELSE NULL
+      END
+    ) AS tournament_json
+    FROM public.tournaments tr
+    LEFT JOIN public.sports s ON s.id = tr.sport_id
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(viewer.date ORDER BY viewer.date) AS dates
+      FROM public.team_availability viewer
+      WHERE viewer.team_id = p_team_id
+        AND viewer.date >= CURRENT_DATE
+        AND viewer.type IN ('available', 'travel')
+        AND viewer.date BETWEEN tr.start_date AND tr.end_date
+    ) overlap_dates ON TRUE
+    WHERE tr.published = TRUE
+      AND tr.user_id <> auth.uid()
+      AND tr.end_date >= CURRENT_DATE
+      AND (viewing.sport_id IS NULL OR tr.sport_id = viewing.sport_id OR tr.sport_id IS NULL)
+      AND (
+        NOT has_open
+        OR EXISTS (
+          SELECT 1
+          FROM public.team_availability viewer
+          WHERE viewer.team_id = p_team_id
+            AND viewer.date >= CURRENT_DATE
+            AND viewer.type IN ('available', 'travel')
+            AND viewer.date BETWEEN tr.start_date AND tr.end_date
+        )
+      )
+      AND (
+        p_distance_miles IS NULL
+        OR viewing.latitude IS NULL
+        OR viewing.longitude IS NULL
+        OR (
+          public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION,
+            viewing.longitude::DOUBLE PRECISION,
+            tr.latitude::DOUBLE PRECISION,
+            tr.longitude::DOUBLE PRECISION
+          ) IS NOT NULL
+          AND public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION,
+            viewing.longitude::DOUBLE PRECISION,
+            tr.latitude::DOUBLE PRECISION,
+            tr.longitude::DOUBLE PRECISION
+          ) <= p_distance_miles
+        )
+      )
+    ORDER BY tr.start_date
+    LIMIT 50
+  ) listed;
+
+  RETURN jsonb_build_object(
+    'hasOpenDates', has_open,
+    'teams', team_rows,
+    'tournaments', tournament_rows
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.discover_for_tournament(
+  p_tournament_id UUID,
+  p_age_group TEXT DEFAULT NULL,
+  p_skill_level TEXT DEFAULT NULL,
+  p_distance_miles DOUBLE PRECISION DEFAULT NULL,
+  p_availability TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.tournaments%ROWTYPE;
+  team_rows JSONB := '[]'::JSONB;
+  types TEXT[];
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Discover requires a tournament staff assignment';
+  END IF;
+
+  SELECT * INTO viewing
+  FROM public.tournaments
+  WHERE id = p_tournament_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tournament not found';
+  END IF;
+
+  IF viewing.start_date IS NULL OR viewing.end_date IS NULL THEN
+    RETURN jsonb_build_object('teams', '[]'::JSONB);
+  END IF;
+
+  types := CASE
+    WHEN p_availability = 'host' THEN ARRAY['available']
+    WHEN p_availability = 'travel' THEN ARRAY['travel']
+    ELSE ARRAY['available', 'travel']
+  END;
+
+  SELECT COALESCE(jsonb_agg(team_json), '[]'::JSONB)
+  INTO team_rows
+  FROM (
+    SELECT jsonb_build_object(
+      'id', t.id,
+      'user_id', t.user_id,
+      'name', t.name,
+      'sport_id', t.sport_id,
+      'age_group', t.age_group,
+      'skill_level', t.skill_level,
+      'city', t.city,
+      'state', t.state,
+      'zip', t.zip,
+      'home_venue', t.home_venue,
+      'description', t.description,
+      'logo_url', t.logo_url,
+      'status', t.status,
+      'active', t.active,
+      'latitude', t.latitude,
+      'longitude', t.longitude,
+      'created_at', t.created_at,
+      'updated_at', t.updated_at,
+      'season', t.season,
+      'season_year', t.season_year,
+      'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
+      'distance', public.discover_miles(
+        viewing.latitude::DOUBLE PRECISION,
+        viewing.longitude::DOUBLE PRECISION,
+        t.latitude::DOUBLE PRECISION,
+        t.longitude::DOUBLE PRECISION
+      ),
+      'availableDates', dates.available_dates
+    ) AS team_json
+    FROM public.teams t
+    LEFT JOIN public.sports s ON s.id = t.sport_id
+    JOIN LATERAL (
+      SELECT jsonb_agg(
+        jsonb_build_object('date', a.date, 'type', a.type)
+        ORDER BY a.date
+      ) AS available_dates,
+      BOOL_OR(a.type = 'available') AS has_host,
+      BOOL_OR(a.type = 'travel') AS has_travel
+      FROM public.team_availability a
+      WHERE a.team_id = t.id
+        AND a.date >= viewing.start_date
+        AND a.date <= viewing.end_date
+        AND a.type = ANY (types)
+    ) dates ON dates.available_dates IS NOT NULL
+    WHERE t.active = TRUE
+      AND t.status = 'Active'
+      AND t.user_id <> auth.uid()
+      AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
+      AND (NULLIF(p_age_group, '') IS NULL OR t.age_group = p_age_group)
+      AND (NULLIF(p_skill_level, '') IS NULL OR t.skill_level = p_skill_level)
+      AND (
+        p_availability IS DISTINCT FROM 'both'
+        OR (dates.has_host AND dates.has_travel)
+      )
+      AND (
+        p_distance_miles IS NULL
+        OR viewing.latitude IS NULL
+        OR viewing.longitude IS NULL
+        OR (
+          public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION,
+            viewing.longitude::DOUBLE PRECISION,
+            t.latitude::DOUBLE PRECISION,
+            t.longitude::DOUBLE PRECISION
+          ) IS NOT NULL
+          AND public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION,
+            viewing.longitude::DOUBLE PRECISION,
+            t.latitude::DOUBLE PRECISION,
+            t.longitude::DOUBLE PRECISION
+          ) <= p_distance_miles
+        )
+      )
+    LIMIT 50
+  ) listed;
+
+  RETURN jsonb_build_object('teams', team_rows);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.discover_miles(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.discover_miles(DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.team_matches_availability(UUID, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.team_matches_availability(UUID, TEXT) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT) TO authenticated;

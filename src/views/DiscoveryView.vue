@@ -122,11 +122,11 @@
       </div>
 
       <div v-else class="bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
-        <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_5rem_6rem_minmax(0,1fr)_5rem_8rem_auto] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
-          <span>Team</span>
+        <div class="hidden xl:grid grid-cols-[minmax(0,1.6fr)_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
+          <span class="min-w-0 truncate">Team</span>
           <span>Age</span>
           <span>Level</span>
-          <span>Place</span>
+          <span class="min-w-0 truncate">Place</span>
           <span>Distance</span>
           <span>Open date</span>
           <span></span>
@@ -137,23 +137,23 @@
           class="border-b border-gray-100 dark:border-slate-700 last:border-b-0 px-4 py-3"
           data-testid="discover-row"
         >
-          <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_5rem_6rem_minmax(0,1fr)_5rem_8rem_auto] gap-3 items-center">
-            <div class="flex items-center gap-3 min-w-0">
+          <div class="hidden xl:grid grid-cols-[minmax(0,1.6fr)_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 items-center">
+            <div class="flex items-center gap-3 min-w-0 overflow-hidden">
               <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
                 <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
                 <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
               </div>
-              <div class="min-w-0">
-                <p class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ team.name }}</p>
+              <div class="min-w-0 overflow-hidden">
+                <p class="font-medium text-gray-900 dark:text-gray-100 truncate" :title="team.name">{{ team.name }}</p>
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
               </div>
             </div>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200 truncate">{{ placeLabel(team) }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ distanceLabel(team) }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ openDateLabel(team) }}</p>
-            <div class="flex items-center justify-end gap-2">
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.age_group || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.skill_level || '—' }}</p>
+            <p class="min-w-0 text-sm text-gray-700 dark:text-gray-200 truncate" :title="placeLabel(team)">{{ placeLabel(team) }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ distanceLabel(team) }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ openDateLabel(team) }}</p>
+            <div class="flex items-center justify-end gap-2 shrink-0 whitespace-nowrap">
               <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
               <button
                 v-if="getMessageButtonStatus(team)"
@@ -166,18 +166,18 @@
             </div>
           </div>
 
-          <div class="md:hidden space-y-2">
-            <div class="flex items-start gap-3">
+          <div class="xl:hidden space-y-2">
+            <div class="flex items-start gap-3 min-w-0">
               <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
                 <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
                 <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
               </div>
-              <div class="min-w-0">
-                <p class="font-medium text-gray-900 dark:text-gray-100">{{ team.name }}</p>
+              <div class="min-w-0 overflow-hidden">
+                <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ team.name }}</p>
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group || team.sport?.name }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ placeLabel(team) }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.age_group || team.sport?.name }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.skill_level }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ placeLabel(team) }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300">{{ distanceLabel(team) }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300">{{ openDateLabel(team) }}</p>
               </div>
@@ -348,6 +348,7 @@ import { useFollowStore } from '../stores/follows.js'
 import FollowButton from '../components/FollowButton.vue'
 import FollowCount from '../components/FollowCount.vue'
 import { calculateDistance } from '../services/geocoding.js'
+import { supabase } from '../config/supabase.js'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
 import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
@@ -384,10 +385,30 @@ const viewingSportName = computed(() => {
   if (viewingAsTeamStore.selectedTournament) {
     return viewingAsTeamStore.selectedTournament.sports?.name || ''
   }
-  return viewingAsTeamStore.selectedTeam?.sport?.name || ''
+  return viewingAsTeamStore.selectedTeam?.sport?.name || resolvedViewingTeam.value?.sport?.name || ''
 })
 
 const searchUsesOpenDates = ref(false)
+const resolvedViewingTeam = ref(null)
+
+const resolveViewingTeam = async () => {
+  if (viewingAsTeamStore.selectedTeam) {
+    resolvedViewingTeam.value = viewingAsTeamStore.selectedTeam
+    return resolvedViewingTeam.value
+  }
+  if (!viewingAsTeamStore.selectedTeamId) {
+    resolvedViewingTeam.value = null
+    return null
+  }
+  const { data, error } = await supabase
+    .from('teams')
+    .select('id, user_id, name, sport_id, age_group, skill_level, city, state, zip, home_venue, description, logo_url, status, active, latitude, longitude, geocoded_at, geocoding_failed, created_at, updated_at, season, season_year, sport_details, sports(name)')
+    .eq('id', viewingAsTeamStore.selectedTeamId)
+    .maybeSingle()
+  if (error) throw error
+  resolvedViewingTeam.value = data ? { ...data, sport: data.sport || data.sports || null } : null
+  return resolvedViewingTeam.value
+}
 
 const emptySearchMessage = computed(() => {
   if (viewingAsTeamStore.discoveringAsTournament) {
@@ -417,14 +438,14 @@ const overlapDescription = (slot) => {
 const discoverAgeGroups = computed(() =>
   withCurrentValue(
     getSportAgeGroups(viewingSportName.value),
-    viewingAsTeamStore.selectedTeam?.age_group
+    viewingAsTeamStore.selectedTeam?.age_group || resolvedViewingTeam.value?.age_group
   )
 )
 
 const discoverLevels = computed(() =>
   withCurrentValue(
     getSportLevels(viewingSportName.value),
-    viewingAsTeamStore.selectedTeam?.skill_level
+    viewingAsTeamStore.selectedTeam?.skill_level || resolvedViewingTeam.value?.skill_level
   )
 )
 
@@ -462,7 +483,7 @@ const getUserTeamSports = () => {
 }
 
 // Discover sorts against the team currently selected in "Discovering as"
-const getMatchTeam = () => viewingAsTeamStore.discoveringAsTournament ? null : viewingAsTeamStore.selectedTeam
+const getMatchTeam = () => viewingAsTeamStore.discoveringAsTournament ? null : (viewingAsTeamStore.selectedTeam || resolvedViewingTeam.value)
 
 // Calculate match reasons between two teams
 const calculateMatchReasons = (theirTeam, userTeam) => {
@@ -916,12 +937,15 @@ const loadTeams = async () => {
   try {
     loading.value = true
     
-    if (viewingAsTeamStore.discoveringAsTournament) {
-      const tournament = viewingAsTeamStore.selectedTournament
-      const result = await teamStore.searchTeamsForTournament(tournament, advancedFilters.value)
+    if (viewingAsTeamStore.selectedTournamentId) {
+      const assignmentStore = useAssignmentStore()
+      const rolesPromise = assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadRoles()
+      const followsPromise = followStore.loadFollows()
+      const result = await teamStore.discoverForTournament(viewingAsTeamStore.selectedTournamentId, advancedFilters.value)
+      await Promise.all([rolesPromise, followsPromise])
       if (result.error) throw result.error
 
-      let processedTeams = (result.data || []).map(team => ({
+      let processedTeams = (result.data?.teams || []).map(team => ({
         ...team,
         stats: { like_count: 0, dislike_count: 0 },
         sharedDate: team.availableDates?.[0]?.date || ''
@@ -943,51 +967,33 @@ const loadTeams = async () => {
     }
 
     // If no team is selected for viewing, show empty state
-    if (!viewingAsTeamStore.selectedTeam) {
+    if (!viewingAsTeamStore.selectedTeamId) {
       teams.value = []
       loading.value = false
       return
     }
     
-    // Use the selected viewing team for sport filtering and coordinates
-    const selectedTeam = viewingAsTeamStore.selectedTeam
-    const userTeamSports = [selectedTeam.sport_id]
-    
-    let userTeamCoordinates = null
-    if (selectedTeam.latitude && selectedTeam.longitude) {
-      userTeamCoordinates = {
-        latitude: selectedTeam.latitude,
-        longitude: selectedTeam.longitude
-      }
-    }
-
-    const overlap = await teamStore.getCompatibleOpponentOverlaps(selectedTeam.id)
-    searchUsesOpenDates.value = overlap.hasOpenDates
-
-    // Build filter object combining advanced filters (no sport filter needed since we use selectedTeam.sport)
-    const combinedFilters = {
-      ...advancedFilters.value,
-      showInteracted: primaryFilters.value.showInteracted
-    }
-    if (overlap.hasOpenDates) {
-      combinedFilters.teamIds = Object.keys(overlap.overlapsByTeam)
-    }
-
-    const result = await teamStore.searchTeams(combinedFilters, userTeamSports, userTeamCoordinates)
+    const assignmentStore = useAssignmentStore()
+    const viewingTeamPromise = resolveViewingTeam()
+    const rolesPromise = assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadRoles()
+    const followsPromise = followStore.loadFollows()
+    const result = await teamStore.discoverForTeam(viewingAsTeamStore.selectedTeamId, advancedFilters.value)
+    await Promise.all([viewingTeamPromise, rolesPromise, followsPromise])
     
     if (result.error) throw result.error
+
+    searchUsesOpenDates.value = Boolean(result.data?.hasOpenDates)
     
     // Process teams
-    let processedTeams = result.data.map(team => {
+    let processedTeams = (result.data?.teams || []).map(team => {
       const stats = interactionsStore.getTeamStats(team.id)
-      const overlaps = overlap.overlapsByTeam[team.id] || []
       
       return {
         ...team,
         kind: 'team',
         stats,
-        overlapCount: overlaps.length,
-        sharedDate: overlaps[0]?.date || ''
+        overlapCount: team.overlapCount || 0,
+        sharedDate: team.sharedDate || ''
 
       }
     })
@@ -1029,13 +1035,12 @@ const loadTeams = async () => {
 
     let tournamentMatches = []
     if (!hideTournaments) {
-      const tournamentResult = await tournamentStore.searchPublishedTournamentsForTeam(
-        selectedTeam,
-        advancedFilters.value,
-        overlap.hasOpenDates ? overlap.openDates : null
-      )
-      if (tournamentResult.error) throw tournamentResult.error
-      tournamentMatches = (tournamentResult.data || []).map(tournament => ({
+      let tournamentRows = result.data?.tournaments || []
+      if (advancedFilters.value.teamName) {
+        const searchTerm = advancedFilters.value.teamName.toLowerCase()
+        tournamentRows = tournamentRows.filter(tournament => tournament.name.toLowerCase().includes(searchTerm))
+      }
+      tournamentMatches = tournamentRows.map(tournament => ({
         ...tournament,
         kind: 'tournament',
         sport: tournament.sports || { name: 'Sport not set' },
@@ -1223,21 +1228,33 @@ watch(viewingSportName, () => {
 // Initialize
 onMounted(async () => {
   const profileStore = useProfileStore()
-  await profileStore.loadProfile()
   const assignmentStore = useAssignmentStore()
-  await assignmentStore.loadAll()
+  viewingAsTeamStore.restoreSavedSelection()
+  const search = loadTeams()
+  if (!profileStore.profile) await profileStore.loadProfile()
+  if (!assignmentStore.roles.length) await assignmentStore.loadAll()
   if (assignmentStore.isPlayerSide) {
     router.push('/home')
     return
   }
+  viewingAsTeamStore.validateSelection()
+  yourTeams.value = teamStore.activeTeams
   await Promise.all([
     loadUserData(),
     followStore.loadFollows(),
     messagesStore.loadConversations(),
     messagesStore.loadBlocks(),
+    tournamentMessagesStore.loadConversations(),
+    search
+  ])
+  await Promise.all([
+    messagesStore.loadConversations(),
+    messagesStore.loadBlocks(),
     tournamentMessagesStore.loadConversations()
   ])
-  await loadTeams()
+  if (!viewingAsTeamStore.selectedTournamentId && teams.value.length) {
+    teams.value = sortTeams([...teams.value])
+  }
 })
 
 // Message preview with embedded dates

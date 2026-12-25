@@ -82,6 +82,13 @@ router.beforeEach(async (to, from, next) => {
   if (to.meta.needsAssignment) {
     const viewingAsTeamStore = useViewingAsTeamStore()
     const assignmentStore = useAssignmentStore()
+    if (to.name === 'Discovery') {
+      viewingAsTeamStore.restoreSavedSelection()
+      if (viewingAsTeamStore.selectedTeamId || viewingAsTeamStore.selectedTournamentId) {
+        next()
+        return
+      }
+    }
     if (!assignmentStore.roles.length) await assignmentStore.loadAll()
     if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       viewingAsTeamStore.initializeViewingAsTeam()

@@ -5,6 +5,43 @@ import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 import { geocodeAddress, calculateDistance } from '../services/geocoding.js'
 
+const geocodeTournamentLocation = async (city, state) => {
+  if (!city || !state) {
+    return {
+      latitude: null,
+      longitude: null,
+      geocoded_at: null,
+      geocoding_failed: false
+    }
+  }
+
+  try {
+    const result = await geocodeAddress(`${city}, ${state}`)
+    if (result.success && result.latitude && result.longitude) {
+      return {
+        latitude: result.latitude,
+        longitude: result.longitude,
+        geocoded_at: new Date().toISOString(),
+        geocoding_failed: false
+      }
+    }
+    return {
+      latitude: null,
+      longitude: null,
+      geocoded_at: null,
+      geocoding_failed: true
+    }
+  } catch (error) {
+    console.error('Tournament geocoding error:', error)
+    return {
+      latitude: null,
+      longitude: null,
+      geocoded_at: null,
+      geocoding_failed: true
+    }
+  }
+}
+
 export const useTournamentStore = defineStore('tournaments', () => {
   const tournaments = ref([])
   const loading = ref(false)
@@ -57,18 +94,41 @@ export const useTournamentStore = defineStore('tournaments', () => {
       if (!form.startDate || !form.endDate) throw new Error('Start and end dates are required')
       if (form.endDate < form.startDate) throw new Error('End date must be on or after the start date')
 
+      const city = form.city?.trim() || null
+      const state = form.state?.trim() || null
+      const existing = tournamentId
+        ? tournaments.value.find(tournament => tournament.id === tournamentId)
+        : null
+      const locationChanged = !existing
+        || city !== (existing.city || null)
+        || state !== (existing.state || null)
+        || existing.latitude == null
+        || existing.longitude == null
+      const geocodeResult = locationChanged
+        ? await geocodeTournamentLocation(city, state)
+        : {
+            latitude: existing.latitude,
+            longitude: existing.longitude,
+            geocoded_at: existing.geocoded_at,
+            geocoding_failed: existing.geocoding_failed
+          }
+
       const payload = {
         user_id: userId,
         name: form.name.trim(),
         sport_id: form.sportId || null,
         start_date: form.startDate,
         end_date: form.endDate,
-        city: form.city?.trim() || null,
-        state: form.state?.trim() || null,
+        city,
+        state,
         venue: form.venue?.trim() || null,
         registration: form.registration?.trim() || null,
         details: form.details?.trim() || null,
         published: form.published !== false,
+        latitude: geocodeResult.latitude,
+        longitude: geocodeResult.longitude,
+        geocoded_at: geocodeResult.geocoded_at,
+        geocoding_failed: geocodeResult.geocoding_failed,
         updated_at: new Date().toISOString()
       }
 
@@ -135,13 +195,9 @@ export const useTournamentStore = defineStore('tournaments', () => {
 
       const withDistance = []
       for (const tournament of tournaments) {
-        let distance = null
-        if (origin && tournament.city && tournament.state) {
-          const geocoded = await geocodeAddress(`${tournament.city}, ${tournament.state}`)
-          if (geocoded?.latitude && geocoded?.longitude) {
-            distance = calculateDistance(origin.latitude, origin.longitude, geocoded.latitude, geocoded.longitude)
-          }
-        }
+        const distance = origin && tournament.latitude && tournament.longitude
+          ? calculateDistance(origin.latitude, origin.longitude, tournament.latitude, tournament.longitude)
+          : null
         if (filters.distance && origin) {
           const maxDistance = parseInt(filters.distance, 10)
           if (distance === null || distance > maxDistance) continue

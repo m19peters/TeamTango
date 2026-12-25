@@ -37,36 +37,36 @@ const LAST_NAMES = [
 ]
 
 const ORGANIZATIONS = [
-  { name: 'Strongsville Mustangs', slug: 'strongsville-mustangs', city: 'Strongsville', state: 'OH', zip: '44136', venue: 'Strongsville Ice Arena', lat: 41.3145, lng: -81.8357, phone: '4405550101', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Ice Rumble', tournamentCity: 'Strongsville' },
-  { name: 'Parma Flyers', slug: 'parma-flyers', city: 'Parma', state: 'OH', zip: '44129', venue: 'Parma Ice Arena', lat: 41.4048, lng: -81.7229, phone: '4405550102', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Frozen Faceoff', tournamentCity: 'Parma' },
-  { name: 'Winterhurst Warriors', slug: 'winterhurst-warriors', city: 'Lakewood', state: 'OH', zip: '44107', venue: 'Winterhurst Ice Arena', lat: 41.482, lng: -81.7982, phone: '2165550103', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Winter Classic', tournamentCity: 'Lakewood' },
-  { name: 'North Olmsted HC', slug: 'north-olmsted-hc', city: 'North Olmsted', state: 'OH', zip: '44070', venue: 'North Olmsted Recreation Complex', lat: 41.4156, lng: -81.9235, phone: '4405550104', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Blue Line Bash', tournamentCity: 'North Olmsted' },
-  { name: 'Elyria Panthers', slug: 'elyria-panthers', city: 'Elyria', state: 'OH', zip: '44035', venue: 'Elyria Ice Arena', lat: 41.3684, lng: -82.1076, phone: '4405550105', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Pond Hockey Showdown', tournamentCity: 'Elyria' },
-  { name: 'Mentor Cardinals', slug: 'mentor-cardinals', city: 'Mentor', state: 'OH', zip: '44060', venue: 'Mentor Ice Arena', lat: 41.6662, lng: -81.3396, phone: '4405550106', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Hat Trick Havoc', tournamentCity: 'Mentor' },
-  { name: 'Lake Erie Panthers', slug: 'lake-erie-panthers', city: 'Cleveland', state: 'OH', zip: '44113', venue: 'The Pond at Mall C', lat: 41.4993, lng: -81.6944, phone: '2165550107', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Slapshot Stampede', tournamentCity: 'Cleveland' },
-  { name: 'Gilmore Gladiators', slug: 'gilmore-gladiators', city: 'Shaker Heights', state: 'OH', zip: '44122', venue: 'Thornton Park Ice Arena', lat: 41.4739, lng: -81.5371, phone: '2165550108', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Crease Crusher', tournamentCity: 'Shaker Heights' },
-  { name: 'Team Ohio', slug: 'team-ohio', city: 'Cleveland', state: 'OH', zip: '44114', venue: 'Cleveland Ice Arena', lat: 41.505, lng: -81.69, phone: '2165550109', levels: ['AA'], ages: AGES_10_TO_14, tournament: 'Power Play Party', tournamentCity: 'Independence' },
-  { name: 'Cleveland Barons', slug: 'cleveland-barons', city: 'Cleveland', state: 'OH', zip: '44115', venue: 'Brooklyn Ice Arena', lat: 41.434, lng: -81.725, phone: '2165550110', levels: ['AAA', 'AA'], ages: AGES_10_TO_16, tournament: 'Breakaway Bowl', tournamentCity: 'Brooklyn' },
-  { name: 'Pens Elite', slug: 'pens-elite', city: 'Pittsburgh', state: 'PA', zip: '15219', venue: 'UPMC Lemieux Sports Complex', lat: 40.4406, lng: -79.9959, phone: '4125550111', levels: ['AAA'], ages: AGES_10_TO_16, tournament: 'Five Hole Festival', tournamentCity: 'Cranberry Township' },
-  { name: 'Beaver Bobcats', slug: 'beaver-bobcats', city: 'Beaver', state: 'PA', zip: '15009', venue: 'Beaver County Ice Arena', lat: 40.6953, lng: -80.3048, phone: '7245550112', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Neutral Zone Night', tournamentCity: 'Beaver' },
-  { name: 'North Pittsburgh Wildcats', slug: 'north-pittsburgh-wildcats', city: 'Wexford', state: 'PA', zip: '15090', venue: 'Ice Castle Wexford', lat: 40.6265, lng: -80.0556, phone: '7245550113', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Overtime Open', tournamentCity: 'Wexford' },
-  { name: 'South Pittsburgh Rebellion', slug: 'south-pittsburgh-rebellion', city: 'Bethel Park', state: 'PA', zip: '15102', venue: 'IceoPlex Southpointe', lat: 40.3276, lng: -80.0395, phone: '4125550114', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Penalty Box Bash', tournamentCity: 'Bethel Park' },
-  { name: 'Mount Lebanon Bees', slug: 'mount-lebanon-bees', city: 'Mount Lebanon', state: 'PA', zip: '15228', venue: 'Mount Lebanon Recreation Center', lat: 40.3554, lng: -80.0495, phone: '4125550115', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Icing Invitational', tournamentCity: 'Mount Lebanon' },
-  { name: 'Erie Jr Otters', slug: 'erie-jr-otters', city: 'Erie', state: 'PA', zip: '16501', venue: 'Erie Ice Arena', lat: 42.1292, lng: -80.0851, phone: '8145550116', levels: ['AA'], ages: AGES_8_TO_16, tournament: 'Faceoff Frenzy', tournamentCity: 'Erie' },
-  { name: 'Erie Lions', slug: 'erie-lions', city: 'Erie', state: 'PA', zip: '16507', venue: 'Family First Sports Park', lat: 42.110, lng: -80.070, phone: '8145550117', levels: ['A'], ages: AGES_8_TO_16, tournament: 'Board Battle', tournamentCity: 'Erie' }
+  { name: 'Strongsville Mustangs', slug: 'strongsville-mustangs', city: 'Strongsville', state: 'OH', zip: '44136', venue: 'Strongsville Ice Arena', lat: 41.3145, lng: -81.8357, phone: '4405550101', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Ice Rumble', tournamentCity: 'Strongsville', tournamentLat: 41.3145, tournamentLng: -81.8357 },
+  { name: 'Parma Flyers', slug: 'parma-flyers', city: 'Parma', state: 'OH', zip: '44129', venue: 'Parma Ice Arena', lat: 41.4048, lng: -81.7229, phone: '4405550102', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Frozen Faceoff', tournamentCity: 'Parma', tournamentLat: 41.4048, tournamentLng: -81.7229 },
+  { name: 'Winterhurst Warriors', slug: 'winterhurst-warriors', city: 'Lakewood', state: 'OH', zip: '44107', venue: 'Winterhurst Ice Arena', lat: 41.482, lng: -81.7982, phone: '2165550103', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Winter Classic', tournamentCity: 'Lakewood', tournamentLat: 41.482, tournamentLng: -81.7982 },
+  { name: 'North Olmsted HC', slug: 'north-olmsted-hc', city: 'North Olmsted', state: 'OH', zip: '44070', venue: 'North Olmsted Recreation Complex', lat: 41.4156, lng: -81.9235, phone: '4405550104', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Blue Line Bash', tournamentCity: 'North Olmsted', tournamentLat: 41.4156, tournamentLng: -81.9235 },
+  { name: 'Elyria Panthers', slug: 'elyria-panthers', city: 'Elyria', state: 'OH', zip: '44035', venue: 'Elyria Ice Arena', lat: 41.3684, lng: -82.1076, phone: '4405550105', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Pond Hockey Showdown', tournamentCity: 'Elyria', tournamentLat: 41.3684, tournamentLng: -82.1076 },
+  { name: 'Mentor Cardinals', slug: 'mentor-cardinals', city: 'Mentor', state: 'OH', zip: '44060', venue: 'Mentor Ice Arena', lat: 41.6662, lng: -81.3396, phone: '4405550106', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Hat Trick Havoc', tournamentCity: 'Mentor', tournamentLat: 41.6662, tournamentLng: -81.3396 },
+  { name: 'Lake Erie Panthers', slug: 'lake-erie-panthers', city: 'Cleveland', state: 'OH', zip: '44113', venue: 'The Pond at Mall C', lat: 41.4993, lng: -81.6944, phone: '2165550107', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Slapshot Stampede', tournamentCity: 'Cleveland', tournamentLat: 41.4993, tournamentLng: -81.6944 },
+  { name: 'Gilmore Gladiators', slug: 'gilmore-gladiators', city: 'Shaker Heights', state: 'OH', zip: '44122', venue: 'Thornton Park Ice Arena', lat: 41.4739, lng: -81.5371, phone: '2165550108', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Crease Crusher', tournamentCity: 'Shaker Heights', tournamentLat: 41.4739, tournamentLng: -81.5371 },
+  { name: 'Team Ohio', slug: 'team-ohio', city: 'Cleveland', state: 'OH', zip: '44114', venue: 'Cleveland Ice Arena', lat: 41.505, lng: -81.69, phone: '2165550109', levels: ['AA'], ages: AGES_10_TO_14, tournament: 'Power Play Party', tournamentCity: 'Independence', tournamentLat: 41.3687, tournamentLng: -81.6379 },
+  { name: 'Cleveland Barons', slug: 'cleveland-barons', city: 'Cleveland', state: 'OH', zip: '44115', venue: 'Brooklyn Ice Arena', lat: 41.434, lng: -81.725, phone: '2165550110', levels: ['AAA', 'AA'], ages: AGES_10_TO_16, tournament: 'Breakaway Bowl', tournamentCity: 'Brooklyn', tournamentLat: 41.4348, tournamentLng: -81.7354 },
+  { name: 'Pens Elite', slug: 'pens-elite', city: 'Pittsburgh', state: 'PA', zip: '15219', venue: 'UPMC Lemieux Sports Complex', lat: 40.4406, lng: -79.9959, phone: '4125550111', levels: ['AAA'], ages: AGES_10_TO_16, tournament: 'Five Hole Festival', tournamentCity: 'Cranberry Township', tournamentLat: 40.6845, tournamentLng: -80.1070 },
+  { name: 'Beaver Bobcats', slug: 'beaver-bobcats', city: 'Beaver', state: 'PA', zip: '15009', venue: 'Beaver County Ice Arena', lat: 40.6953, lng: -80.3048, phone: '7245550112', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Neutral Zone Night', tournamentCity: 'Beaver', tournamentLat: 40.6953, tournamentLng: -80.3048 },
+  { name: 'North Pittsburgh Wildcats', slug: 'north-pittsburgh-wildcats', city: 'Wexford', state: 'PA', zip: '15090', venue: 'Ice Castle Wexford', lat: 40.6265, lng: -80.0556, phone: '7245550113', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Overtime Open', tournamentCity: 'Wexford', tournamentLat: 40.6265, tournamentLng: -80.0556 },
+  { name: 'South Pittsburgh Rebellion', slug: 'south-pittsburgh-rebellion', city: 'Bethel Park', state: 'PA', zip: '15102', venue: 'IceoPlex Southpointe', lat: 40.3276, lng: -80.0395, phone: '4125550114', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Penalty Box Bash', tournamentCity: 'Bethel Park', tournamentLat: 40.3276, tournamentLng: -80.0395 },
+  { name: 'Mount Lebanon Bees', slug: 'mount-lebanon-bees', city: 'Mount Lebanon', state: 'PA', zip: '15228', venue: 'Mount Lebanon Recreation Center', lat: 40.3554, lng: -80.0495, phone: '4125550115', levels: ['AA', 'A'], ages: AGES_8_TO_14, tournament: 'Icing Invitational', tournamentCity: 'Mount Lebanon', tournamentLat: 40.3554, tournamentLng: -80.0495 },
+  { name: 'Erie Jr Otters', slug: 'erie-jr-otters', city: 'Erie', state: 'PA', zip: '16501', venue: 'Erie Ice Arena', lat: 42.1292, lng: -80.0851, phone: '8145550116', levels: ['AA'], ages: AGES_8_TO_16, tournament: 'Faceoff Frenzy', tournamentCity: 'Erie', tournamentLat: 42.1292, tournamentLng: -80.0851 },
+  { name: 'Erie Lions', slug: 'erie-lions', city: 'Erie', state: 'PA', zip: '16507', venue: 'Family First Sports Park', lat: 42.110, lng: -80.070, phone: '8145550117', levels: ['A'], ages: AGES_8_TO_16, tournament: 'Board Battle', tournamentCity: 'Erie', tournamentLat: 42.1292, tournamentLng: -80.0851 }
 ]
 
 const DIRECTOR_TOURNAMENTS = [
-  { phrase: 'Mitten Mash', city: 'Akron', state: 'OH', venue: 'Akron Ice Arena' },
-  { phrase: 'Barn Burner', city: 'Youngstown', state: 'OH', venue: 'Youngstown Ice Arena' },
-  { phrase: 'Crossbar Clash', city: 'Columbus', state: 'OH', venue: 'Chiller Ice Rink' },
-  { phrase: 'Dangle Derby', city: 'Toledo', state: 'OH', venue: 'Toledo Ice Arena' },
-  { phrase: 'Top Shelf Tilt', city: 'Canton', state: 'OH', venue: 'Center Ice Arena' },
-  { phrase: 'Glass Cleaner Cup', city: 'Buffalo', state: 'NY', venue: 'HarborCenter' },
-  { phrase: 'One Timer Open', city: 'Detroit', state: 'MI', venue: 'Suburban Ice' },
-  { phrase: 'Empty Net Invitational', city: 'Sandusky', state: 'OH', venue: 'Sandusky Ice Pavilion' },
-  { phrase: 'Bench Boss Bash', city: 'Findlay', state: 'OH', venue: 'Findlay Ice Arena' },
-  { phrase: 'Blue Paint Open', city: 'Johnstown', state: 'PA', venue: 'Pasquerilla Ice Arena' }
+  { phrase: 'Mitten Mash', city: 'Akron', state: 'OH', venue: 'Akron Ice Arena', lat: 41.0814, lng: -81.5190 },
+  { phrase: 'Barn Burner', city: 'Youngstown', state: 'OH', venue: 'Youngstown Ice Arena', lat: 41.0998, lng: -80.6495 },
+  { phrase: 'Crossbar Clash', city: 'Columbus', state: 'OH', venue: 'Chiller Ice Rink', lat: 39.9612, lng: -82.9988 },
+  { phrase: 'Dangle Derby', city: 'Toledo', state: 'OH', venue: 'Toledo Ice Arena', lat: 41.6528, lng: -83.5379 },
+  { phrase: 'Top Shelf Tilt', city: 'Canton', state: 'OH', venue: 'Center Ice Arena', lat: 40.7989, lng: -81.3784 },
+  { phrase: 'Glass Cleaner Cup', city: 'Buffalo', state: 'NY', venue: 'HarborCenter', lat: 42.8864, lng: -78.8784 },
+  { phrase: 'One Timer Open', city: 'Detroit', state: 'MI', venue: 'Suburban Ice', lat: 42.3314, lng: -83.0458 },
+  { phrase: 'Empty Net Invitational', city: 'Sandusky', state: 'OH', venue: 'Sandusky Ice Pavilion', lat: 41.4489, lng: -82.7080 },
+  { phrase: 'Bench Boss Bash', city: 'Findlay', state: 'OH', venue: 'Findlay Ice Arena', lat: 41.0442, lng: -83.6499 },
+  { phrase: 'Blue Paint Open', city: 'Johnstown', state: 'PA', venue: 'Pasquerilla Ice Arena', lat: 40.3267, lng: -78.9220 }
 ]
 
 function slugEmail(local) {
@@ -253,7 +253,11 @@ async function upsertTournament(admin, hockeyId, ownerId, spec) {
     venue: spec.venue,
     registration: 'Register with the tournament director.',
     details: spec.details,
-    published: true
+    published: true,
+    latitude: spec.lat ?? null,
+    longitude: spec.lng ?? null,
+    geocoded_at: spec.lat && spec.lng ? new Date().toISOString() : null,
+    geocoding_failed: false
   }
   const { data: existing, error: findError } = await admin.from('tournaments').select('id').eq('name', spec.name).maybeSingle()
   if (findError) throw findError
@@ -452,6 +456,8 @@ async function main() {
       city: org.tournamentCity,
       state: org.state,
       venue: org.venue,
+      lat: org.tournamentLat,
+      lng: org.tournamentLng,
       details: `${org.name} hosts this weekend event. Ages and levels on the ice include the teams this organization ices.`,
       ...dates
     })
@@ -479,6 +485,8 @@ async function main() {
       city: event.city,
       state: event.state,
       venue: event.venue,
+      lat: event.lat,
+      lng: event.lng,
       details: 'Independent HockeyTime weekend. Age and level notes are in this description because the app has no tournament series yet.',
       ...dates
     })
