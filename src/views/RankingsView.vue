@@ -63,9 +63,9 @@
 
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
       <div class="card border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30" data-testid="ranking-placeholder-note">
-        <p class="text-sm font-medium text-amber-900 dark:text-amber-100">Ranks are not calculated yet</p>
+        <p class="text-sm font-medium text-amber-900 dark:text-amber-100">Ranked by followers for now</p>
         <p class="text-sm text-amber-800 dark:text-amber-200 mt-1">
-          This page lists registered teams in ranking pools by sport and age. Rank, rating, and record stay empty until a later ranking build. A skill or level label is not a rank.
+          Each team’s rank is its place in one sport and age, ordered by follower count. A team with more followers ranks above a team with fewer. Teams with the same follower count are ordered by name. Score-based ranking comes later. A skill or level label is not a rank.
         </p>
       </div>
 
@@ -75,9 +75,10 @@
             <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Your team ranking</h2>
             <p class="text-sm text-gray-600 dark:text-gray-300">The selected team’s place in its sport and age pool.</p>
           </div>
-          <div class="text-right" data-testid="own-rank-placeholder">
-            <div class="text-3xl font-bold text-gray-400 dark:text-gray-500">—</div>
-            <div class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Not ranked</div>
+          <div class="text-right" data-testid="own-rank">
+            <div class="text-3xl font-bold text-gray-900 dark:text-gray-100">{{ ownRankLabel }}</div>
+            <div class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ ownRankCaption }}</div>
+            <div class="text-sm text-gray-600 dark:text-gray-300 mt-1" data-testid="own-follower-count">{{ ownFollowerLabel }}</div>
           </div>
         </div>
 
@@ -120,7 +121,7 @@
             <p class="text-sm text-gray-600 dark:text-gray-300 mt-3">
               Ranking pool: {{ selectedTeam.sport?.name || 'this sport' }}
               {{ selectedTeam.age_group || 'age group' }}.
-              This team has no published rank yet.
+              {{ ownPoolSummary }}
             </p>
 
             <div v-if="ownPeople.length" class="mt-4 space-y-2" data-testid="own-ranking-people">
@@ -196,10 +197,10 @@
               <tr class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
                 <th class="py-2 pr-4 font-medium">Rank</th>
                 <th class="py-2 pr-4 font-medium">Team</th>
+                <th class="py-2 pr-4 font-medium">Followers</th>
                 <th class="py-2 pr-4 font-medium">Age</th>
                 <th class="py-2 pr-4 font-medium">Level</th>
-                <th class="py-2 pr-4 font-medium">Location</th>
-                <th class="py-2 font-medium">Record</th>
+                <th class="py-2 font-medium">Location</th>
               </tr>
             </thead>
             <tbody>
@@ -210,7 +211,7 @@
                 <td colspan="6" class="py-10 text-center" data-testid="browse-empty">
                   <p class="font-medium text-gray-900 dark:text-gray-100">No teams in this ranking pool</p>
                   <p class="text-gray-600 dark:text-gray-300 mt-1">
-                    No registered {{ selectedSportName || 'sport' }} teams match these filters. Ranks stay empty until a later ranking build.
+                    No registered {{ selectedSportName || 'sport' }} teams match these filters.
                   </p>
                 </td>
               </tr>
@@ -222,7 +223,7 @@
                   :class="isOwnTeam(team.id) ? 'bg-primary-50/70 dark:bg-primary-900/20' : ''"
                   data-testid="browse-team-row"
                 >
-                  <td class="py-3 pr-4 text-gray-400 dark:text-gray-500 font-semibold" data-testid="browse-rank-placeholder">—</td>
+                  <td class="py-3 pr-4 text-gray-900 dark:text-gray-100 font-semibold" data-testid="browse-rank">{{ team.follower_rank ?? '—' }}</td>
                   <td class="py-3 pr-4">
                     <div class="flex items-center gap-3 min-w-0">
                       <div class="w-10 h-10 shrink-0">
@@ -250,12 +251,12 @@
                       </div>
                     </div>
                   </td>
+                  <td class="py-3 pr-4 text-gray-700 dark:text-gray-200" data-testid="browse-follower-count">{{ followerLabel(team.follower_count) }}</td>
                   <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</td>
                   <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</td>
-                  <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">
+                  <td class="py-3 text-gray-700 dark:text-gray-200">
                     {{ team.city }}{{ team.city && team.state ? ', ' : '' }}{{ team.state }}
                   </td>
-                  <td class="py-3 text-gray-400 dark:text-gray-500">—</td>
                 </tr>
               </template>
             </tbody>
@@ -267,7 +268,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useProfileStore } from '../stores/profile.js'
@@ -353,6 +354,32 @@ const ownPeople = computed(() => {
     }))
 })
 
+const followerLabel = (count) => {
+  const value = Number(count) || 0
+  return value === 1 ? '1 follower' : `${value} followers`
+}
+
+const ownRankLabel = computed(() => {
+  const rank = rankingsStore.ownRanking?.follower_rank
+  return rank ? String(rank) : '—'
+})
+
+const ownRankCaption = computed(() => {
+  return rankingsStore.ownRanking?.follower_rank ? 'Rank' : 'Not ranked'
+})
+
+const ownFollowerLabel = computed(() => {
+  if (!selectedTeam.value) return ''
+  return followerLabel(rankingsStore.ownRanking?.follower_count)
+})
+
+const ownPoolSummary = computed(() => {
+  const rank = rankingsStore.ownRanking?.follower_rank
+  const followers = followerLabel(rankingsStore.ownRanking?.follower_count)
+  if (!rank) return `This team is not in the active ranking pool. ${followers}.`
+  return `Rank ${rank}, ${followers}.`
+})
+
 const isOwnTeam = (teamId) => ownTeamIds.value.has(teamId)
 
 const ensureRankingTeam = () => {
@@ -385,12 +412,21 @@ const loadOwnPeople = async () => {
   rosterRows.value = data || []
 }
 
-const loadBrowse = async () => {
+const loadBrowse = async ({ quiet = false } = {}) => {
   await rankingsStore.loadBrowseTeams({
     sportId: browseSportId.value,
     ageGroup: browseAgeGroup.value,
-    skillLevel: browseLevel.value
+    skillLevel: browseLevel.value,
+    quiet
   })
+}
+
+const loadOwnRanking = async () => {
+  await rankingsStore.loadOwnRanking(selectedTeam.value?.id || '')
+}
+
+const refreshRankings = async () => {
+  await Promise.all([loadOwnRanking(), loadBrowse({ quiet: true })])
 }
 
 const selectSport = async (sportId) => {
@@ -419,6 +455,7 @@ const applyOwnDefaults = () => {
 
 watch(rankingTeamId, async () => {
   if (applyOwnDefaults()) await loadBrowse()
+  await loadOwnRanking()
   await loadOwnPeople()
 })
 
@@ -443,7 +480,15 @@ onMounted(async () => {
   ensureRankingTeam()
   applyOwnDefaults()
   await loadOwnPeople()
+  await loadOwnRanking()
   await loadBrowse()
+  rankingsStore.subscribeToRankingUpdates(() => {
+    refreshRankings()
+  })
   pageLoading.value = false
+})
+
+onUnmounted(() => {
+  rankingsStore.unsubscribeFromRankingUpdates()
 })
 </script>

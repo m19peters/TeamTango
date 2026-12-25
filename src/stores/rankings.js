@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 
-// Public team fields only. Rank, rating, and record are not stored or computed here.
+// Public team fields, including the stored follower count and follower rank.
 const RANKING_TEAM_SELECT = `
   id,
   user_id,
@@ -17,16 +17,22 @@ const RANKING_TEAM_SELECT = `
   active,
   season,
   season_year,
+  follower_count,
+  follower_rank,
   sport:sports(*)
 `
 
 export const useRankingsStore = defineStore('rankings', () => {
   const browseTeams = ref([])
+  const ownRanking = ref(null)
   const loading = ref(false)
   const error = ref(null)
+  let channel = null
+  let reloadTimer = null
+  let reloadHandler = null
 
-  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', skillLevel = '' } = {}) => {
-    loading.value = true
+  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', skillLevel = '', quiet = false } = {}) => {
+    if (!quiet) loading.value = true
     error.value = null
 
     try {
@@ -35,13 +41,19 @@ export const useRankingsStore = defineStore('rankings', () => {
         .select(RANKING_TEAM_SELECT)
         .eq('status', 'Active')
         .eq('active', true)
-        .order('name')
 
       if (sportId) {
         query = query.eq('sport_id', sportId)
       }
       if (ageGroup) {
-        query = query.eq('age_group', ageGroup)
+        query = query
+          .eq('age_group', ageGroup)
+          .order('follower_rank', { ascending: true })
+          .order('name', { ascending: true })
+      } else {
+        query = query
+          .order('follower_count', { ascending: false })
+          .order('name', { ascending: true })
       }
       if (skillLevel) {
         query = query.eq('skill_level', skillLevel)
@@ -58,20 +70,78 @@ export const useRankingsStore = defineStore('rankings', () => {
       browseTeams.value = []
       return { data: [], error: loadError }
     } finally {
-      loading.value = false
+      if (!quiet) loading.value = false
+    }
+  }
+
+  const loadOwnRanking = async (teamId) => {
+    if (!teamId) {
+      ownRanking.value = null
+      return { data: null, error: null }
+    }
+
+    const { data, error: queryError } = await supabase
+      .from('teams')
+      .select('id, name, sport_id, age_group, status, active, follower_count, follower_rank')
+      .eq('id', teamId)
+      .maybeSingle()
+
+    if (queryError) {
+      console.error('Error loading own team ranking:', queryError)
+      ownRanking.value = null
+      return { data: null, error: queryError }
+    }
+
+    ownRanking.value = data
+    return { data, error: null }
+  }
+
+  const subscribeToRankingUpdates = (onChange) => {
+    reloadHandler = onChange
+    if (channel) return
+
+    channel = supabase
+      .channel('rankings-teams')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'teams'
+      }, () => {
+        if (!reloadHandler) return
+        clearTimeout(reloadTimer)
+        reloadTimer = setTimeout(() => {
+          reloadHandler?.()
+        }, 200)
+      })
+      .subscribe()
+  }
+
+  const unsubscribeFromRankingUpdates = () => {
+    reloadHandler = null
+    clearTimeout(reloadTimer)
+    reloadTimer = null
+    if (channel) {
+      supabase.removeChannel(channel)
+      channel = null
     }
   }
 
   const clearRankings = () => {
     browseTeams.value = []
+    ownRanking.value = null
     error.value = null
+    unsubscribeFromRankingUpdates()
   }
 
   return {
     browseTeams,
+    ownRanking,
     loading,
     error,
     loadBrowseTeams,
+    loadOwnRanking,
+    subscribeToRankingUpdates,
+    unsubscribeFromRankingUpdates,
     clearRankings
   }
 })
