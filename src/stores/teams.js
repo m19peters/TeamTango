@@ -1032,6 +1032,30 @@ export const useTeamStore = defineStore('teams', () => {
     return { hasOpenDates: true, openDates, overlapsByTeam }
   }
 
+  const discoverForTeam = async (teamId, filters = {}) => {
+    const { data, error } = await supabase.rpc('discover_for_team', {
+      p_team_id: teamId,
+      p_age_group: filters.ageGroup || null,
+      p_skill_level: filters.skillLevel || null,
+      p_distance_miles: filters.distance ? parseInt(filters.distance, 10) : null,
+      p_availability: filters.availability || null
+    })
+    if (error) return { data: null, error }
+    return { data, error: null }
+  }
+
+  const discoverForTournament = async (tournamentId, filters = {}) => {
+    const { data, error } = await supabase.rpc('discover_for_tournament', {
+      p_tournament_id: tournamentId,
+      p_age_group: filters.ageGroup || null,
+      p_skill_level: filters.skillLevel || null,
+      p_distance_miles: filters.distance ? parseInt(filters.distance, 10) : null,
+      p_availability: filters.availability || null
+    })
+    if (error) return { data: null, error }
+    return { data, error: null }
+  }
+
   // Discovery/Search Functions
   const searchTeams = async (filters = {}, userTeamSports = [], userTeamCoordinates = null) => {
     try {
@@ -1112,7 +1136,8 @@ export const useTeamStore = defineStore('teams', () => {
             city_filter: filters.city || null,
             state_filter: filters.state || null,
             sport_name_filter: filters.sport || null,
-            availability_filter: filters.availability || null
+            availability_filter: filters.availability || null,
+            team_id_filter: filters.teamIds || null
           })
         
         if (distanceError) {
@@ -1225,13 +1250,9 @@ export const useTeamStore = defineStore('teams', () => {
       const { data, error } = await query.limit(50)
       if (error) throw error
 
-      let origin = null
-      if (tournament.city && tournament.state) {
-        const geocoded = await geocodeAddress(`${tournament.city}, ${tournament.state}`)
-        if (geocoded?.latitude && geocoded?.longitude) {
-          origin = geocoded
-        }
-      }
+      const origin = tournament.latitude && tournament.longitude
+        ? { latitude: tournament.latitude, longitude: tournament.longitude }
+        : null
 
       let teams = (data || []).map(team => {
         const distance = origin && team.latitude && team.longitude
@@ -1459,6 +1480,8 @@ export const useTeamStore = defineStore('teams', () => {
     // Discovery
     searchTeams,
     searchTeamsForTournament,
+    discoverForTeam,
+    discoverForTournament,
     getOpenDates,
     getCompatibleOpponentOverlaps,
     

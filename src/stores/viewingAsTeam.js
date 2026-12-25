@@ -35,7 +35,7 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     return tournamentStore.tournaments.find(tournament => tournament.id === selectedTournamentId.value) || null
   })
 
-  const discoveringAsTournament = computed(() => Boolean(selectedTournament.value))
+  const discoveringAsTournament = computed(() => Boolean(selectedTournamentId.value))
 
   const hasMultipleTeams = computed(() => {
     return contextTeams.value.length > 1
@@ -71,6 +71,20 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     }
   }
 
+  const restoreSavedSelection = () => {
+    const savedTeam = localStorage.getItem('viewingAsTeam')
+    const savedTournament = localStorage.getItem('viewingAsTournament')
+    if (savedTournament) {
+      selectedTournamentId.value = savedTournament
+      selectedTeamId.value = null
+      return
+    }
+    if (savedTeam) {
+      selectedTeamId.value = savedTeam
+      selectedTournamentId.value = null
+    }
+  }
+
   const initializeViewingAsTeam = () => {
     const teams = contextTeams.value
     const savedTeam = localStorage.getItem('viewingAsTeam')
@@ -99,11 +113,20 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
 
   const validateSelection = () => {
     const teams = contextTeams.value
-    if (selectedTeamId.value && !teams.some(team => team.id === selectedTeamId.value) && !teamStore.userTeams.some(team => team.id === selectedTeamId.value)) {
+    if (
+      selectedTeamId.value
+      && teams.length
+      && !teams.some(team => team.id === selectedTeamId.value)
+      && !teamStore.userTeams.some(team => team.id === selectedTeamId.value)
+    ) {
       initializeViewingAsTeam()
     }
 
-    if (selectedTournamentId.value && !tournamentStore.tournaments.some(tournament => tournament.id === selectedTournamentId.value)) {
+    if (
+      selectedTournamentId.value
+      && tournamentStore.tournaments.length
+      && !tournamentStore.tournaments.some(tournament => tournament.id === selectedTournamentId.value)
+    ) {
       setViewingAsTournament(null)
     }
   }
@@ -122,6 +145,7 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     setViewingAsTeam,
     setViewingAsTournament,
     initializeViewingAsTeam,
+    restoreSavedSelection,
     clearViewingAsTeam,
     validateSelection
   }

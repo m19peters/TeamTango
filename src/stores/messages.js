@@ -110,6 +110,11 @@ export const useMessagesStore = defineStore('messages', () => {
 
       await loadBlocks()
 
+      if (!userTeamIds.value.length) {
+        conversations.value = []
+        return { data: [], error: null }
+      }
+
       const { data, error } = await supabase
         .from('team_conversations')
         .select('*')
