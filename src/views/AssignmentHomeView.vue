@@ -42,8 +42,11 @@
           <p class="text-sm">{{ team.city }}, {{ team.state }} · {{ team.home_venue }}</p>
           <p v-if="team.description" class="text-sm">{{ team.description }}</p>
           <p class="text-sm text-gray-500">Team ID: {{ team.join_code }}</p>
-          <FollowCount kind="team" :target-id="team.id" />
-          <p class="text-sm text-gray-500">Rankings for this team will show here later.</p>
+          <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-ranking">
+            <span data-testid="team-page-rank">{{ teamRankLabel }}</span>
+            ·
+            <span data-testid="team-page-followers">{{ teamFollowerLabel }}</span>
+          </p>
         </div>
 
         <div class="card">
@@ -178,7 +181,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
@@ -186,6 +189,7 @@ import { useScheduleStore } from '../stores/schedule.js'
 import { useDashboardStore } from '../stores/dashboard.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useFollowStore } from '../stores/follows.js'
+import { useRankingsStore } from '../stores/rankings.js'
 import FollowCount from '../components/FollowCount.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
@@ -197,6 +201,7 @@ import { sportDetailSummary } from '../data/sportDetailFields.js'
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
 const followStore = useFollowStore()
+const rankingsStore = useRankingsStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const scheduleStore = useScheduleStore()
 const dashboardStore = useDashboardStore()
@@ -228,6 +233,16 @@ const recentGames = computed(() => {
   return [...scheduleStore.games].filter(game => game.event_type === 'game' && game.date < today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4)
 })
 const dashboard = computed(() => dashboardStore.dashboardData.find(row => row.team?.id === team.value?.id) || null)
+
+const teamRankLabel = computed(() => {
+  const rank = rankingsStore.ownRanking?.follower_rank
+  return rank ? `Rank ${rank}` : 'Not ranked'
+})
+
+const teamFollowerLabel = computed(() => {
+  const count = Number(rankingsStore.ownRanking?.follower_count) || 0
+  return count === 1 ? '1 follower' : `${count} followers`
+})
 
 const scoreLabel = (game) => {
   if (game.team_score == null || game.opponent_score == null) return ''
@@ -308,6 +323,7 @@ const reload = async () => {
     await assignmentStore.loadJoinRequests(team.value.id)
     await dashboardStore.initialize()
     await followStore.loadFollowCounts('team', [team.value.id])
+    await rankingsStore.loadOwnRanking(team.value.id)
   }
   if (tournament.value?.id) {
     await assignmentStore.loadStaffForTournament(tournament.value.id)
@@ -315,8 +331,16 @@ const reload = async () => {
   }
 }
 
-onMounted(reload)
+onMounted(async () => {
+  await reload()
+  rankingsStore.subscribeToRankingUpdates(() => {
+    if (team.value?.id) rankingsStore.loadOwnRanking(team.value.id)
+  })
+})
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], reload)
+onUnmounted(() => {
+  rankingsStore.unsubscribeFromRankingUpdates()
+})
 </script>
 
 <style scoped>
