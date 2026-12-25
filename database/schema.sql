@@ -1,5 +1,7 @@
--- TeamTango schema for a blank Supabase project.
+-- TeamTango schema: the one idempotent setup script for a blank or current project.
 -- Safe to re-run: objects are created only when missing, and policies are replaced.
+-- Older setup and migration files live in database/history/ and are not the setup path.
+-- This file does not wipe team, tournament, or account data.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -4546,6 +4548,11 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
+  -- Service-role cleanup and team deletion have no signed-in manager.
+  -- App users still cannot remove the last manager or another manager.
+  IF auth.uid() IS NULL THEN
+    RETURN OLD;
+  END IF;
   IF OLD.role = 'manager' AND NOT public.is_team_manager(OLD.team_id) THEN
     RAISE EXCEPTION 'Only a team manager can remove another manager';
   END IF;

@@ -6,6 +6,8 @@
   "description": "TeamTango - Youth sports team matchmaking app",
   "scripts": {
     "dev": "vite",
+    "db:cleanup": "node scripts/cleanup-test-data.mjs",
+    "db:seed": "node scripts/seed-hockey-data.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "mobile:build": "npm run build && npx cap sync",
