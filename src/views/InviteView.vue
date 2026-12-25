@@ -3,7 +3,10 @@
     <div class="card max-w-lg w-full">
       <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Join this player</h1>
       <p v-if="loading" class="text-gray-600 dark:text-gray-300">Loading invite...</p>
-      <p v-else-if="errorMessage && !invite" class="text-red-600">{{ errorMessage }}</p>
+      <div v-else-if="errorMessage && !invite" class="space-y-3">
+        <p class="text-red-600">{{ errorMessage }}</p>
+        <router-link to="/" class="btn btn-secondary inline-flex">Back to home</router-link>
+      </div>
       <div v-else-if="invite">
         <p class="text-gray-700 dark:text-gray-200 mb-4">
           You were invited as a {{ relationshipLabel }} for
@@ -88,7 +91,7 @@
           </button>
         </form>
 
-        <router-link v-else to="/teams" class="btn btn-secondary inline-flex">Go to Home</router-link>
+        <router-link v-else to="/assignments" class="btn btn-secondary inline-flex">Go to assignments</router-link>
       </div>
     </div>
   </div>
@@ -140,7 +143,7 @@ const loadInvite = async () => {
   const { data, error } = await rosterStore.previewInvite(route.params.token)
   loading.value = false
   if (error || !data) {
-    errorMessage.value = error?.message || 'Invite not found.'
+    errorMessage.value = 'This invite link is not valid.'
     return
   }
   invite.value = data

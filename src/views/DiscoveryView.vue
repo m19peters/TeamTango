@@ -1,14 +1,11 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0 transition-colors duration-300">
+  <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
     <!-- Header -->
-    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
+    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover Teams</h1>
-            <p class="text-gray-600 dark:text-gray-300">
-              {{ viewingAsTeamStore.discoveringAsTournament ? 'Find teams available for this tournament' : 'Find teams and tournaments that fit this team' }}
-            </p>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover</h1>
           </div>
           
                     <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
@@ -24,7 +21,7 @@
                 >
                 <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
               </label>
-              <span class="text-sm font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+              <span class="text-sm font-medium text-gray-500 dark:text-gray-400 ">
                 Show only new
               </span>
             </div>
@@ -36,7 +33,7 @@
               <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
               </svg>
-              Advanced Filters
+              Filters
             </button>
           </div>
         </div>
@@ -48,13 +45,13 @@
     <!-- Advanced Filters Panel -->
     <div v-if="showAdvancedFilters" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Advanced Search</h3>
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Filters</h3>
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
           <!-- Age Group -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Age Group</label>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Age group</label>
             <select v-model="advancedFilters.ageGroup" @change="loadTeams" class="input-field">
-              <option value="">All Ages</option>
+              <option value="">All ages</option>
               <option v-for="ageGroup in discoverAgeGroups" :key="ageGroup" :value="ageGroup">{{ ageGroup }}</option>
             </select>
           </div>
@@ -63,7 +60,7 @@
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Level</label>
             <select v-model="advancedFilters.skillLevel" @change="loadTeams" class="input-field">
-              <option value="">All Levels</option>
+              <option value="">All levels</option>
               <option v-for="level in discoverLevels" :key="level" :value="level">{{ level }}</option>
             </select>
           </div>
@@ -72,7 +69,7 @@
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Distance</label>
             <select v-model="advancedFilters.distance" @change="loadTeams" class="input-field">
-              <option value="">Any Distance</option>
+              <option value="">Any distance</option>
               <option value="10">Within 10 miles</option>
               <option value="25">Within 25 miles</option>
               <option value="50">Within 50 miles</option>
@@ -82,12 +79,12 @@
 
           <!-- Availability -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Can Host/Travel</label>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Can host or travel</label>
             <select v-model="advancedFilters.availability" @change="loadTeams" class="input-field">
               <option value="">Any</option>
-              <option value="host">Can Host</option>
-              <option value="travel">Can Travel</option>
-              <option value="both">Both Host & Travel</option>
+              <option value="host">Can host</option>
+              <option value="travel">Can travel</option>
+              <option value="both">Can host and travel</option>
             </select>
           </div>
 
@@ -103,7 +100,7 @@
 
           <!-- Team Name Search -->
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Team Name</label>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Team name</label>
             <input v-model="advancedFilters.teamName" 
                    @input="debouncedLoadTeams"
                    placeholder="Search team names..."
@@ -114,119 +111,86 @@
     </div>
 
     <!-- Main Content -->
-    <div class="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <!-- Loading State -->
-      <div v-if="loading" class="text-center py-20">
-        <div class="animate-spin rounded-full h-16 w-16 border-b-2 border-primary-600 dark:border-primary-400 mx-auto"></div>
-        <p class="text-gray-600 dark:text-gray-400 mt-4">Finding teams for you...</p>
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div v-if="loading" class="text-center py-16">
+        <p class="text-gray-600 dark:text-gray-400">Loading teams...</p>
       </div>
 
-      <!-- Empty State -->
-      <div v-else-if="teams.length === 0" class="text-center py-20">
-        <div class="text-gray-500 dark:text-gray-400">
-          <svg class="w-16 h-16 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          <h3 class="text-lg font-medium mb-2">No matches found</h3>
-          <p class="text-sm">{{ emptySearchMessage }}</p>
+      <div v-else-if="teams.length === 0" class="text-center py-16">
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">No teams found</h3>
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ emptySearchMessage }}</p>
+      </div>
+
+      <div v-else class="bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
+        <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_5rem_6rem_minmax(0,1fr)_5rem_8rem_auto] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
+          <span>Team</span>
+          <span>Age</span>
+          <span>Level</span>
+          <span>Place</span>
+          <span>Distance</span>
+          <span>Open date</span>
+          <span></span>
         </div>
-      </div>
-
-      <!-- Teams List -->
-      <div v-else class="space-y-6">
-        <div v-for="team in teams" :key="`${team.kind || 'team'}-${team.id}`" 
-             class="team-card bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 overflow-hidden hover:shadow-xl transition-all duration-300">
-          
-          <!-- Team Header -->
-          <div class="p-6 pb-4">
-            <div class="flex items-start justify-between mb-4">
-              <div class="flex items-start space-x-4 flex-1">
-                <!-- Team Logo -->
-                <div class="flex-shrink-0">
-                  <div v-if="team.logo_url" class="w-16 h-16 rounded-full overflow-hidden border-2 border-gray-200 dark:border-slate-600">
-                    <img :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
-                  </div>
-                  <div v-else class="w-16 h-16 rounded-full bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center text-white text-xl font-bold border-2 border-gray-200 dark:border-slate-600">
-                    {{ team.name.charAt(0).toUpperCase() }}
-                  </div>
-                </div>
-                
-                <!-- Team Info -->
-                <div class="flex-1 min-w-0">
-                  <h3 class="text-xl font-bold text-gray-900 dark:text-gray-100 mb-2">
-                    {{ team.name }}
-                    <span v-if="team.kind === 'tournament'" class="ml-2 align-middle text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">Tournament</span>
-                  </h3>
-                  <div class="space-y-1">
-                  <div class="flex items-center text-gray-600 dark:text-gray-400">
-                    <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3" />
-                    </svg>
-                    <span v-if="team.kind === 'tournament'" class="font-medium">{{ team.sport?.name || 'Sport not set' }} • {{ team.start_date }} to {{ team.end_date }}</span>
-                    <span v-else class="font-medium">{{ team.sport?.name }} • {{ team.age_group }} • {{ team.skill_level }}<template v-if="team.season"> • {{ seasonLabel(team) }}</template></span>
-                  </div>
-                                     <div class="flex items-center text-gray-600 dark:text-gray-400">
-                     <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                     </svg>
-                     <span class="font-medium">{{ team.city }}, {{ team.state }}</span>
-                     <span v-if="team.distance" class="ml-2 text-xs bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 px-2 py-1 rounded-full">
-                       {{ Math.round(team.distance) }} mi
-                     </span>
-                   </div>
-                </div>
-                </div>
+        <div
+          v-for="team in teams"
+          :key="`${team.kind || 'team'}-${team.id}`"
+          class="border-b border-gray-100 dark:border-slate-700 last:border-b-0 px-4 py-3"
+          data-testid="discover-row"
+        >
+          <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_5rem_6rem_minmax(0,1fr)_5rem_8rem_auto] gap-3 items-center">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
+                <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
+                <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
               </div>
-
-            </div>
-
-            <!-- Team Description -->
-            <div v-if="team.description" class="mb-4">
-              <p class="text-gray-600 dark:text-gray-400 text-sm">{{ team.description }}</p>
-            </div>
-
-            <div v-if="team.availableDates?.length" class="mb-4">
-              <p class="text-sm text-gray-700 dark:text-gray-300">
-                Available {{ team.availableDates.map(slot => `${slot.date} (${slot.type === 'travel' ? 'travel' : 'host'})`).join(', ') }}
-              </p>
-            </div>
-
-            <!-- Match Reasons -->
-            <div v-if="team.matchReasons && team.matchReasons.length > 0" class="mb-4">
-              <div class="bg-primary-50 dark:bg-primary-900/20 rounded-lg p-3">
-                <h4 class="text-sm font-medium text-primary-800 dark:text-primary-200 mb-2 flex items-center">
-                  <span class="text-lg mr-2">🎯</span>
-                  Why this is a good match
-                </h4>
-                <div class="space-y-1">
-                  <div v-for="reason in team.matchReasons.slice(0, 2)" :key="reason.type" class="flex items-center text-xs">
-                    <span class="mr-2">{{ reason.icon }}</span>
-                    <span class="text-primary-700 dark:text-primary-300">{{ reason.description }}</span>
-                  </div>
-                </div>
+              <div class="min-w-0">
+                <p class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ team.name }}</p>
+                <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
               </div>
+            </div>
+            <p class="text-sm text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 truncate">{{ placeLabel(team) }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200">{{ distanceLabel(team) }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200">{{ openDateLabel(team) }}</p>
+            <div class="flex items-center justify-end gap-2">
+              <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
+              <button
+                v-if="getMessageButtonStatus(team)"
+                type="button"
+                class="btn btn-secondary text-sm"
+                @click="handleMessageButton(team)"
+              >
+                {{ getMessageButtonText(team) }}
+              </button>
             </div>
           </div>
 
-          <!-- Action Buttons -->
-          <div class="p-6 pt-0">
-            <div class="flex items-center justify-end gap-3">
-              <FollowCount :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
-              <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
+          <div class="md:hidden space-y-2">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
+                <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
+                <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
+              </div>
+              <div class="min-w-0">
+                <p class="font-medium text-gray-900 dark:text-gray-100">{{ team.name }}</p>
+                <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group || team.sport?.name }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ placeLabel(team) }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ distanceLabel(team) }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ openDateLabel(team) }}</p>
+              </div>
             </div>
-
-            <!-- Message Status -->
-            <div v-if="getMessageButtonStatus(team)" class="mt-3 text-center">
-              <button 
+            <div class="flex flex-wrap gap-2">
+              <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
+              <button
+                v-if="getMessageButtonStatus(team)"
+                type="button"
+                class="btn btn-secondary text-sm"
                 @click="handleMessageButton(team)"
-                class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium transition-all duration-200 hover:scale-105"
-                :class="getMessageButtonClass(team)"
               >
                 {{ getMessageButtonText(team) }}
-                <svg class="w-3 h-3 ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                </svg>
               </button>
             </div>
           </div>
@@ -245,7 +209,7 @@
                 <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
               </svg>
             </div>
-            <h3 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Great Choice! 👍</h3>
+            <h3 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Message {{ selectedTeam?.name }}</h3>
             <p class="text-gray-600 dark:text-gray-400">Send a message to <strong>{{ selectedTeam?.name }}</strong></p>
           </div>
         </div>
@@ -255,7 +219,7 @@
           <form @submit.prevent="sendMessage" class="space-y-4">
             <!-- Your Team Display -->
             <div v-if="viewingAsTeamStore.selectedTournament" class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your Tournament</label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your tournament</label>
               <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTournament.name }}</div>
               <div class="text-xs text-gray-500 dark:text-gray-400">
                 {{ viewingAsTeamStore.selectedTournament.start_date }} to {{ viewingAsTeamStore.selectedTournament.end_date }}
@@ -263,7 +227,7 @@
             </div>
 
             <div v-else-if="viewingAsTeamStore.selectedTeam" class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your Team</label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your team</label>
               <div class="flex items-center space-x-3">
                 <div class="flex-shrink-0">
                   <div v-if="viewingAsTeamStore.selectedTeam.logo_url" 
@@ -280,7 +244,7 @@
                 <div>
                   <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTeam.name }}</div>
                   <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}
+                    {{ [viewingAsTeamStore.selectedTeam.sport?.name, viewingAsTeamStore.selectedTeam.age_group].filter(Boolean).join(', ') }}
                   </div>
                 </div>
               </div>
@@ -331,7 +295,7 @@
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              {{ sending ? 'Sending...' : 'Send Message' }}
+              {{ sending ? 'Sending...' : 'Send message' }}
             </button>
           </div>
         </div>
@@ -347,7 +311,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 15.5c-.77.833.192 2.5 1.732 2.5z" />
             </svg>
           </div>
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Change Your Mind?</h3>
+          <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Change your mind?</h3>
           <p class="text-gray-600 dark:text-gray-400 mb-6">
             You previously {{ confirmationData.currentInteraction }} this team. 
             Are you sure you want to {{ confirmationData.newInteraction }} them instead?
@@ -434,6 +398,15 @@ const emptySearchMessage = computed(() => {
   }
   return 'Try adjusting your filters or check back later for new teams.'
 })
+
+const placeLabel = (team) => [team.city, team.state].filter(Boolean).join(', ')
+const distanceLabel = (team) => team.distance == null || team.distance === '' ? '—' : `${Math.round(team.distance)} mi`
+const openDateLabel = (team) => {
+  if (team.sharedDate) return team.sharedDate
+  if (team.availableDates?.[0]?.date) return team.availableDates[0].date
+  if (team.start_date) return team.start_date
+  return '—'
+}
 
 const overlapDescription = (slot) => {
   const you = slot.viewerType === 'travel' ? 'travel' : 'host'
@@ -728,7 +701,7 @@ const getMessageButtonStatus = (team) => {
 const getMessageButtonText = (team) => {
   const status = getMessageButtonStatus(team)
   
-  if (status === 'message') return 'Send Message'
+  if (status === 'message') return 'Message'
   if (status === 'pending') return 'Messages'
   
   return ''
@@ -951,11 +924,8 @@ const loadTeams = async () => {
       let processedTeams = (result.data || []).map(team => ({
         ...team,
         stats: { like_count: 0, dislike_count: 0 },
-        matchReasons: [{
-          type: 'availability',
-          icon: '📅',
-          description: `Available during ${tournament.name}`
-        }]
+        sharedDate: team.availableDates?.[0]?.date || ''
+
       }))
 
       if (advancedFilters.value.teamName) {
@@ -1017,14 +987,8 @@ const loadTeams = async () => {
         kind: 'team',
         stats,
         overlapCount: overlaps.length,
-        matchReasons: [
-          ...overlaps.slice(0, 1).map(slot => ({
-            type: 'overlap',
-            icon: '📅',
-            description: overlapDescription(slot)
-          })),
-          ...calculateMatchReasons(team, selectedTeam)
-        ]
+        sharedDate: overlaps[0]?.date || ''
+
       }
     })
 
@@ -1077,13 +1041,8 @@ const loadTeams = async () => {
         sport: tournament.sports || { name: 'Sport not set' },
         stats: { like_count: 0, dislike_count: 0 },
         overlapCount: tournament.overlappingDates?.length || 0,
-        matchReasons: [{
-          type: 'tournament',
-          icon: '🏆',
-          description: tournament.overlappingDates?.length
-            ? `Your team is open on ${tournament.overlappingDates.join(', ')}`
-            : `Upcoming ${tournament.sports?.name || ''} tournament`.trim()
-        }]
+        sharedDate: tournament.overlappingDates?.[0] || tournament.start_date || ''
+
       }))
     }
 

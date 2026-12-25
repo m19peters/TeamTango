@@ -96,7 +96,7 @@ const notificationTitle = (item) => {
 const assignmentLabel = (assignment) => {
   const parts = [assignment.kind === 'tournament' ? 'Tournament' : 'Team', assignment.role]
   if (assignment.kind === 'team') parts.push(seasonLabel(assignment))
-  return parts.filter(Boolean).join(' · ')
+  return parts.filter(Boolean).join(', ')
 }
 
 const openItem = async (item) => {

@@ -502,8 +502,8 @@ watch(() => route.query.user, async (userId) => {
 </script>
 
 <template>
-  <div :class="props.isModal ? 'h-full bg-gray-50 dark:bg-slate-900' : 'min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0'">
-    <div v-if="!props.isModal" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
+  <div :class="props.isModal ? 'h-full bg-gray-50 dark:bg-slate-900' : 'min-h-screen bg-gray-50 dark:bg-slate-900'">
+    <div v-if="!props.isModal" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
@@ -644,8 +644,7 @@ watch(() => route.query.user, async (userId) => {
                         <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-gray-100 dark:bg-slate-700 mr-1">
                           {{ conversationKindLabel(conversation) }}
                         </span>
-                        {{ getOtherTeam(conversation).sport }}
-                        <template v-if="conversation.status"> • {{ conversation.status }}</template>
+                        {{ [getOtherTeam(conversation).sport, conversation.status].filter(Boolean).join(', ') }}
                         <span v-if="!getOtherTeam(conversation).active" class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
                           Team Inactive
                         </span>
@@ -689,8 +688,7 @@ watch(() => route.query.user, async (userId) => {
                       {{ getOtherTeam(currentConversation).name }}
                     </h3>
                     <p class="text-sm text-gray-600 dark:text-gray-400">
-                      {{ conversationKindLabel(currentConversation) }} · {{ getOtherTeam(currentConversation).sport }}
-                      <template v-if="currentConversation.status"> • {{ currentConversation.status }}</template>
+                      {{ [conversationKindLabel(currentConversation), getOtherTeam(currentConversation).sport, currentConversation.status].filter(Boolean).join(', ') }}
                     </p>
                     <p v-if="isSupervisedConversation(currentConversation) && !currentConversation.can_send" class="text-xs text-amber-700 dark:text-amber-300 mt-1">
                       You can read {{ currentConversation.player_name }}'s messages here. Reply from your own account if you are in the thread.
@@ -852,7 +850,7 @@ watch(() => route.query.user, async (userId) => {
               <UserAvatar :src="person.avatar_url" :name="person.display_name" size="sm" />
               <div>
                 <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ person.display_name }}</p>
-                <p class="text-xs text-gray-500">{{ person.role_label }}<template v-if="person.team_name"> · {{ person.team_name }}</template></p>
+                <p class="text-xs text-gray-500">{{ [person.role_label, person.team_name].filter(Boolean).join(', ') }}</p>
               </div>
             </div>
           </button>
@@ -872,7 +870,7 @@ watch(() => route.query.user, async (userId) => {
           <label v-for="person in groupMessagesStore.people.filter(person => person.user_id !== authStore.user?.id)" :key="person.user_id" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
             <input type="checkbox" :value="person.user_id" v-model="selectedMemberIds" />
             <UserAvatar :src="person.avatar_url" :name="person.display_name" size="sm" />
-            {{ person.display_name }} · {{ person.role_label }}
+            {{ person.display_name }}, {{ person.role_label }}
           </label>
           <p v-if="groupMessagesStore.people.length <= 1" class="text-sm text-gray-500">Invite roster accounts first so they can join a group.</p>
         </div>
@@ -900,7 +898,7 @@ watch(() => route.query.user, async (userId) => {
         <div class="flex space-x-3">
           <button type="button" class="btn btn-secondary flex-1" @click="showReportModal = false">Cancel</button>
           <button type="button" class="btn btn-primary flex-1" :disabled="reporting" @click="submitReport">
-            {{ reporting ? 'Reporting...' : 'Submit Report' }}
+            {{ reporting ? 'Reporting...' : 'Submit report' }}
           </button>
         </div>
       </div>

@@ -53,7 +53,7 @@ const assignmentTitle = computed(() => {
   if (viewingAsTeamStore.selectedTournament) return viewingAsTeamStore.selectedTournament.name
   if (viewingAsTeamStore.selectedTeam) {
     const team = viewingAsTeamStore.selectedTeam
-    return team.season ? `${team.name} · ${team.season}` : team.name
+    return team.season ? `${team.name}, ${team.season}` : team.name
   }
   return 'TeamTango'
 })
@@ -190,7 +190,7 @@ onUnmounted(() => {
           </button>
         </nav>
         <div v-if="assignmentStore.assignmentOpen" class="px-3 pt-2 border-t border-gray-200 dark:border-slate-700">
-          <p class="px-3 py-2 text-xs uppercase tracking-wide text-gray-500">{{ assignmentTitle }}</p>
+          <p class="px-3 py-2 text-xs text-gray-500">{{ assignmentTitle }}</p>
           <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="block px-3 py-2 rounded-lg text-sm" :class="route.path === item.to ? 'bg-primary-50 text-primary-700' : 'text-gray-700 dark:text-gray-200'">
             {{ item.label }}
           </router-link>
@@ -208,7 +208,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <main :class="authStore.isAuthenticated ? 'pt-16 md:pl-64 pb-20 md:pb-0' : ''">
+      <main :class="authStore.isAuthenticated ? (assignmentStore.assignmentOpen ? 'pt-16 md:pl-64 pb-28 md:pb-0' : 'pt-16 md:pl-64') : ''">
         <router-view />
       </main>
 
@@ -224,7 +224,7 @@ onUnmounted(() => {
 
     <div v-if="showLogoutConfirmation" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-sm w-full p-6">
-        <h3 class="text-lg font-medium mb-4">Confirm Logout</h3>
+        <h3 class="text-lg font-medium mb-4">Sign out?</h3>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="showLogoutConfirmation = false">Cancel</button>
           <button type="button" class="btn flex-1 bg-red-600 text-white" @click="confirmLogout">Log Out</button>
