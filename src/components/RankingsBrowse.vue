@@ -106,7 +106,7 @@
                   </div>
                 </div>
               </td>
-              <td class="py-3 pr-4 text-gray-700 dark:text-gray-200" data-testid="browse-follower-count">{{ followerLabel(team.follower_count) }}</td>
+              <td class="py-3 pr-4 text-gray-700 dark:text-gray-200" data-testid="browse-follower-count">{{ followerLabel(team) }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ locationLabel(team) }}</td>
@@ -140,7 +140,7 @@
             </div>
             <FollowButton v-if="showFollow" kind="team" :target-id="team.id" />
           </div>
-          <p class="text-sm text-gray-700 dark:text-gray-200">{{ followerLabel(team.follower_count) }}</p>
+          <p class="text-sm text-gray-700 dark:text-gray-200">{{ followerLabel(team) }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group || '—' }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level || '—' }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ locationLabel(team) }}</p>
@@ -223,8 +223,9 @@ const pageTeams = computed(() => {
   return rankingsStore.browseTeams.slice(start, start + PAGE_SIZE)
 })
 
-const followerLabel = (count) => {
-  const value = Number(count) || 0
+const followerLabel = (team) => {
+  const liveCount = followStore.followerCount('team', team.id)
+  const value = liveCount == null ? (Number(team.follower_count) || 0) : liveCount
   return value === 1 ? '1 follower' : `${value} followers`
 }
 
@@ -289,6 +290,7 @@ const loadBrowse = async ({ quiet = false } = {}) => {
     teamName: browseName.value,
     quiet
   })
+  await followStore.loadFollowCounts('team', rankingsStore.browseTeams.map(team => team.id))
 }
 
 const onFilterChange = async () => {
