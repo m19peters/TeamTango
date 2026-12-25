@@ -91,7 +91,14 @@ TeamTango is a comprehensive mobile-first application that connects youth sports
    ```bash
    database/schema.sql
    ```
-   The older files in `database/` are kept for history. New projects should use `database/schema.sql`.
+   That file is the one idempotent setup script. Older setup and migration files are in `database/history/` and are not the setup path.
+
+   To reset app data on the shared project, keep the two test logins, then load the hockey seed:
+   ```bash
+   npm run db:cleanup
+   npm run db:seed
+   ```
+   Cleanup and seed need `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TEST_LOGIN_EMAIL`, `TEST_GUARDIAN_LOGIN`, and `TEST_LOGIN_PASSWORD`. Seeded `@example.com` accounts are created already confirmed and share one password from `SEED_ACCOUNT_PASSWORD`, or from `TEST_LOGIN_PASSWORD` when that extra variable is unset. Do not create those accounts through public signup.
 
 4. **Start Development Server**
    ```bash
@@ -220,7 +227,7 @@ Team create and edit load sport names from the `sports` table. Discover matches 
 INSERT INTO public.sports (name) VALUES ('New Sport')
 ON CONFLICT (name) DO NOTHING;
 ```
-New projects get the current list, including Field Hockey, from `database/schema.sql`. Existing databases can apply `database/add_field_hockey_migration.sql`.
+New projects get the current list, including Field Hockey, from `database/schema.sql`. Existing databases also use `database/schema.sql`.
 
 ### Modifying UI Theme
 Update Tailwind configuration in `tailwind.config.js` or modify CSS custom properties.
