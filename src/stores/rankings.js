@@ -24,6 +24,7 @@ const RANKING_TEAM_SELECT = `
 
 export const useRankingsStore = defineStore('rankings', () => {
   const browseTeams = ref([])
+  const browseTotal = ref(0)
   const ownRanking = ref(null)
   const loading = ref(false)
   const error = ref(null)
@@ -31,14 +32,14 @@ export const useRankingsStore = defineStore('rankings', () => {
   let reloadTimer = null
   let reloadHandler = null
 
-  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', skillLevel = '', quiet = false } = {}) => {
+  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', skillLevel = '', teamName = '', quiet = false } = {}) => {
     if (!quiet) loading.value = true
     error.value = null
 
     try {
       let query = supabase
         .from('teams')
-        .select(RANKING_TEAM_SELECT)
+        .select(RANKING_TEAM_SELECT, { count: 'exact' })
         .eq('status', 'Active')
         .eq('active', true)
 
@@ -46,8 +47,18 @@ export const useRankingsStore = defineStore('rankings', () => {
         query = query.eq('sport_id', sportId)
       }
       if (ageGroup) {
+        query = query.eq('age_group', ageGroup)
+      }
+      if (skillLevel) {
+        query = query.eq('skill_level', skillLevel)
+      }
+      const nameTerm = String(teamName || '').trim()
+      if (nameTerm) {
+        query = query.ilike('name', `%${nameTerm}%`)
+      }
+
+      if (ageGroup) {
         query = query
-          .eq('age_group', ageGroup)
           .order('follower_rank', { ascending: true })
           .order('name', { ascending: true })
       } else {
@@ -55,19 +66,18 @@ export const useRankingsStore = defineStore('rankings', () => {
           .order('follower_count', { ascending: false })
           .order('name', { ascending: true })
       }
-      if (skillLevel) {
-        query = query.eq('skill_level', skillLevel)
-      }
 
-      const { data, error: queryError } = await query
+      const { data, error: queryError, count } = await query.limit(100)
       if (queryError) throw queryError
 
       browseTeams.value = data || []
+      browseTotal.value = count || browseTeams.value.length
       return { data: browseTeams.value, error: null }
     } catch (loadError) {
       console.error('Error loading ranking browse teams:', loadError)
       error.value = loadError
       browseTeams.value = []
+      browseTotal.value = 0
       return { data: [], error: loadError }
     } finally {
       if (!quiet) loading.value = false
@@ -128,6 +138,7 @@ export const useRankingsStore = defineStore('rankings', () => {
 
   const clearRankings = () => {
     browseTeams.value = []
+    browseTotal.value = 0
     ownRanking.value = null
     error.value = null
     unsubscribeFromRankingUpdates()
@@ -135,6 +146,7 @@ export const useRankingsStore = defineStore('rankings', () => {
 
   return {
     browseTeams,
+    browseTotal,
     ownRanking,
     loading,
     error,

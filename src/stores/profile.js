@@ -4,7 +4,7 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 
-const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url'
+const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url, rankings_sport_id, rankings_age_group, rankings_skill_level, rankings_team_name'
 
 export const useProfileStore = defineStore('profile', () => {
   const profile = ref(null)
@@ -109,6 +109,33 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
+  const saveRankingsDefault = async ({ sportId, ageGroup, skillLevel, teamName }) => {
+    if (!authStore.user?.id) return { error: null }
+    const { error } = await supabase
+      .from('user_profiles')
+      .update({
+        rankings_sport_id: sportId || null,
+        rankings_age_group: ageGroup || null,
+        rankings_skill_level: skillLevel || null,
+        rankings_team_name: teamName || null
+      })
+      .eq('id', authStore.user.id)
+    if (error) {
+      console.error('Error saving rankings default:', error)
+      return { error }
+    }
+    if (profile.value) {
+      profile.value = {
+        ...profile.value,
+        rankings_sport_id: sportId || null,
+        rankings_age_group: ageGroup || null,
+        rankings_skill_level: skillLevel || null,
+        rankings_team_name: teamName || null
+      }
+    }
+    return { error: null }
+  }
+
   const savePlayerAvatar = async (playerId, photoFile) => {
     try {
       const avatarUrl = await uploadAvatarFile(photoFile, `players/${playerId}`)
@@ -136,6 +163,7 @@ export const useProfileStore = defineStore('profile', () => {
     displayName,
     loadProfile,
     saveOwnProfile,
+    saveRankingsDefault,
     savePlayerAvatar,
     clearProfile
   }

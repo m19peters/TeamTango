@@ -1,11 +1,11 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0">
+  <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
     <!-- Header -->
-    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
+    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Season Schedule</h1>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Calendar</h1>
             <p class="text-sm text-gray-600 dark:text-gray-300">
               {{ canEditCalendar ? 'Enter games, practices, and other events, and mark host, travel, or unavailable dates' : 'Team schedule for your rostered teams' }}
             </p>
@@ -56,7 +56,7 @@
                 <svg class="w-4 h-4 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
                 </svg>
-                Advanced Filters
+                Filters
               </button>
               <button
                 v-if="canEditCalendar"
@@ -84,7 +84,7 @@
 
     <div v-if="showAdvancedFilters" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Advanced Search</h3>
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Filters</h3>
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
             <label for="event-type-filter" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Event Type</label>
@@ -223,7 +223,7 @@
       <!-- List view -->
       <div v-if="viewMode === 'list'" class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700 mb-6">
         <div class="p-4 border-b border-gray-200 dark:border-slate-700">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event List</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event list</h3>
         </div>
         <div class="p-4">
           <div v-if="listEvents.length === 0" class="text-center py-8">
@@ -265,8 +265,8 @@
                 </p>
                 <p v-if="event.kind === 'game'" class="text-xs text-gray-500 dark:text-gray-400">
                   <span v-if="event.type === 'game'">{{ event.home_or_away === 'away' ? 'Away' : 'Home' }}</span>
-                  <span v-if="event.duration_minutes">{{ event.type === 'game' ? ' · ' : '' }}{{ event.duration_minutes }} min</span>
-                  <span v-if="event.location"> · {{ event.location }}</span>
+                  <span v-if="event.duration_minutes">{{ event.type === 'game' ? ', ' : '' }}{{ event.duration_minutes }} min</span>
+                  <span v-if="event.location">, {{ event.location }}</span>
                 </p>
                 <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
                   {{ formatOutcome(event) }}
@@ -302,7 +302,7 @@
       <!-- Upcoming Events -->
       <div v-if="viewMode === 'calendar'" class="bg-white dark:bg-slate-800 rounded-lg shadow border border-gray-200 dark:border-slate-700">
         <div class="p-4 border-b border-gray-200 dark:border-slate-700">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Upcoming Events and Availability</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Upcoming events and availability</h3>
         </div>
         <div class="p-4">
           <div v-if="upcomingEvents.length === 0" class="text-center py-8">
@@ -345,8 +345,8 @@
                 </p>
                 <p v-if="event.kind === 'game'" class="text-xs text-gray-500 dark:text-gray-400">
                   <span v-if="event.type === 'game'">{{ event.home_or_away === 'away' ? 'Away' : 'Home' }}</span>
-                  <span v-if="event.duration_minutes">{{ event.type === 'game' ? ' · ' : '' }}{{ event.duration_minutes }} min</span>
-                  <span v-if="event.location"> · {{ event.location }}</span>
+                  <span v-if="event.duration_minutes">{{ event.type === 'game' ? ', ' : '' }}{{ event.duration_minutes }} min</span>
+                  <span v-if="event.location">, {{ event.location }}</span>
                 </p>
                 <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
                   {{ formatOutcome(event) }}
@@ -388,7 +388,7 @@
         <div class="px-6 pt-6">
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
-              {{ editingGame ? (recordingOutcome ? 'Record Outcome' : 'Edit Event') : 'Add Event' }}
+              {{ editingGame ? (recordingOutcome ? 'Record outcome' : 'Edit event') : 'Add event' }}
             </h3>
             <button @click="closeGameModal" class="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300">
               <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -470,7 +470,7 @@
             <div class="flex space-x-3 p-6 border-t border-gray-200 dark:border-slate-700">
               <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">Cancel</button>
               <button type="submit" :disabled="loading" class="btn btn-primary flex-1">
-                {{ loading ? 'Saving...' : (recordingOutcome ? 'Save outcome' : (editingGame ? 'Update Event' : 'Add Event')) }}
+                {{ loading ? 'Saving...' : (recordingOutcome ? 'Save outcome' : (editingGame ? 'Update event' : 'Add event')) }}
               </button>
             </div>
           </form>
@@ -483,7 +483,7 @@
         <div class="p-6">
           <div class="flex items-center justify-between mb-6">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
-              {{ editingEvent ? 'Edit Event' : 'Add Availability' }}
+              {{ editingEvent ? 'Edit event' : 'Add availability' }}
             </h3>
             <button 
               @click="closeModal"
@@ -515,7 +515,7 @@
                 <div>
                   <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTeam.name }}</div>
                   <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ viewingAsTeamStore.selectedTeam.sport?.name }} • {{ viewingAsTeamStore.selectedTeam.age_group }}
+                    {{ [viewingAsTeamStore.selectedTeam.sport?.name, viewingAsTeamStore.selectedTeam.age_group].filter(Boolean).join(', ') }}
                   </div>
                 </div>
               </div>
@@ -761,7 +761,7 @@
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-sm w-full shadow-2xl">
         <div class="p-6">
           <div class="flex items-center justify-between mb-4">
-            <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event Details</h3>
+            <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event details</h3>
             <button 
               @click="closeEventDetailModal"
               class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
@@ -1557,7 +1557,7 @@ const formatOutcome = (event) => {
 
 const eventChipLabel = (event) => {
   const outcome = formatOutcome(event)
-  return outcome ? `${event.title || event.type} · ${outcome}` : (event.title || event.type)
+  return outcome ? `${event.title || event.type}, ${outcome}` : (event.title || event.type)
 }
 
 const mapGameEvent = (game, teamName) => {

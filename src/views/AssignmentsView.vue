@@ -19,14 +19,26 @@
 
       <form v-if="showJoin" class="card space-y-3" @submit.prevent="submitJoin">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join a team</h2>
-        <input v-model="joinForm.code" class="input-field" maxlength="12" placeholder="Team ID" required />
-        <select v-model="joinForm.role" class="input-field">
-          <option value="guardian">Guardian</option>
-          <option value="player">Player</option>
-        </select>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="join-team-id">Team ID</label>
+          <input id="join-team-id" v-model="joinForm.code" class="input-field" maxlength="12" required />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="join-role">Role</label>
+          <select id="join-role" v-model="joinForm.role" class="input-field">
+            <option value="guardian">Guardian</option>
+            <option value="player">Player</option>
+          </select>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input v-model="joinForm.firstName" class="input-field" maxlength="100" placeholder="Player first name" />
-          <input v-model="joinForm.lastName" class="input-field" maxlength="100" placeholder="Player last name" />
+          <div>
+            <label class="block text-sm font-medium mb-1" for="join-first-name">Player first name</label>
+            <input id="join-first-name" v-model="joinForm.firstName" class="input-field" maxlength="100" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="join-last-name">Player last name</label>
+            <input id="join-last-name" v-model="joinForm.lastName" class="input-field" maxlength="100" />
+          </div>
         </div>
         <p class="text-sm text-gray-600 dark:text-gray-300">Staff approve the request before the team opens.</p>
         <div class="flex gap-2">
@@ -50,7 +62,7 @@
         </div>
         <div class="min-w-0 flex-1">
           <p class="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">{{ item.name }}</p>
-          <p class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ item.subtitle }}</p>
+          <p v-for="line in item.lines" :key="line" class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ line }}</p>
         </div>
         <span class="text-gray-400">›</span>
       </button>
@@ -116,7 +128,7 @@ const assignments = computed(() => {
       id: team.id,
       name: team.name,
       logo: team.logo_url,
-      subtitle: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean).join(' · ')
+      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
     })
   }
 
@@ -129,7 +141,7 @@ const assignments = computed(() => {
       id: team.id,
       name: team.name,
       logo: team.logo_url,
-      subtitle: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, seasonLabel(team)].filter(Boolean).join(' · ')
+      lines: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, seasonLabel(team)].filter(Boolean)
     })
   }
 
@@ -140,7 +152,7 @@ const assignments = computed(() => {
       id: tournament.id,
       name: tournament.name,
       logo: null,
-      subtitle: `${assignmentStore.roleForTournament(tournament.id) || 'staff'} · tournament`
+      lines: [assignmentStore.roleForTournament(tournament.id) || 'staff', 'Tournament']
     })
   }
 

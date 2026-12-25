@@ -165,7 +165,7 @@
                 >
                   <span class="flex items-center gap-2 min-w-0 text-gray-800 dark:text-gray-100">
                     <UserAvatar :src="user.avatar_url" :name="user.display_name" size="sm" />
-                    <span class="truncate">{{ user.display_name }} · {{ user.relationship }}</span>
+                    <span class="truncate">{{ user.display_name }}, {{ user.relationship }}</span>
                   </span>
                   <div class="flex gap-2 shrink-0">
                     <button type="button" class="btn btn-secondary text-sm px-3 py-1" @click="messageLinkedUser(user)">
@@ -181,7 +181,7 @@
                   :key="invite.id"
                   class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm bg-white dark:bg-slate-800 rounded-md px-3 py-2 border border-gray-200 dark:border-slate-600"
                 >
-                  <span class="text-gray-800 dark:text-gray-100 break-all">{{ invite.email }} · invited</span>
+                  <span class="text-gray-800 dark:text-gray-100 break-all">{{ invite.email }}, invited</span>
                   <div class="flex gap-2">
                     <button type="button" class="btn btn-secondary text-sm px-3 py-1" @click="copySpecificInvite(invite.token)">
                       Copy link

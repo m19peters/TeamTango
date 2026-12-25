@@ -84,6 +84,9 @@ router.beforeEach(async (to, from, next) => {
     const assignmentStore = useAssignmentStore()
     if (!assignmentStore.roles.length) await assignmentStore.loadAll()
     if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
+      viewingAsTeamStore.initializeViewingAsTeam()
+    }
+    if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       next('/assignments')
       return
     }

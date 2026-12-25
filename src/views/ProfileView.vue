@@ -21,7 +21,8 @@
               {{ item.name }}
               <span v-if="item.inactive" class="ml-2 text-xs px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">Inactive</span>
             </p>
-            <p class="text-sm text-gray-500 dark:text-gray-400">{{ item.kind }} · {{ item.role }}</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ item.kind }}</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ item.role }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-secondary text-sm" @click="copyId(item)">Copy ID</button>
@@ -109,7 +110,7 @@ const linkedItems = computed(() => {
       kind: 'team',
       id: team.id,
       name: team.name,
-      role: [assignmentStore.roleForTeam(team.id) || 'member', seasonLabel(team)].filter(Boolean).join(' · '),
+      role: [assignmentStore.roleForTeam(team.id) || 'member', seasonLabel(team)].filter(Boolean).join(', '),
       code: team.join_code || team.id,
       inactive: team.active === false,
       canManageActive: staffRole(team.id)

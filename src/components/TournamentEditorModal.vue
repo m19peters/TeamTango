@@ -2,24 +2,51 @@
   <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[85vh] overflow-y-auto shadow-2xl p-6">
       <div class="flex items-center justify-between mb-6">
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ tournament ? 'Edit Tournament' : 'Add Tournament' }}</h3>
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ tournament ? 'Edit tournament' : 'Add tournament' }}</h3>
         <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
       </div>
       <form class="space-y-4" @submit.prevent="save">
-        <input v-model="form.name" class="input-field" required maxlength="120" placeholder="Tournament name" />
-        <select v-model="form.sportId" class="input-field">
-          <option value="">Sport</option>
-          <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.id">{{ sport.name }}</option>
-        </select>
-        <div class="grid grid-cols-2 gap-3">
-          <input v-model="form.startDate" type="date" required class="input-field" />
-          <input v-model="form.endDate" type="date" required class="input-field" />
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-name">Tournament name</label>
+          <input id="tournament-name" v-model="form.name" class="input-field" required maxlength="120" />
         </div>
-        <input v-model="form.city" class="input-field" placeholder="City" />
-        <input v-model="form.state" class="input-field" placeholder="State" />
-        <input v-model="form.venue" class="input-field" placeholder="Venue" />
-        <textarea v-model="form.registration" class="input-field" rows="2" placeholder="Registration"></textarea>
-        <textarea v-model="form.details" class="input-field" rows="3" placeholder="Details"></textarea>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-sport">Sport</label>
+          <select id="tournament-sport" v-model="form.sportId" class="input-field">
+            <option value="">Choose a sport</option>
+            <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.id">{{ sport.name }}</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium mb-1" for="tournament-start">Start date</label>
+            <input id="tournament-start" v-model="form.startDate" type="date" required class="input-field" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="tournament-end">End date</label>
+            <input id="tournament-end" v-model="form.endDate" type="date" required class="input-field" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-city">City</label>
+          <input id="tournament-city" v-model="form.city" class="input-field" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-state">State</label>
+          <input id="tournament-state" v-model="form.state" class="input-field" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-venue">Venue</label>
+          <input id="tournament-venue" v-model="form.venue" class="input-field" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-registration">Registration</label>
+          <textarea id="tournament-registration" v-model="form.registration" class="input-field" rows="2"></textarea>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1" for="tournament-details">Details</label>
+          <textarea id="tournament-details" v-model="form.details" class="input-field" rows="3"></textarea>
+        </div>
         <label class="flex items-center gap-2 text-sm"><input v-model="form.published" type="checkbox" /> Publish this tournament</label>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>

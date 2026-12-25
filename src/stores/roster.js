@@ -20,6 +20,7 @@ const PUBLIC_TEAM_SELECT = `
   logo_url,
   status,
   active,
+  join_code,
   season,
   season_year,
   sport_details,

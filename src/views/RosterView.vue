@@ -1,6 +1,6 @@
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-20 md:pb-0">
-    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 md:mt-16">
+  <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
+    <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -58,7 +58,7 @@
                         class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
                       >
                         <UserAvatar :src="user.avatar_url" :name="user.display_name" size="sm" />
-                        {{ user.display_name }} · {{ user.relationship }}
+                        {{ user.display_name }}, {{ user.relationship }}
                       </span>
                     </div>
                     <p class="text-xs text-primary-600 dark:text-primary-400 mt-2">View player details</p>
@@ -97,7 +97,7 @@
                 <p class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Teams</p>
                 <label v-for="team in inviteableTeams" :key="team.id" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100 mb-1">
                   <input type="checkbox" :value="team.id" v-model="inviteForm.teamIds" />
-                  {{ team.name }} · {{ team.season }}
+                  {{ team.name }}, {{ team.season }}
                 </label>
               </div>
               <button type="submit" class="btn btn-primary" :disabled="savingInvite">
@@ -118,7 +118,7 @@
               <div v-for="invite in rosterStore.invites" :key="invite.id" class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 dark:border-slate-700 pb-3">
                 <div>
                   <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ invite.email }}</p>
-                  <p class="text-xs text-gray-500">{{ invite.relationship }} · {{ invite.status }}</p>
+                  <p class="text-xs text-gray-500">{{ invite.relationship }}, {{ invite.status }}</p>
                 </div>
                 <div class="flex gap-2">
                   <button

@@ -3,7 +3,7 @@
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
       <div class="p-6">
         <div class="flex items-center justify-between mb-6">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ team ? 'Edit Team' : 'Create New Team' }}</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ team ? 'Edit team' : 'Create new team' }}</h3>
           <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
         </div>
         <form class="space-y-4" @submit.prevent="save">
@@ -12,28 +12,61 @@
             <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="onLogo" />
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <input v-model="form.name" class="input-field" required maxlength="100" placeholder="Team name" />
-            <select v-model="form.sport" class="input-field" required @change="onSportChanged">
-              <option value="">Sport</option>
-              <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.name">{{ sport.name }}</option>
-            </select>
-            <select v-model="form.ageGroup" class="input-field" required :disabled="!form.sport">
-              <option value="">Age group</option>
-              <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
-            </select>
-            <select v-model="form.skillLevel" class="input-field" required :disabled="!form.sport">
-              <option value="">Level</option>
-              <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
-            </select>
-            <input v-model="form.phone" class="input-field" required placeholder="Phone" />
-            <input v-model="form.city" class="input-field" required placeholder="City" />
-            <input v-model="form.state" class="input-field" required placeholder="State/Province" />
-            <input v-model="form.zip" class="input-field" required placeholder="ZIP" />
-            <input v-model="form.homeVenue" class="input-field" required placeholder="Home venue" />
-            <input v-model="form.season" class="input-field" required placeholder="Season" />
-            <select v-model="form.seasonYear" class="input-field" required>
-              <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
-            </select>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-name">Team name</label>
+              <input id="team-name" v-model="form.name" class="input-field" required maxlength="100" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-sport">Sport</label>
+              <select id="team-sport" v-model="form.sport" class="input-field" required @change="onSportChanged">
+                <option value="">Choose a sport</option>
+                <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.name">{{ sport.name }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-age">Age group</label>
+              <select id="team-age" v-model="form.ageGroup" class="input-field" required :disabled="!form.sport">
+                <option value="">Choose an age group</option>
+                <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-level">Level</label>
+              <select id="team-level" v-model="form.skillLevel" class="input-field" required :disabled="!form.sport">
+                <option value="">Choose a level</option>
+                <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-phone">Phone</label>
+              <input id="team-phone" v-model="form.phone" class="input-field" required />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-city">City</label>
+              <input id="team-city" v-model="form.city" class="input-field" required />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-state">State or province</label>
+              <input id="team-state" v-model="form.state" class="input-field" required />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-zip">ZIP</label>
+              <input id="team-zip" v-model="form.zip" class="input-field" required />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-venue">Home venue</label>
+              <input id="team-venue" v-model="form.homeVenue" class="input-field" required />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-season">Season</label>
+              <input id="team-season" v-model="form.season" class="input-field" required />
+            </div>
+            <div>
+              <label class="block text-sm font-medium mb-1" for="team-season-year">Season year</label>
+              <select id="team-season-year" v-model="form.seasonYear" class="input-field" required>
+                <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
+              </select>
+            </div>
           </div>
           <div v-if="sportFields.length" class="space-y-3">
             <div v-for="field in sportFields" :key="field.key">
@@ -51,8 +84,14 @@
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ field.description }}</p>
             </div>
           </div>
-          <textarea v-model="form.venueAddress" class="input-field" rows="2" placeholder="Home venue address"></textarea>
-          <textarea v-model="form.description" class="input-field" rows="3" placeholder="Team description"></textarea>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="team-venue-address">Home venue address</label>
+            <textarea id="team-venue-address" v-model="form.venueAddress" class="input-field" rows="2"></textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="team-description">Team description</label>
+            <textarea id="team-description" v-model="form.description" class="input-field" rows="3"></textarea>
+          </div>
           <fieldset class="space-y-2">
             <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">Does this team require a guardian?</legend>
             <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="true" /> Yes, a guardian is required</label>
