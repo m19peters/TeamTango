@@ -267,6 +267,23 @@ async function upsertTournament(admin, hockeyId, ownerId, spec) {
   return data.id
 }
 
+async function rosterPlayerByJersey(admin, teamId, jersey) {
+  const { data: rosterRow, error: rosterError } = await admin
+    .from('team_roster')
+    .select('player_id')
+    .eq('team_id', teamId)
+    .eq('jersey_number', jersey)
+    .single()
+  if (rosterError) throw rosterError
+  const { data: player, error: playerError } = await admin
+    .from('players')
+    .select('id, first_name, last_name')
+    .eq('id', rosterRow.player_id)
+    .single()
+  if (playerError) throw playerError
+  return { player_id: player.id, first_name: player.first_name, last_name: player.last_name }
+}
+
 async function linkPlayerUser(admin, playerId, userId, relationship) {
   const { data: existing, error: findError } = await admin
     .from('player_users')
@@ -394,15 +411,19 @@ async function main() {
       await upsertRoster(admin, cache, right.id, playerId, '16')
     }
 
-    const firstTeam = orgTeams[0]
-    const { data: firstRoster, error: rosterError } = await admin
-      .from('team_roster')
-      .select('player_id')
-      .eq('team_id', firstTeam.id)
-      .eq('jersey_number', '1')
-      .single()
-    if (rosterError) throw rosterError
-    await linkPlayerUser(admin, firstRoster.player_id, staffIds[org.slug].guardian, 'guardian')
+    for (const team of orgTeams) {
+      const rosterPlayer = await rosterPlayerByJersey(admin, team.id, '1')
+      await linkPlayerUser(admin, rosterPlayer.player_id, staffIds[org.slug].guardian, 'guardian')
+      const loginEmail = slugEmail(`seed.playerlogin.${team.spec.org.slug}.${team.spec.age.toLowerCase()}.${team.spec.level.toLowerCase()}`)
+      const playerUserId = await ensureUser(admin, usersByEmail, {
+        email: loginEmail,
+        password,
+        accountKind: 'player',
+        firstName: rosterPlayer.first_name,
+        lastName: rosterPlayer.last_name
+      })
+      await linkPlayerUser(admin, rosterPlayer.player_id, playerUserId, 'player')
+    }
   }
 
   const strongsvilleFirst = teamsByOrg['strongsville-mustangs'][0]
@@ -412,14 +433,16 @@ async function main() {
     { team_id: strongsvilleFirst.id, user_id: managerTestId },
     { team_id: strongsvilleFirst.id, user_id: managerTestId, role: 'manager' }
   )
-  const { data: strongsvillePlayer, error: strongsvillePlayerError } = await admin
-    .from('team_roster')
-    .select('player_id')
-    .eq('team_id', strongsvilleFirst.id)
-    .eq('jersey_number', '2')
-    .single()
-  if (strongsvillePlayerError) throw strongsvillePlayerError
+  const strongsvillePlayer = await rosterPlayerByJersey(admin, strongsvilleFirst.id, '2')
   await linkPlayerUser(admin, strongsvillePlayer.player_id, guardianTestId, 'guardian')
+  const guardianTestPlayerUserId = await ensureUser(admin, usersByEmail, {
+    email: slugEmail('seed.playerlogin.strongsville-mustangs.8u.aa.guardian-test'),
+    password,
+    accountKind: 'player',
+    firstName: strongsvillePlayer.first_name,
+    lastName: strongsvillePlayer.last_name
+  })
+  await linkPlayerUser(admin, strongsvillePlayer.player_id, guardianTestPlayerUserId, 'player')
 
   let tournamentIndex = 0
   for (const org of ORGANIZATIONS) {
@@ -474,12 +497,19 @@ async function main() {
   }
 
   const sampleManagerEmail = slugEmail('seed.manager.strongsville-mustangs')
+  const samplePlayerEmail = slugEmail('seed.playerlogin.strongsville-mustangs.8u.aa')
   const anon = createAnonClient()
   const { error: signInError } = await anon.auth.signInWithPassword({
     email: sampleManagerEmail,
     password
   })
   if (signInError) throw new Error(`Seed manager sign-in failed: ${signInError.message}`)
+  await anon.auth.signOut()
+  const { error: playerSignInError } = await anon.auth.signInWithPassword({
+    email: samplePlayerEmail,
+    password
+  })
+  if (playerSignInError) throw new Error(`Seed player sign-in failed: ${playerSignInError.message}`)
 
   const summary = {
     teams: await countRows(admin, 'teams'),
@@ -493,6 +523,7 @@ async function main() {
   }
   console.log('Seed complete', summary)
   console.log(`Sample seeded manager: ${sampleManagerEmail}`)
+  console.log(`Sample seeded player: ${samplePlayerEmail}`)
   console.log('Seeded @example.com accounts share one password from SEED_ACCOUNT_PASSWORD or TEST_LOGIN_PASSWORD.')
 }
 
