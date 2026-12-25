@@ -33,7 +33,7 @@ const router = createRouter({
     { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true, needsAssignment: true } },
-    { path: '/rankings', name: 'Rankings', component: RankingsView },
+    { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/tournaments', redirect: '/assignments', meta: { requiresAuth: true } },
