@@ -4,21 +4,23 @@
     <div v-else-if="errorMessage" class="py-8 text-center text-sm text-red-600">{{ errorMessage }}</div>
     <template v-else-if="team">
       <div class="card space-y-3">
-        <div class="flex items-start gap-4">
+        <div class="flex items-start gap-3 sm:gap-4">
           <div class="w-16 h-16 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
             <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover" />
             <span v-else>{{ team.name.charAt(0) }}</span>
           </div>
-          <div class="flex-1 min-w-0">
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ team.name }}</h1>
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+              <h1 class="min-w-0 text-2xl font-bold text-gray-900 dark:text-gray-100 break-words">{{ team.name }}</h1>
+              <div class="shrink-0" data-testid="public-team-page-follow">
+                <FollowButton kind="team" :target-id="team.id" />
+              </div>
+            </div>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ seasonLabel(team) }}</p>
             <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
-          </div>
-          <div data-testid="public-team-page-follow">
-            <FollowButton kind="team" :target-id="team.id" />
           </div>
         </div>
         <p v-if="team.city || team.state" class="text-sm">{{ [team.city, team.state].filter(Boolean).join(', ') }}</p>
