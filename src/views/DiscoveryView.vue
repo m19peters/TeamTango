@@ -122,11 +122,11 @@
       </div>
 
       <div v-else class="bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
-        <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_5rem_6rem_minmax(0,1fr)_5rem_8rem_auto] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
-          <span>Team</span>
+        <div class="hidden xl:grid grid-cols-[minmax(0,1.6fr)_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
+          <span class="min-w-0 truncate">Team</span>
           <span>Age</span>
           <span>Level</span>
-          <span>Place</span>
+          <span class="min-w-0 truncate">Place</span>
           <span>Distance</span>
           <span>Open date</span>
           <span></span>
@@ -137,23 +137,23 @@
           class="border-b border-gray-100 dark:border-slate-700 last:border-b-0 px-4 py-3"
           data-testid="discover-row"
         >
-          <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_5rem_6rem_minmax(0,1fr)_5rem_8rem_auto] gap-3 items-center">
-            <div class="flex items-center gap-3 min-w-0">
+          <div class="hidden xl:grid grid-cols-[minmax(0,1.6fr)_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 items-center">
+            <div class="flex items-center gap-3 min-w-0 overflow-hidden">
               <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
                 <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
                 <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
               </div>
-              <div class="min-w-0">
-                <p class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ team.name }}</p>
+              <div class="min-w-0 overflow-hidden">
+                <p class="font-medium text-gray-900 dark:text-gray-100 truncate" :title="team.name">{{ team.name }}</p>
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
               </div>
             </div>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200 truncate">{{ placeLabel(team) }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ distanceLabel(team) }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200">{{ openDateLabel(team) }}</p>
-            <div class="flex items-center justify-end gap-2">
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.age_group || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.skill_level || '—' }}</p>
+            <p class="min-w-0 text-sm text-gray-700 dark:text-gray-200 truncate" :title="placeLabel(team)">{{ placeLabel(team) }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ distanceLabel(team) }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ openDateLabel(team) }}</p>
+            <div class="flex items-center justify-end gap-2 shrink-0 whitespace-nowrap">
               <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
               <button
                 v-if="getMessageButtonStatus(team)"
@@ -166,18 +166,18 @@
             </div>
           </div>
 
-          <div class="md:hidden space-y-2">
-            <div class="flex items-start gap-3">
+          <div class="xl:hidden space-y-2">
+            <div class="flex items-start gap-3 min-w-0">
               <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
                 <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
                 <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
               </div>
-              <div class="min-w-0">
-                <p class="font-medium text-gray-900 dark:text-gray-100">{{ team.name }}</p>
+              <div class="min-w-0 overflow-hidden">
+                <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ team.name }}</p>
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group || team.sport?.name }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ placeLabel(team) }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.age_group || team.sport?.name }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.skill_level }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ placeLabel(team) }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300">{{ distanceLabel(team) }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300">{{ openDateLabel(team) }}</p>
               </div>
