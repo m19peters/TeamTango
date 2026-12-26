@@ -72,8 +72,13 @@ export const useScheduleStore = defineStore('schedule', () => {
       let opponentScore = null
 
       if (eventType === 'game') {
-        if (!gameData.opponentName?.trim()) throw new Error('Opponent name is required')
-        opponentName = gameData.opponentName.trim()
+        const creating = Boolean(gameData.createUnofficial)
+        const opponentNameValue = creating
+          ? (gameData.createName || gameData.opponentName || '').trim()
+          : (gameData.opponentName || '').trim()
+        if (!gameData.opponentTeamId && !creating) throw new Error('Choose an opponent or create a team')
+        if (creating && !opponentNameValue) throw new Error('Opponent name is required')
+        opponentName = opponentNameValue
         homeOrAway = gameData.homeOrAway === 'away' ? 'away' : 'home'
         if (!isBlank(gameData.outcome)) {
           if (!OUTCOMES.includes(gameData.outcome)) throw new Error('Outcome must be win, loss, or tie')
@@ -83,6 +88,35 @@ export const useScheduleStore = defineStore('schedule', () => {
         opponentScore = parseOptionalScore(gameData.opponentScore, 'Opponent score')
         if (!outcome && teamScore != null && opponentScore != null) {
           outcome = teamScore > opponentScore ? 'win' : (teamScore < opponentScore ? 'loss' : 'tie')
+        }
+
+        const { data, error } = await supabase.rpc('save_mapped_game', {
+          p_team_id: teamId,
+          p_team_game_id: gameId,
+          p_date: gameData.date,
+          p_time: gameData.time || null,
+          p_opponent_team_id: creating ? null : gameData.opponentTeamId,
+          p_create_unofficial: creating,
+          p_opponent_name: opponentName,
+          p_contact_email: creating ? (gameData.contactEmail || null) : null,
+          p_home_or_away: homeOrAway,
+          p_duration_minutes: durationMinutes,
+          p_location: gameData.location?.trim() || null,
+          p_notes: gameData.notes?.trim() || null,
+          p_outcome: outcome,
+          p_team_score: teamScore,
+          p_opponent_score: opponentScore
+        })
+        if (error) throw error
+
+        await loadTeamSchedule(teamId)
+        const savedGame = data?.game || data
+        const saved = gameId ? 'Event Updated' : 'Event Added'
+        notificationStore.success(saved, `${scheduledEventLabel(savedGame)} is on the schedule.`)
+        return {
+          data: savedGame,
+          inviteToken: data?.invite_token || null,
+          error: null
         }
       } else {
         title = (gameData.title || '').trim() || (eventType === 'practice' ? 'Practice' : '')
@@ -116,11 +150,11 @@ export const useScheduleStore = defineStore('schedule', () => {
       await loadTeamSchedule(teamId)
       const saved = gameId ? 'Event Updated' : 'Event Added'
       notificationStore.success(saved, `${scheduledEventLabel(data)} is on the schedule.`)
-      return { data, error: null }
+      return { data, inviteToken: null, error: null }
     } catch (error) {
       console.error('Error saving scheduled event:', error)
       notificationStore.error('Event Save Failed', error.message)
-      return { data: null, error }
+      return { data: null, inviteToken: null, error }
     }
   }
 
@@ -144,10 +178,13 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
+  const opponentInviteLink = (token) => `${window.location.origin}/opponent-invite/${token}`
+
   return {
     games,
     loadTeamSchedule,
     saveGame,
-    deleteGame
+    deleteGame,
+    opponentInviteLink
   }
 })

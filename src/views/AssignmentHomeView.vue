@@ -26,6 +26,10 @@
       </template>
 
       <template v-else-if="team">
+        <div v-if="team.listing_status === 'unofficial'" class="card space-y-3 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="unofficial-assignment-warning">
+          <p class="text-sm text-amber-900 dark:text-amber-100">This unofficial team must be resolved before it can rank, appear in Discover, or take a public page.</p>
+          <router-link to="/assignments" class="btn btn-primary text-sm inline-flex">Resolve teams</router-link>
+        </div>
         <div class="card space-y-3">
           <div class="flex items-start gap-4">
             <div class="w-16 h-16 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold">
@@ -46,12 +50,12 @@
           <p class="text-sm">{{ team.city }}, {{ team.state }}</p>
           <p v-if="team.home_venue" class="text-sm">{{ team.home_venue }}</p>
           <p v-if="team.description" class="text-sm">{{ team.description }}</p>
-          <p v-if="rankingReady" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-ranking">
+          <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-ranking">
             <span data-testid="team-page-rank">{{ teamRankLabel }}</span>
           </p>
-          <p v-if="rankingReady" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-followers">{{ teamFollowerLabel }}</p>
-          <p v-else class="text-sm text-gray-500" data-testid="team-page-ranking-loading">Loading rank...</p>
-          <p class="text-xs text-gray-400" data-testid="team-page-id">Team ID {{ team.join_code }}</p>
+          <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-followers">{{ teamFollowerLabel }}</p>
+          <p v-else-if="team.listing_status !== 'unofficial'" class="text-sm text-gray-500" data-testid="team-page-ranking-loading">Loading rank...</p>
+          <p v-if="team.listing_status !== 'unofficial'" class="text-xs text-gray-400" data-testid="team-page-id">Team ID {{ team.join_code }}</p>
         </div>
 
         <div class="card space-y-4">

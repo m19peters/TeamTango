@@ -934,6 +934,11 @@ const toggleNewTeamsOnly = () => {
 
 // Load teams with filtering and sorting
 const loadTeams = async () => {
+  if (viewingAsTeamStore.selectedTeam?.listing_status === 'unofficial') {
+    teams.value = []
+    loading.value = false
+    return
+  }
   try {
     loading.value = true
     

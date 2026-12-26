@@ -3,7 +3,7 @@
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
       <div class="p-6">
         <div class="flex items-center justify-between mb-6">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ team ? 'Edit team' : 'Create new team' }}</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ title || (team ? 'Edit team' : 'Create new team') }}</h3>
           <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
         </div>
         <form class="space-y-4" @submit.prevent="save">
@@ -115,7 +115,9 @@ import { getSportDetailFields } from '../data/sportDetailFields.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
 
 const props = defineProps({
-  team: { type: Object, default: null }
+  team: { type: Object, default: null },
+  deferSave: { type: Boolean, default: false },
+  title: { type: String, default: '' }
 })
 const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()
@@ -165,6 +167,11 @@ const save = async () => {
   const payload = {
     ...form,
     sport_id: sport?.id
+  }
+  if (props.deferSave) {
+    saving.value = false
+    emit('saved', payload)
+    return
   }
   const result = props.team
     ? await teamStore.updateTeam(props.team.id, payload)

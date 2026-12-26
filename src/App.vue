@@ -70,7 +70,9 @@ const assignmentNav = computed(() => {
     ]
   }
   const items = [{ to: '/home', label: 'Home' }]
-  if (assignmentStore.isStaff) items.push({ to: '/discovery', label: 'Discover' })
+  if (assignmentStore.isStaff && viewingAsTeamStore.selectedTeam?.listing_status !== 'unofficial') {
+    items.push({ to: '/discovery', label: 'Discover' })
+  }
   items.push({ to: '/roster', label: 'Roster' }, { to: '/calendar', label: 'Calendar' }, { to: '/messages', label: 'Messages' })
   return items
 })
