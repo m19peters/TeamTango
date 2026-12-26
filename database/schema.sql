@@ -7232,6 +7232,60 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.ensure_resolved_team_calendar_rows(p_team_id UUID)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  inserted INTEGER := 0;
+BEGIN
+  INSERT INTO public.team_games (
+    team_id, date, time, event_type, opponent_name, opponent_team_id, game_id,
+    location, home_or_away, duration_minutes
+  )
+  SELECT
+    p_team_id,
+    src.date,
+    src.time,
+    'game',
+    left(scheduler.name, 100),
+    src.team_id,
+    src.game_id,
+    src.location,
+    CASE src.home_or_away
+      WHEN 'home' THEN 'away'
+      WHEN 'away' THEN 'home'
+      ELSE NULL
+    END,
+    src.duration_minutes
+  FROM public.team_games src
+  JOIN public.teams scheduler ON scheduler.id = src.team_id
+  WHERE src.event_type = 'game'
+    AND src.opponent_team_id = p_team_id
+    AND src.team_id <> p_team_id
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.team_games existing
+      WHERE existing.team_id = p_team_id
+        AND existing.event_type = 'game'
+        AND existing.opponent_team_id = src.team_id
+        AND existing.date = src.date
+        AND (
+          (src.game_id IS NOT NULL AND existing.game_id IS NOT DISTINCT FROM src.game_id)
+          OR (
+            (existing.game_id IS NULL OR src.game_id IS NULL OR existing.game_id = src.game_id)
+            AND (src.time IS NULL OR existing.time IS NULL OR src.time = existing.time)
+          )
+        )
+    );
+
+  GET DIAGNOSTICS inserted = ROW_COUNT;
+  RETURN inserted;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.resolve_unofficial_team(
   p_stub_id UUID,
   p_target_id UUID,
@@ -7358,6 +7412,7 @@ BEGIN
   WHERE official.id = surviving
     AND tg.opponent_team_id = surviving;
 
+  PERFORM public.ensure_resolved_team_calendar_rows(surviving);
   PERFORM public.rematch_games_for_team(surviving);
   RETURN surviving;
 END;
@@ -7526,6 +7581,7 @@ REVOKE ALL ON FUNCTION public.match_calendar_game(UUID) FROM PUBLIC, anon, authe
 REVOKE ALL ON FUNCTION public.sync_shared_game_result(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rewrite_team_reference(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rematch_games_for_team(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ensure_resolved_team_calendar_rows(UUID) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.lookup_opponents(UUID, TEXT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
