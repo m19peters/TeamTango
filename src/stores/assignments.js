@@ -177,6 +177,7 @@ export const useAssignmentStore = defineStore('assignments', () => {
     loading.value = true
     try {
       await supabase.rpc('claim_pending_staff_invites')
+      await supabase.rpc('claim_pending_opponent_invites')
       await Promise.all([
         loadRoles(),
         loadHides(),

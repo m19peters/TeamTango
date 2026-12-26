@@ -384,7 +384,7 @@
 
     <!-- Add/Edit Game Modal -->
     <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md md:max-w-lg w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
         <div class="px-6 pt-6">
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
@@ -408,10 +408,27 @@
               </select>
             </div>
             <div v-if="gameForm.eventType === 'game'">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Opponent</label>
-              <input v-model="gameForm.opponentName" type="text" required maxlength="100" class="input-field" placeholder="Opponent team name" :disabled="recordingOutcome" />
+              <OpponentLookup
+                :team-id="viewingAsTeamStore.selectedTeamId"
+                :query="gameForm.opponentName"
+                :selected-team="selectedOpponent"
+                :creating="creatingOpponent"
+                :create-name="gameForm.createName"
+                :create-email="gameForm.contactEmail"
+                :disabled="recordingOutcome"
+                @update:query="gameForm.opponentName = $event"
+                @update:create-name="gameForm.createName = $event"
+                @update:create-email="gameForm.contactEmail = $event"
+                @select="onOpponentSelected"
+                @create="onCreateOpponent"
+              />
             </div>
-            <div v-else>
+            <div v-if="inviteLink" class="rounded-lg border border-gray-200 dark:border-slate-600 p-3 space-y-2" data-testid="opponent-invite-link">
+              <p class="text-sm text-gray-700 dark:text-gray-200">Share this invite link. TeamTango does not send the email.</p>
+              <p class="text-xs break-all text-gray-700 dark:text-gray-200">{{ inviteLink }}</p>
+              <button type="button" class="btn btn-secondary text-sm" data-testid="copy-opponent-invite" @click="copyInviteLink">Copy link</button>
+            </div>
+            <div v-if="gameForm.eventType !== 'game'">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Title</label>
               <input v-model="gameForm.title" type="text" :required="gameForm.eventType === 'other'" maxlength="120" class="input-field" :placeholder="gameForm.eventType === 'practice' ? 'Practice' : 'Event title'" />
             </div>
@@ -468,8 +485,8 @@
             </div>
             </div>
             <div class="flex space-x-3 p-6 border-t border-gray-200 dark:border-slate-700">
-              <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">Cancel</button>
-              <button type="submit" :disabled="loading" class="btn btn-primary flex-1">
+              <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">{{ inviteLink ? 'Done' : 'Cancel' }}</button>
+              <button v-if="!inviteLink" type="submit" :disabled="loading" class="btn btn-primary flex-1">
                 {{ loading ? 'Saving...' : (recordingOutcome ? 'Save outcome' : (editingGame ? 'Update event' : 'Add event')) }}
               </button>
             </div>
@@ -899,6 +916,7 @@ import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ScheduleExportModal from '../components/ScheduleExportModal.vue'
 import LocationSearch from '../components/LocationSearch.vue'
+import OpponentLookup from '../components/OpponentLookup.vue'
 import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
@@ -934,6 +952,10 @@ const gameForm = reactive({
   eventType: 'game',
   title: '',
   opponentName: '',
+  opponentTeamId: '',
+  createUnofficial: false,
+  createName: '',
+  contactEmail: '',
   date: '',
   time: '',
   homeOrAway: 'home',
@@ -944,6 +966,9 @@ const gameForm = reactive({
   teamScore: '',
   opponentScore: ''
 })
+const selectedOpponent = ref(null)
+const creatingOpponent = ref(false)
+const inviteLink = ref('')
 
 // Use teams from store
 const teams = computed(() => teamStore.userTeams)
@@ -1222,6 +1247,10 @@ const resetGameForm = () => {
   gameForm.eventType = 'game'
   gameForm.title = ''
   gameForm.opponentName = ''
+  gameForm.opponentTeamId = ''
+  gameForm.createUnofficial = false
+  gameForm.createName = ''
+  gameForm.contactEmail = ''
   gameForm.date = getTodayDate()
   gameForm.time = ''
   gameForm.homeOrAway = 'home'
@@ -1231,6 +1260,32 @@ const resetGameForm = () => {
   gameForm.outcome = ''
   gameForm.teamScore = ''
   gameForm.opponentScore = ''
+  selectedOpponent.value = null
+  creatingOpponent.value = false
+  inviteLink.value = ''
+}
+
+const onOpponentSelected = (team) => {
+  selectedOpponent.value = team
+  creatingOpponent.value = false
+  gameForm.createUnofficial = false
+  gameForm.opponentTeamId = team?.id || ''
+  if (team?.name) gameForm.opponentName = team.name
+}
+
+const onCreateOpponent = () => {
+  creatingOpponent.value = true
+  selectedOpponent.value = null
+  gameForm.createUnofficial = true
+  gameForm.opponentTeamId = ''
+  gameForm.createName = gameForm.opponentName || gameForm.createName
+  gameForm.opponentName = ''
+}
+
+const copyInviteLink = async () => {
+  if (!inviteLink.value) return
+  await navigator.clipboard.writeText(inviteLink.value)
+  notificationStore.success('Copied', 'Invite link copied.')
 }
 
 const toggleAddMenu = () => {
@@ -1275,11 +1330,13 @@ const closeExportModal = () => {
   showExportModal.value = false
 }
 
-const closeGameModal = () => {
+const closeGameModal = async () => {
+  const shouldReload = Boolean(inviteLink.value)
   showGameModal.value = false
   editingGame.value = null
   recordingOutcome.value = false
   resetGameForm()
+  if (shouldReload) await loadTeamCalendar()
 }
 
 const fillScheduledForm = (event) => {
@@ -1287,6 +1344,15 @@ const fillScheduledForm = (event) => {
   gameForm.eventType = event.event_type || event.type || 'game'
   gameForm.title = event.title_raw || (event.type === 'practice' || event.type === 'other' ? (event.title || '') : '')
   gameForm.opponentName = event.opponent_name || ''
+  gameForm.opponentTeamId = event.opponent_team_id || ''
+  gameForm.createUnofficial = false
+  gameForm.createName = ''
+  gameForm.contactEmail = ''
+  selectedOpponent.value = event.opponent_team_id
+    ? { id: event.opponent_team_id, name: event.opponent_name, listing_status: 'unofficial' }
+    : null
+  creatingOpponent.value = false
+  inviteLink.value = ''
   gameForm.date = event.date || ''
   gameForm.time = event.time && event.time.length >= 5 ? event.time.slice(0, 5) : (event.time || '')
   gameForm.homeOrAway = event.home_or_away === 'away' ? 'away' : 'home'
@@ -1314,7 +1380,12 @@ const saveGame = async () => {
   const result = await scheduleStore.saveGame(teamId, gameForm, editingGame.value?.id || null)
   loading.value = false
   if (!result.error) {
-    closeGameModal()
+    if (result.inviteToken) {
+      inviteLink.value = scheduleStore.opponentInviteLink(result.inviteToken)
+      await loadTeamCalendar()
+      return
+    }
+    await closeGameModal()
     await loadTeamCalendar()
   }
 }

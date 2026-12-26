@@ -15,6 +15,7 @@ import MessageView from './views/MessageView.vue'
 import RosterView from './views/RosterView.vue'
 import RankingsView from './views/RankingsView.vue'
 import InviteView from './views/InviteView.vue'
+import OpponentInviteView from './views/OpponentInviteView.vue'
 
 import { useAuthStore } from './stores/auth.js'
 import { useAssignmentStore } from './stores/assignments.js'
@@ -35,6 +36,7 @@ const router = createRouter({
     { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
+    { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
     { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/tournaments', redirect: '/assignments', meta: { requiresAuth: true } },
     { path: '/dashboard', redirect: '/assignments', meta: { requiresAuth: true } },

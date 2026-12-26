@@ -33,6 +33,7 @@ const PUBLIC_TEAM_COLUMNS = `
   sport_details,
   join_code,
   requires_guardian,
+  listing_status,
   created_at,
   updated_at
 `
@@ -296,6 +297,7 @@ export const useTeamStore = defineStore('teams', () => {
         requires_guardian: teamData.requiresGuardian !== false,
         requires_guardian_confirmed: true,
         status: 'Active',
+        listing_status: 'official',
         // Add geocoding results
         latitude: geocodeResult.latitude,
         longitude: geocodeResult.longitude,
@@ -1074,6 +1076,7 @@ export const useTeamStore = defineStore('teams', () => {
         .neq('user_id', authStore.user?.id) // Don't show own teams
         .eq('status', 'Active')
         .eq('active', true) // Only show active teams
+        .eq('listing_status', 'official')
 
       if (availabilityTeamIds) {
         query = query.in('id', availabilityTeamIds)
@@ -1236,6 +1239,7 @@ export const useTeamStore = defineStore('teams', () => {
         .neq('user_id', authStore.user?.id)
         .eq('status', 'Active')
         .eq('active', true)
+        .eq('listing_status', 'official')
 
       if (tournament.sport_id) {
         query = query.eq('sport_id', tournament.sport_id)

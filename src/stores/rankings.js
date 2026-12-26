@@ -19,6 +19,7 @@ const RANKING_TEAM_SELECT = `
   season_year,
   follower_count,
   follower_rank,
+  listing_status,
   sport:sports(*)
 `
 
@@ -42,6 +43,7 @@ export const useRankingsStore = defineStore('rankings', () => {
         .select(RANKING_TEAM_SELECT, { count: 'exact' })
         .eq('status', 'Active')
         .eq('active', true)
+        .eq('listing_status', 'official')
 
       if (sportId) {
         query = query.eq('sport_id', sportId)

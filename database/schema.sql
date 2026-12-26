@@ -51,11 +51,14 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
 
 CREATE TABLE IF NOT EXISTS public.teams (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
   name VARCHAR(100) NOT NULL,
   sport_id UUID REFERENCES public.sports(id),
   age_group VARCHAR(40),
-  skill_level VARCHAR(40) NOT NULL,
+  skill_level VARCHAR(40),
+  listing_status VARCHAR(20) NOT NULL DEFAULT 'official'
+    CHECK (listing_status IN ('official', 'unofficial')),
+  created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   phone VARCHAR(20),
   city VARCHAR(50),
   state VARCHAR(100),
@@ -86,8 +89,44 @@ CREATE TABLE IF NOT EXISTS public.teams (
     )
   ),
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  CONSTRAINT teams_official_fields_check CHECK (
+    listing_status = 'unofficial'
+    OR (user_id IS NOT NULL AND skill_level IS NOT NULL)
+  )
 );
+
+ALTER TABLE public.teams
+  ADD COLUMN IF NOT EXISTS listing_status VARCHAR(20) NOT NULL DEFAULT 'official';
+
+ALTER TABLE public.teams
+  ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+
+ALTER TABLE public.teams
+  ALTER COLUMN user_id DROP NOT NULL;
+
+ALTER TABLE public.teams
+  ALTER COLUMN skill_level DROP NOT NULL;
+
+ALTER TABLE public.teams
+  DROP CONSTRAINT IF EXISTS teams_listing_status_check;
+
+ALTER TABLE public.teams
+  ADD CONSTRAINT teams_listing_status_check
+  CHECK (listing_status IN ('official', 'unofficial'));
+
+ALTER TABLE public.teams
+  DROP CONSTRAINT IF EXISTS teams_official_fields_check;
+
+ALTER TABLE public.teams
+  ADD CONSTRAINT teams_official_fields_check CHECK (
+    listing_status = 'unofficial'
+    OR (user_id IS NOT NULL AND skill_level IS NOT NULL)
+  );
+
+UPDATE public.teams
+SET listing_status = 'official'
+WHERE listing_status IS NULL OR listing_status = '';
 
 -- ---------------------------------------------------------------------------
 -- Availability
@@ -118,6 +157,8 @@ CREATE TABLE IF NOT EXISTS public.team_games (
   event_type VARCHAR(20) NOT NULL DEFAULT 'game' CHECK (event_type IN ('game', 'practice', 'other')),
   title VARCHAR(120),
   opponent_name VARCHAR(100),
+  opponent_team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL,
+  game_id UUID,
   location VARCHAR(200),
   notes TEXT,
   home_or_away VARCHAR(10) CHECK (home_or_away IS NULL OR home_or_away IN ('home', 'away')),
@@ -637,6 +678,7 @@ AS $$
   LEFT JOIN public.sports s ON s.id = t.sport_id
   WHERE t.active = TRUE
     AND t.status = 'Active'
+    AND t.listing_status = 'official'
     AND t.latitude IS NOT NULL
     AND t.longitude IS NOT NULL
     AND (user_id_to_exclude IS NULL OR t.user_id <> user_id_to_exclude)
@@ -4309,6 +4351,7 @@ WHERE requires_guardian_confirmed = FALSE;
 INSERT INTO public.team_staff (team_id, user_id, role)
 SELECT id, user_id, 'manager'
 FROM public.teams
+WHERE user_id IS NOT NULL
 ON CONFLICT (team_id, user_id) DO NOTHING;
 
 INSERT INTO public.tournament_staff (tournament_id, user_id, role)
@@ -4363,9 +4406,11 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  INSERT INTO public.team_staff (team_id, user_id, role)
-  VALUES (NEW.id, NEW.user_id, 'manager')
-  ON CONFLICT (team_id, user_id) DO NOTHING;
+  IF NEW.user_id IS NOT NULL THEN
+    INSERT INTO public.team_staff (team_id, user_id, role)
+    VALUES (NEW.id, NEW.user_id, 'manager')
+    ON CONFLICT (team_id, user_id) DO NOTHING;
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -4659,7 +4704,8 @@ AS $$
   FROM public.teams t
   LEFT JOIN public.sports s ON s.id = t.sport_id
   WHERE t.join_code = upper(trim(code_text))
-    AND t.active = TRUE;
+    AND t.active = TRUE
+    AND t.listing_status = 'official';
 $$;
 
 CREATE OR REPLACE FUNCTION public.request_team_join(
@@ -4687,7 +4733,8 @@ BEGIN
   SELECT * INTO team_row
   FROM public.teams
   WHERE join_code = upper(trim(code_text))
-    AND active = TRUE;
+    AND active = TRUE
+    AND listing_status = 'official';
 
   IF team_row.id IS NULL THEN
     RAISE EXCEPTION 'No active team uses that ID';
@@ -5433,7 +5480,11 @@ BEGIN
   SET follower_rank = NULL
   WHERE sport_id = p_sport_id
     AND age_group = p_age_group
-    AND (active IS DISTINCT FROM TRUE OR status IS DISTINCT FROM 'Active')
+    AND (
+      active IS DISTINCT FROM TRUE
+      OR status IS DISTINCT FROM 'Active'
+      OR listing_status IS DISTINCT FROM 'official'
+    )
     AND follower_rank IS NOT NULL;
 
   WITH ranked AS (
@@ -5447,6 +5498,7 @@ BEGIN
       AND age_group = p_age_group
       AND active = TRUE
       AND status = 'Active'
+      AND listing_status = 'official'
   )
   UPDATE public.teams AS teams
   SET follower_rank = ranked.next_rank
@@ -5471,6 +5523,7 @@ BEGIN
     AND (
       active IS DISTINCT FROM TRUE
       OR status IS DISTINCT FROM 'Active'
+      OR listing_status IS DISTINCT FROM 'official'
       OR sport_id IS NULL
       OR age_group IS NULL
       OR age_group = ''
@@ -5570,7 +5623,8 @@ BEGIN
      OR OLD.age_group IS DISTINCT FROM NEW.age_group
      OR OLD.name IS DISTINCT FROM NEW.name
      OR OLD.status IS DISTINCT FROM NEW.status
-     OR OLD.active IS DISTINCT FROM NEW.active THEN
+     OR OLD.active IS DISTINCT FROM NEW.active
+     OR OLD.listing_status IS DISTINCT FROM NEW.listing_status THEN
     PERFORM public.refresh_team_follower_ranks(OLD.sport_id, OLD.age_group);
     IF NEW.sport_id IS DISTINCT FROM OLD.sport_id
        OR NEW.age_group IS DISTINCT FROM OLD.age_group THEN
@@ -5590,7 +5644,7 @@ EXECUTE FUNCTION public.sync_team_follower_count();
 
 DROP TRIGGER IF EXISTS teams_sync_follower_rank_pool ON public.teams;
 CREATE TRIGGER teams_sync_follower_rank_pool
-AFTER INSERT OR UPDATE OF name, sport_id, age_group, status, active ON public.teams
+AFTER INSERT OR UPDATE OF name, sport_id, age_group, status, active, listing_status ON public.teams
 FOR EACH ROW
 EXECUTE FUNCTION public.sync_team_follower_rank_pool();
 
@@ -5858,6 +5912,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Team not found';
   END IF;
+  IF viewing.listing_status IS DISTINCT FROM 'official' THEN
+    RAISE EXCEPTION 'Unofficial teams are not listed in Discover';
+  END IF;
 
   SELECT EXISTS (
     SELECT 1
@@ -6013,6 +6070,7 @@ BEGIN
       ) overlap ON TRUE
       WHERE t.active = TRUE
         AND t.status = 'Active'
+        AND t.listing_status = 'official'
         AND t.user_id <> auth.uid()
         AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
         AND (NULLIF(p_age_group, '') IS NULL OR t.age_group = p_age_group)
@@ -6201,6 +6259,7 @@ BEGIN
     ) dates ON dates.available_dates IS NOT NULL
     WHERE t.active = TRUE
       AND t.status = 'Active'
+      AND t.listing_status = 'official'
       AND t.user_id <> auth.uid()
       AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
       AND (NULLIF(p_age_group, '') IS NULL OR t.age_group = p_age_group)
@@ -6246,3 +6305,1235 @@ GRANT EXECUTE ON FUNCTION public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PREC
 
 REVOKE ALL ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT) TO authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Opponent team mapping: unofficial teams, shared games, invites, resolve.
+-- Safe to re-run. Does not wipe team, tournament, or account data.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS opponent_team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL;
+
+ALTER TABLE public.team_games
+  ADD COLUMN IF NOT EXISTS game_id UUID;
+
+CREATE TABLE IF NOT EXISTS public.games (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  sport_id UUID REFERENCES public.sports(id) NOT NULL,
+  season VARCHAR(80) NOT NULL,
+  season_year INTEGER NOT NULL CHECK (season_year BETWEEN 2000 AND 2100),
+  team_a_id UUID REFERENCES public.teams(id) ON DELETE RESTRICT NOT NULL,
+  team_b_id UUID REFERENCES public.teams(id) ON DELETE RESTRICT NOT NULL,
+  game_date DATE NOT NULL,
+  game_time TIME,
+  home_team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL,
+  team_a_score INTEGER CHECK (team_a_score IS NULL OR team_a_score >= 0),
+  team_b_score INTEGER CHECK (team_b_score IS NULL OR team_b_score >= 0),
+  result VARCHAR(10) CHECK (result IS NULL OR result IN ('team_a', 'team_b', 'tie')),
+  result_status VARCHAR(20) NOT NULL DEFAULT 'none'
+    CHECK (result_status IN ('none', 'recorded', 'disputed')),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  CONSTRAINT games_distinct_teams CHECK (team_a_id <> team_b_id),
+  CONSTRAINT games_ordered_teams CHECK (team_a_id < team_b_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.opponent_invites (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  token UUID DEFAULT gen_random_uuid() NOT NULL UNIQUE,
+  invited_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  scheduling_team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL,
+  game_id UUID REFERENCES public.games(id) ON DELETE SET NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'accepted', 'cancelled')),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'team_games_game_id_fkey'
+  ) THEN
+    ALTER TABLE public.team_games
+      ADD CONSTRAINT team_games_game_id_fkey
+      FOREIGN KEY (game_id) REFERENCES public.games(id) ON DELETE SET NULL;
+  END IF;
+END;
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_team_games_opponent_team_id ON public.team_games(opponent_team_id);
+CREATE INDEX IF NOT EXISTS idx_team_games_game_id ON public.team_games(game_id);
+CREATE INDEX IF NOT EXISTS idx_games_pair_date ON public.games(team_a_id, team_b_id, game_date);
+CREATE INDEX IF NOT EXISTS idx_games_sport_season ON public.games(sport_id, season, season_year);
+CREATE INDEX IF NOT EXISTS idx_opponent_invites_email ON public.opponent_invites (lower(email));
+CREATE INDEX IF NOT EXISTS idx_opponent_invites_team ON public.opponent_invites(team_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_opponent_invites_pending_team
+  ON public.opponent_invites(team_id)
+  WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_teams_lookup_scope
+  ON public.teams (sport_id, season, season_year, age_group, listing_status);
+
+DROP TRIGGER IF EXISTS update_games_updated_at ON public.games;
+CREATE TRIGGER update_games_updated_at
+BEFORE UPDATE ON public.games
+FOR EACH ROW
+EXECUTE FUNCTION public.update_updated_at_column();
+
+CREATE OR REPLACE FUNCTION public.normalize_team_name(p_name TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT lower(btrim(COALESCE(p_name, '')));
+$$;
+
+CREATE OR REPLACE FUNCTION public.ordered_team_ids(p_left UUID, p_right UUID, OUT team_a UUID, OUT team_b UUID)
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+BEGIN
+  IF p_left < p_right THEN
+    team_a := p_left;
+    team_b := p_right;
+  ELSE
+    team_a := p_right;
+    team_b := p_left;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.lookup_opponents(
+  p_team_id UUID,
+  p_query TEXT DEFAULT '',
+  p_all_ages BOOLEAN DEFAULT FALSE
+)
+RETURNS TABLE (
+  id UUID,
+  name VARCHAR,
+  age_group VARCHAR,
+  skill_level VARCHAR,
+  season VARCHAR,
+  season_year INTEGER,
+  sport VARCHAR,
+  listing_status VARCHAR
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  query_text TEXT := btrim(COALESCE(p_query, ''));
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to look up opponents';
+  END IF;
+  IF NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Only team staff can look up opponents';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE teams.id = p_team_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    t.id,
+    t.name,
+    t.age_group,
+    t.skill_level,
+    t.season,
+    t.season_year,
+    s.name,
+    t.listing_status
+  FROM public.teams t
+  LEFT JOIN public.sports s ON s.id = t.sport_id
+  WHERE t.id <> viewing.id
+    AND t.active = TRUE
+    AND t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+    AND t.season IS NOT DISTINCT FROM viewing.season
+    AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+    AND (p_all_ages OR t.age_group IS NOT DISTINCT FROM viewing.age_group)
+    AND (
+      query_text = ''
+      OR t.name ILIKE '%' || query_text || '%'
+    )
+  ORDER BY
+    CASE WHEN public.normalize_team_name(t.name) = public.normalize_team_name(query_text) THEN 0 ELSE 1 END,
+    t.listing_status ASC,
+    t.name ASC
+  LIMIT 25;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.find_or_create_unofficial_opponent(
+  p_scheduler_id UUID,
+  p_name TEXT
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  existing_id UUID;
+  created_id UUID;
+  clean_name TEXT := btrim(COALESCE(p_name, ''));
+BEGIN
+  IF clean_name = '' THEN
+    RAISE EXCEPTION 'Opponent name is required';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE id = p_scheduler_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  SELECT t.id INTO existing_id
+  FROM public.teams t
+  WHERE t.active = TRUE
+    AND t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+    AND t.season IS NOT DISTINCT FROM viewing.season
+    AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+    AND t.age_group IS NOT DISTINCT FROM viewing.age_group
+    AND public.normalize_team_name(t.name) = public.normalize_team_name(clean_name)
+  ORDER BY CASE WHEN t.listing_status = 'official' THEN 0 ELSE 1 END, t.created_at ASC
+  LIMIT 1;
+
+  IF existing_id IS NOT NULL THEN
+    RETURN existing_id;
+  END IF;
+
+  INSERT INTO public.teams (
+    user_id,
+    name,
+    sport_id,
+    age_group,
+    skill_level,
+    listing_status,
+    created_by,
+    season,
+    season_year,
+    status,
+    active
+  ) VALUES (
+    NULL,
+    clean_name,
+    viewing.sport_id,
+    viewing.age_group,
+    NULL,
+    'unofficial',
+    auth.uid(),
+    viewing.season,
+    viewing.season_year,
+    'Active',
+    TRUE
+  )
+  RETURNING id INTO created_id;
+
+  RETURN created_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_shared_game_result(p_game_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  game_row public.games%ROWTYPE;
+  side RECORD;
+  recorded_count INTEGER := 0;
+  first_a INTEGER;
+  first_b INTEGER;
+  first_result TEXT;
+  disagree BOOLEAN := FALSE;
+  a_score INTEGER;
+  b_score INTEGER;
+  mapped_result TEXT;
+BEGIN
+  SELECT * INTO game_row FROM public.games WHERE id = p_game_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.team_games WHERE game_id = p_game_id) THEN
+    DELETE FROM public.games WHERE id = p_game_id;
+    RETURN;
+  END IF;
+
+  FOR side IN
+    SELECT *
+    FROM public.team_games
+    WHERE game_id = p_game_id
+      AND event_type = 'game'
+  LOOP
+    IF side.outcome IS NULL AND side.team_score IS NULL AND side.opponent_score IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    IF side.team_id = game_row.team_a_id THEN
+      a_score := side.team_score;
+      b_score := side.opponent_score;
+      mapped_result := CASE side.outcome
+        WHEN 'win' THEN 'team_a'
+        WHEN 'loss' THEN 'team_b'
+        WHEN 'tie' THEN 'tie'
+        ELSE NULL
+      END;
+    ELSE
+      a_score := side.opponent_score;
+      b_score := side.team_score;
+      mapped_result := CASE side.outcome
+        WHEN 'win' THEN 'team_b'
+        WHEN 'loss' THEN 'team_a'
+        WHEN 'tie' THEN 'tie'
+        ELSE NULL
+      END;
+    END IF;
+
+    IF mapped_result IS NULL AND a_score IS NOT NULL AND b_score IS NOT NULL THEN
+      mapped_result := CASE
+        WHEN a_score > b_score THEN 'team_a'
+        WHEN a_score < b_score THEN 'team_b'
+        ELSE 'tie'
+      END;
+    END IF;
+
+    recorded_count := recorded_count + 1;
+    IF recorded_count = 1 THEN
+      first_a := a_score;
+      first_b := b_score;
+      first_result := mapped_result;
+    ELSIF first_a IS DISTINCT FROM a_score
+       OR first_b IS DISTINCT FROM b_score
+       OR first_result IS DISTINCT FROM mapped_result THEN
+      disagree := TRUE;
+    END IF;
+  END LOOP;
+
+  IF recorded_count = 0 THEN
+    UPDATE public.games
+    SET team_a_score = NULL,
+        team_b_score = NULL,
+        result = NULL,
+        result_status = 'none'
+    WHERE id = p_game_id;
+  ELSIF disagree THEN
+    UPDATE public.games
+    SET result_status = 'disputed'
+    WHERE id = p_game_id;
+  ELSE
+    UPDATE public.games
+    SET team_a_score = first_a,
+        team_b_score = first_b,
+        result = first_result,
+        result_status = 'recorded'
+    WHERE id = p_game_id;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.apply_shared_game_home(
+  p_game_id UUID,
+  p_team_id UUID,
+  p_home_or_away TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  game_row public.games%ROWTYPE;
+  proposed UUID;
+BEGIN
+  SELECT * INTO game_row FROM public.games WHERE id = p_game_id;
+  IF NOT FOUND OR p_home_or_away IS NULL THEN
+    RETURN;
+  END IF;
+
+  proposed := CASE
+    WHEN p_home_or_away = 'home' THEN p_team_id
+    WHEN p_home_or_away = 'away' AND p_team_id = game_row.team_a_id THEN game_row.team_b_id
+    WHEN p_home_or_away = 'away' THEN game_row.team_a_id
+    ELSE NULL
+  END;
+
+  IF proposed IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF game_row.home_team_id IS NULL THEN
+    UPDATE public.games SET home_team_id = proposed WHERE id = p_game_id;
+  ELSIF game_row.home_team_id IS DISTINCT FROM proposed THEN
+    UPDATE public.games SET home_team_id = NULL WHERE id = p_game_id;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.match_calendar_game(p_team_game_id UUID)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal public.team_games%ROWTYPE;
+  viewing public.teams%ROWTYPE;
+  pair_a UUID;
+  pair_b UUID;
+  matched_id UUID;
+  game_count INTEGER;
+  other_row public.team_games%ROWTYPE;
+  created_id UUID;
+BEGIN
+  SELECT * INTO cal FROM public.team_games WHERE id = p_team_game_id;
+  IF NOT FOUND OR cal.event_type <> 'game' OR cal.opponent_team_id IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE id = cal.team_id;
+  SELECT o.team_a, o.team_b INTO pair_a, pair_b
+  FROM public.ordered_team_ids(cal.team_id, cal.opponent_team_id) o;
+
+  SELECT COUNT(*) INTO game_count
+  FROM public.games g
+  WHERE g.team_a_id = pair_a
+    AND g.team_b_id = pair_b
+    AND g.game_date = cal.date
+    AND g.sport_id IS NOT DISTINCT FROM viewing.sport_id
+    AND g.season IS NOT DISTINCT FROM viewing.season
+    AND g.season_year IS NOT DISTINCT FROM viewing.season_year;
+
+  IF cal.time IS NOT NULL THEN
+    SELECT g.id INTO matched_id
+    FROM public.games g
+    WHERE g.team_a_id = pair_a
+      AND g.team_b_id = pair_b
+      AND g.game_date = cal.date
+      AND g.sport_id IS NOT DISTINCT FROM viewing.sport_id
+      AND (g.game_time IS NULL OR g.game_time = cal.time)
+    ORDER BY CASE WHEN g.game_time = cal.time THEN 0 ELSE 1 END, g.created_at
+    LIMIT 1;
+  ELSIF game_count = 1 THEN
+    SELECT g.id INTO matched_id
+    FROM public.games g
+    WHERE g.team_a_id = pair_a
+      AND g.team_b_id = pair_b
+      AND g.game_date = cal.date
+      AND g.sport_id IS NOT DISTINCT FROM viewing.sport_id
+    LIMIT 1;
+  END IF;
+
+  IF matched_id IS NULL THEN
+    SELECT tg.* INTO other_row
+    FROM public.team_games tg
+    WHERE tg.team_id = cal.opponent_team_id
+      AND tg.opponent_team_id = cal.team_id
+      AND tg.event_type = 'game'
+      AND tg.date = cal.date
+      AND tg.id <> cal.id
+      AND (
+        cal.time IS NULL
+        OR tg.time IS NULL
+        OR tg.time = cal.time
+      )
+    ORDER BY tg.created_at
+    LIMIT 1;
+
+    IF other_row.id IS NOT NULL AND other_row.game_id IS NOT NULL THEN
+      IF game_count < 2 OR (
+        cal.time IS NOT NULL AND other_row.time IS NOT NULL AND cal.time = other_row.time
+      ) THEN
+        matched_id := other_row.game_id;
+      END IF;
+    END IF;
+  END IF;
+
+  IF matched_id IS NULL THEN
+    INSERT INTO public.games (
+      sport_id, season, season_year, team_a_id, team_b_id, game_date, game_time
+    ) VALUES (
+      viewing.sport_id, viewing.season, viewing.season_year, pair_a, pair_b, cal.date, cal.time
+    )
+    RETURNING id INTO created_id;
+    matched_id := created_id;
+  ELSIF cal.time IS NOT NULL THEN
+    UPDATE public.games
+    SET game_time = COALESCE(game_time, cal.time)
+    WHERE id = matched_id;
+  END IF;
+
+  UPDATE public.team_games
+  SET game_id = matched_id
+  WHERE id = cal.id;
+
+  SELECT tg.* INTO other_row
+  FROM public.team_games tg
+  WHERE tg.team_id = cal.opponent_team_id
+    AND tg.opponent_team_id = cal.team_id
+    AND tg.event_type = 'game'
+    AND tg.date = cal.date
+    AND tg.id <> cal.id
+    AND (tg.game_id IS NULL OR tg.game_id = matched_id)
+    AND (
+      cal.time IS NULL
+      OR tg.time IS NULL
+      OR tg.time = cal.time
+    )
+  ORDER BY tg.created_at
+  LIMIT 1;
+
+  IF other_row.id IS NOT NULL THEN
+    SELECT COUNT(*) INTO game_count
+    FROM public.games g
+    WHERE g.team_a_id = pair_a
+      AND g.team_b_id = pair_b
+      AND g.game_date = cal.date;
+
+    IF game_count <= 1 OR (
+      cal.time IS NOT NULL AND other_row.time IS NOT NULL AND cal.time = other_row.time
+    ) THEN
+      UPDATE public.team_games SET game_id = matched_id WHERE id = other_row.id;
+      PERFORM public.apply_shared_game_home(matched_id, other_row.team_id, other_row.home_or_away);
+    END IF;
+  END IF;
+
+  PERFORM public.apply_shared_game_home(matched_id, cal.team_id, cal.home_or_away);
+  PERFORM public.sync_shared_game_result(matched_id);
+  RETURN matched_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.save_mapped_game(
+  p_team_id UUID,
+  p_team_game_id UUID DEFAULT NULL,
+  p_date DATE DEFAULT NULL,
+  p_time TIME DEFAULT NULL,
+  p_opponent_team_id UUID DEFAULT NULL,
+  p_create_unofficial BOOLEAN DEFAULT FALSE,
+  p_opponent_name TEXT DEFAULT NULL,
+  p_contact_email TEXT DEFAULT NULL,
+  p_home_or_away TEXT DEFAULT 'home',
+  p_duration_minutes INTEGER DEFAULT 60,
+  p_location TEXT DEFAULT NULL,
+  p_notes TEXT DEFAULT NULL,
+  p_outcome TEXT DEFAULT NULL,
+  p_team_score INTEGER DEFAULT NULL,
+  p_opponent_score INTEGER DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  opponent public.teams%ROWTYPE;
+  opponent_id UUID := p_opponent_team_id;
+  saved public.team_games%ROWTYPE;
+  previous_game_id UUID;
+  invite_token UUID;
+  email_text TEXT := lower(btrim(COALESCE(p_contact_email, '')));
+  home_side TEXT := CASE WHEN p_home_or_away = 'away' THEN 'away' ELSE 'home' END;
+  outcome_text TEXT := NULLIF(btrim(COALESCE(p_outcome, '')), '');
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to save a game';
+  END IF;
+  IF NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Only team staff can save a game';
+  END IF;
+  IF p_date IS NULL THEN
+    RAISE EXCEPTION 'Event date is required';
+  END IF;
+  IF p_duration_minutes IS NULL OR p_duration_minutes < 1 OR p_duration_minutes > 720 THEN
+    RAISE EXCEPTION 'Duration must be between 1 and 720 minutes';
+  END IF;
+  IF outcome_text IS NOT NULL AND outcome_text NOT IN ('win', 'loss', 'tie') THEN
+    RAISE EXCEPTION 'Outcome must be win, loss, or tie';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE id = p_team_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  IF p_team_game_id IS NOT NULL THEN
+    SELECT * INTO saved FROM public.team_games WHERE id = p_team_game_id AND team_id = p_team_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Scheduled game not found';
+    END IF;
+    previous_game_id := saved.game_id;
+    IF opponent_id IS NULL AND NOT COALESCE(p_create_unofficial, FALSE) THEN
+      opponent_id := saved.opponent_team_id;
+    END IF;
+  END IF;
+
+  IF opponent_id IS NULL AND COALESCE(p_create_unofficial, FALSE) THEN
+    opponent_id := public.find_or_create_unofficial_opponent(p_team_id, p_opponent_name);
+  END IF;
+
+  IF opponent_id IS NULL AND NULLIF(btrim(COALESCE(p_opponent_name, '')), '') IS NOT NULL THEN
+    SELECT t.id INTO opponent_id
+    FROM public.teams t
+    WHERE t.active = TRUE
+      AND t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+      AND t.season IS NOT DISTINCT FROM viewing.season
+      AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+      AND t.age_group IS NOT DISTINCT FROM viewing.age_group
+      AND public.normalize_team_name(t.name) = public.normalize_team_name(p_opponent_name)
+    ORDER BY CASE WHEN t.listing_status = 'official' THEN 0 ELSE 1 END
+    LIMIT 1;
+  END IF;
+
+  IF opponent_id IS NULL THEN
+    RAISE EXCEPTION 'Choose an opponent or create a team';
+  END IF;
+  IF opponent_id = p_team_id THEN
+    RAISE EXCEPTION 'A team cannot play itself';
+  END IF;
+
+  SELECT * INTO opponent FROM public.teams WHERE id = opponent_id AND active = TRUE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Opponent team not found';
+  END IF;
+  IF opponent.sport_id IS DISTINCT FROM viewing.sport_id
+     OR opponent.season IS DISTINCT FROM viewing.season
+     OR opponent.season_year IS DISTINCT FROM viewing.season_year THEN
+    RAISE EXCEPTION 'Opponent must share this team''s sport and season';
+  END IF;
+
+  IF outcome_text IS NULL AND p_team_score IS NOT NULL AND p_opponent_score IS NOT NULL THEN
+    outcome_text := CASE
+      WHEN p_team_score > p_opponent_score THEN 'win'
+      WHEN p_team_score < p_opponent_score THEN 'loss'
+      ELSE 'tie'
+    END;
+  END IF;
+
+  IF p_team_game_id IS NULL THEN
+    INSERT INTO public.team_games (
+      team_id, date, time, event_type, opponent_name, opponent_team_id,
+      location, notes, home_or_away, duration_minutes, outcome, team_score, opponent_score
+    ) VALUES (
+      p_team_id, p_date, p_time, 'game', opponent.name, opponent.id,
+      NULLIF(btrim(COALESCE(p_location, '')), ''),
+      NULLIF(btrim(COALESCE(p_notes, '')), ''),
+      home_side, p_duration_minutes, outcome_text, p_team_score, p_opponent_score
+    )
+    RETURNING * INTO saved;
+  ELSE
+    UPDATE public.team_games
+    SET date = p_date,
+        time = p_time,
+        event_type = 'game',
+        opponent_name = opponent.name,
+        opponent_team_id = opponent.id,
+        location = NULLIF(btrim(COALESCE(p_location, '')), ''),
+        notes = NULLIF(btrim(COALESCE(p_notes, '')), ''),
+        home_or_away = home_side,
+        duration_minutes = p_duration_minutes,
+        outcome = outcome_text,
+        team_score = p_team_score,
+        opponent_score = p_opponent_score,
+        game_id = NULL,
+        updated_at = NOW()
+    WHERE id = p_team_game_id
+    RETURNING * INTO saved;
+  END IF;
+
+  PERFORM public.match_calendar_game(saved.id);
+  SELECT * INTO saved FROM public.team_games WHERE id = saved.id;
+
+  IF previous_game_id IS NOT NULL AND previous_game_id IS DISTINCT FROM saved.game_id THEN
+    PERFORM public.sync_shared_game_result(previous_game_id);
+  END IF;
+
+  IF email_text <> '' AND opponent.listing_status = 'unofficial' THEN
+    UPDATE public.opponent_invites
+    SET status = 'cancelled'
+    WHERE team_id = opponent.id
+      AND status = 'pending'
+      AND lower(email) <> email_text;
+
+    SELECT token INTO invite_token
+    FROM public.opponent_invites
+    WHERE team_id = opponent.id
+      AND status = 'pending'
+      AND lower(email) = email_text
+    LIMIT 1;
+
+    IF invite_token IS NULL THEN
+      INSERT INTO public.opponent_invites (
+        team_id, email, invited_by, scheduling_team_id, game_id, status
+      ) VALUES (
+        opponent.id, email_text, auth.uid(), p_team_id, saved.game_id, 'pending'
+      )
+      RETURNING token INTO invite_token;
+    ELSE
+      UPDATE public.opponent_invites
+      SET game_id = COALESCE(saved.game_id, game_id),
+          scheduling_team_id = COALESCE(scheduling_team_id, p_team_id)
+      WHERE token = invite_token;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'game', to_jsonb(saved),
+    'invite_token', invite_token,
+    'opponent_team_id', opponent.id,
+    'opponent_listing_status', opponent.listing_status
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.store_opponent_invite(
+  p_team_id UUID,
+  p_scheduling_team_id UUID,
+  p_email TEXT,
+  p_game_id UUID DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  email_text TEXT := lower(btrim(COALESCE(p_email, '')));
+  invite_token UUID;
+  opponent public.teams%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_team_staff(p_scheduling_team_id) THEN
+    RAISE EXCEPTION 'Only team staff can invite an opponent';
+  END IF;
+  IF email_text = '' THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO opponent FROM public.teams WHERE id = p_team_id;
+  IF NOT FOUND OR opponent.listing_status <> 'unofficial' THEN
+    RAISE EXCEPTION 'Invites are only stored for unofficial teams';
+  END IF;
+
+  UPDATE public.opponent_invites
+  SET status = 'cancelled'
+  WHERE team_id = p_team_id
+    AND status = 'pending'
+    AND lower(email) <> email_text;
+
+  SELECT token INTO invite_token
+  FROM public.opponent_invites
+  WHERE team_id = p_team_id
+    AND status = 'pending'
+    AND lower(email) = email_text
+  LIMIT 1;
+
+  IF invite_token IS NULL THEN
+    INSERT INTO public.opponent_invites (
+      team_id, email, invited_by, scheduling_team_id, game_id, status
+    ) VALUES (
+      p_team_id, email_text, auth.uid(), p_scheduling_team_id, p_game_id, 'pending'
+    )
+    RETURNING token INTO invite_token;
+  END IF;
+
+  RETURN invite_token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_opponent_invite_preview(invite_token UUID)
+RETURNS TABLE (
+  email VARCHAR,
+  status VARCHAR,
+  team_name VARCHAR,
+  scheduling_team_name VARCHAR
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    i.email,
+    i.status,
+    t.name,
+    s.name
+  FROM public.opponent_invites i
+  JOIN public.teams t ON t.id = i.team_id
+  LEFT JOIN public.teams s ON s.id = i.scheduling_team_id
+  WHERE i.token = invite_token;
+$$;
+
+CREATE OR REPLACE FUNCTION public.claim_pending_opponent_invites()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  invite_row public.opponent_invites%ROWTYPE;
+  claimed INTEGER := 0;
+  user_email TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN 0;
+  END IF;
+  SELECT email INTO user_email FROM public.user_profiles WHERE id = auth.uid();
+  IF user_email IS NULL THEN
+    RETURN 0;
+  END IF;
+
+  FOR invite_row IN
+    SELECT * FROM public.opponent_invites
+    WHERE status = 'pending'
+      AND lower(email) = lower(user_email)
+  LOOP
+    INSERT INTO public.team_staff (team_id, user_id, role)
+    VALUES (invite_row.team_id, auth.uid(), 'manager')
+    ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'manager';
+
+    UPDATE public.teams
+    SET user_id = COALESCE(user_id, auth.uid()),
+        listing_status = 'unofficial'
+    WHERE id = invite_row.team_id;
+
+    UPDATE public.opponent_invites
+    SET status = 'accepted'
+    WHERE id = invite_row.id;
+
+    claimed := claimed + 1;
+  END LOOP;
+
+  RETURN claimed;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_unofficial_team_games(p_team_id UUID)
+RETURNS TABLE (
+  id UUID,
+  scheduling_team_name VARCHAR,
+  game_date DATE,
+  game_time TIME,
+  opponent_name VARCHAR
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_team_manager(p_team_id) THEN
+    RAISE EXCEPTION 'Only a manager can review this unofficial team';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    tg.id,
+    scheduler.name,
+    tg.date,
+    tg.time,
+    tg.opponent_name
+  FROM public.team_games tg
+  JOIN public.teams scheduler ON scheduler.id = tg.team_id
+  WHERE tg.event_type = 'game'
+    AND (tg.opponent_team_id = p_team_id OR tg.team_id = p_team_id)
+  ORDER BY tg.date, tg.time NULLS LAST;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rewrite_team_reference(p_from UUID, p_to UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  UPDATE public.team_games SET team_id = p_to WHERE team_id = p_from;
+  UPDATE public.team_games SET opponent_team_id = p_to WHERE opponent_team_id = p_from;
+  UPDATE public.games SET team_a_id = p_to WHERE team_a_id = p_from;
+  UPDATE public.games SET team_b_id = p_to WHERE team_b_id = p_from;
+  UPDATE public.games SET home_team_id = p_to WHERE home_team_id = p_from;
+  UPDATE public.opponent_invites SET team_id = p_to WHERE team_id = p_from;
+  UPDATE public.opponent_invites SET scheduling_team_id = p_to WHERE scheduling_team_id = p_from;
+  UPDATE public.follows SET target_id = p_to WHERE target_kind = 'team' AND target_id = p_from;
+  UPDATE public.team_availability SET team_id = p_to WHERE team_id = p_from;
+  UPDATE public.match_requests SET requesting_team_id = p_to WHERE requesting_team_id = p_from;
+  UPDATE public.match_requests SET target_team_id = p_to WHERE target_team_id = p_from;
+  UPDATE public.notifications SET team_id = p_to WHERE team_id = p_from;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.normalize_shared_game_pairs()
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  game_row public.games%ROWTYPE;
+  swap_id UUID;
+  swap_score INTEGER;
+BEGIN
+  FOR game_row IN
+    SELECT * FROM public.games WHERE team_a_id > team_b_id OR team_a_id = team_b_id
+  LOOP
+    IF game_row.team_a_id = game_row.team_b_id THEN
+      UPDATE public.team_games SET game_id = NULL WHERE game_id = game_row.id;
+      DELETE FROM public.games WHERE id = game_row.id;
+      CONTINUE;
+    END IF;
+    swap_id := game_row.team_a_id;
+    swap_score := game_row.team_a_score;
+    UPDATE public.games
+    SET team_a_id = game_row.team_b_id,
+        team_b_id = swap_id,
+        team_a_score = game_row.team_b_score,
+        team_b_score = swap_score,
+        result = CASE game_row.result
+          WHEN 'team_a' THEN 'team_b'
+          WHEN 'team_b' THEN 'team_a'
+          ELSE game_row.result
+        END
+    WHERE id = game_row.id;
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.rematch_games_for_team(p_team_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal RECORD;
+BEGIN
+  PERFORM public.normalize_shared_game_pairs();
+
+  FOR cal IN
+    SELECT id, game_id
+    FROM public.team_games
+    WHERE event_type = 'game'
+      AND (team_id = p_team_id OR opponent_team_id = p_team_id)
+  LOOP
+    UPDATE public.team_games SET game_id = NULL WHERE id = cal.id;
+    PERFORM public.match_calendar_game(cal.id);
+    IF cal.game_id IS NOT NULL THEN
+      PERFORM public.sync_shared_game_result(cal.game_id);
+    END IF;
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.resolve_unofficial_team(
+  p_stub_id UUID,
+  p_target_id UUID,
+  p_name TEXT,
+  p_sport_id UUID,
+  p_age_group TEXT,
+  p_skill_level TEXT,
+  p_phone TEXT,
+  p_city TEXT,
+  p_state TEXT,
+  p_zip TEXT,
+  p_home_venue TEXT,
+  p_venue_address TEXT DEFAULT NULL,
+  p_description TEXT DEFAULT NULL,
+  p_season TEXT DEFAULT NULL,
+  p_season_year INTEGER DEFAULT NULL,
+  p_sport_details JSONB DEFAULT '{}'::jsonb,
+  p_requires_guardian BOOLEAN DEFAULT TRUE
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  stub public.teams%ROWTYPE;
+  target public.teams%ROWTYPE;
+  surviving UUID;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_team_manager(p_stub_id) THEN
+    RAISE EXCEPTION 'Only a manager of the unofficial team can resolve it';
+  END IF;
+
+  SELECT * INTO stub FROM public.teams WHERE id = p_stub_id;
+  IF NOT FOUND OR stub.listing_status <> 'unofficial' OR stub.active IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'Unofficial team not found';
+  END IF;
+
+  IF NULLIF(btrim(COALESCE(p_name, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_skill_level, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_phone, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_city, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_state, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_zip, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_home_venue, '')), '') IS NULL THEN
+    RAISE EXCEPTION 'Fill the official team fields before resolving';
+  END IF;
+
+  IF p_target_id IS NULL OR p_target_id = p_stub_id THEN
+    UPDATE public.teams
+    SET name = btrim(p_name),
+        sport_id = COALESCE(p_sport_id, stub.sport_id),
+        age_group = COALESCE(NULLIF(btrim(p_age_group), ''), stub.age_group),
+        skill_level = btrim(p_skill_level),
+        phone = btrim(p_phone),
+        city = btrim(p_city),
+        state = btrim(p_state),
+        zip = btrim(p_zip),
+        home_venue = btrim(p_home_venue),
+        venue_address = NULLIF(btrim(COALESCE(p_venue_address, '')), ''),
+        description = NULLIF(btrim(COALESCE(p_description, '')), ''),
+        season = COALESCE(NULLIF(btrim(p_season), ''), stub.season),
+        season_year = COALESCE(p_season_year, stub.season_year),
+        sport_details = COALESCE(p_sport_details, '{}'::jsonb),
+        requires_guardian = COALESCE(p_requires_guardian, TRUE),
+        requires_guardian_confirmed = TRUE,
+        user_id = COALESCE(user_id, auth.uid()),
+        listing_status = 'official',
+        status = 'Active',
+        active = TRUE
+    WHERE id = p_stub_id;
+    surviving := p_stub_id;
+  ELSE
+    SELECT * INTO target FROM public.teams WHERE id = p_target_id;
+    IF NOT FOUND OR target.listing_status <> 'official' OR NOT public.is_team_manager(p_target_id) THEN
+      RAISE EXCEPTION 'Match this unofficial team to an official team you manage';
+    END IF;
+    IF target.sport_id IS DISTINCT FROM stub.sport_id
+       OR target.season IS DISTINCT FROM stub.season
+       OR target.season_year IS DISTINCT FROM stub.season_year THEN
+      RAISE EXCEPTION 'The official team must share this sport and season';
+    END IF;
+
+    UPDATE public.teams
+    SET name = btrim(p_name),
+        sport_id = COALESCE(p_sport_id, target.sport_id),
+        age_group = COALESCE(NULLIF(btrim(p_age_group), ''), target.age_group),
+        skill_level = btrim(p_skill_level),
+        phone = btrim(p_phone),
+        city = btrim(p_city),
+        state = btrim(p_state),
+        zip = btrim(p_zip),
+        home_venue = btrim(p_home_venue),
+        venue_address = NULLIF(btrim(COALESCE(p_venue_address, '')), ''),
+        description = NULLIF(btrim(COALESCE(p_description, '')), ''),
+        season = COALESCE(NULLIF(btrim(p_season), ''), target.season),
+        season_year = COALESCE(p_season_year, target.season_year),
+        sport_details = COALESCE(p_sport_details, target.sport_details),
+        requires_guardian = COALESCE(p_requires_guardian, target.requires_guardian),
+        requires_guardian_confirmed = TRUE
+    WHERE id = p_target_id;
+
+    PERFORM public.rewrite_team_reference(p_stub_id, p_target_id);
+
+    INSERT INTO public.team_staff (team_id, user_id, role)
+    SELECT p_target_id, ts.user_id, ts.role
+    FROM public.team_staff ts
+    WHERE ts.team_id = p_stub_id
+    ON CONFLICT (team_id, user_id) DO NOTHING;
+
+    UPDATE public.teams
+    SET active = FALSE,
+        status = 'Inactive',
+        listing_status = 'unofficial',
+        follower_rank = NULL
+    WHERE id = p_stub_id;
+
+    surviving := p_target_id;
+  END IF;
+
+  UPDATE public.team_games tg
+  SET opponent_name = official.name
+  FROM public.teams official
+  WHERE official.id = surviving
+    AND tg.opponent_team_id = surviving;
+
+  PERFORM public.rematch_games_for_team(surviving);
+  RETURN surviving;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.backfill_name_only_games()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal RECORD;
+  viewing public.teams%ROWTYPE;
+  stub_id UUID;
+  filled INTEGER := 0;
+BEGIN
+  FOR cal IN
+    SELECT *
+    FROM public.team_games
+    WHERE event_type = 'game'
+      AND opponent_team_id IS NULL
+      AND opponent_name IS NOT NULL
+      AND length(btrim(opponent_name)) > 0
+  LOOP
+    SELECT * INTO viewing FROM public.teams WHERE id = cal.team_id;
+    IF NOT FOUND THEN
+      CONTINUE;
+    END IF;
+
+    SELECT t.id INTO stub_id
+    FROM public.teams t
+    WHERE t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+      AND t.season IS NOT DISTINCT FROM viewing.season
+      AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+      AND t.age_group IS NOT DISTINCT FROM viewing.age_group
+      AND public.normalize_team_name(t.name) = public.normalize_team_name(cal.opponent_name)
+      AND t.listing_status = 'unofficial'
+      AND t.active = TRUE
+    ORDER BY t.created_at
+    LIMIT 1;
+
+    IF stub_id IS NULL THEN
+      INSERT INTO public.teams (
+        user_id, name, sport_id, age_group, skill_level, listing_status, created_by,
+        season, season_year, status, active
+      ) VALUES (
+        NULL, btrim(cal.opponent_name), viewing.sport_id, viewing.age_group, NULL, 'unofficial', viewing.user_id,
+        viewing.season, viewing.season_year, 'Active', TRUE
+      )
+      RETURNING id INTO stub_id;
+    END IF;
+
+    UPDATE public.team_games
+    SET opponent_team_id = stub_id
+    WHERE id = cal.id;
+
+    PERFORM public.match_calendar_game(cal.id);
+    filled := filled + 1;
+  END LOOP;
+
+  RETURN filled;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.cleanup_shared_game_after_calendar_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF OLD.game_id IS NOT NULL THEN
+    PERFORM public.sync_shared_game_result(OLD.game_id);
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS team_games_cleanup_shared_game ON public.team_games;
+CREATE TRIGGER team_games_cleanup_shared_game
+AFTER DELETE ON public.team_games
+FOR EACH ROW
+EXECUTE FUNCTION public.cleanup_shared_game_after_calendar_delete();
+
+DROP POLICY IF EXISTS "Anyone can view teams" ON public.teams;
+CREATE POLICY "Anyone can view teams" ON public.teams
+  FOR SELECT USING (
+    (listing_status = 'official' AND active = TRUE)
+    OR public.is_team_staff(id)
+  );
+
+DROP POLICY IF EXISTS "Anyone can view team availability" ON public.team_availability;
+CREATE POLICY "Anyone can view team availability" ON public.team_availability
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.teams t
+      WHERE t.id = team_availability.team_id
+        AND (
+          (t.listing_status = 'official' AND t.active = TRUE)
+          OR public.is_team_staff(t.id)
+        )
+    )
+  );
+
+DROP POLICY IF EXISTS "Anyone can view team games" ON public.team_games;
+CREATE POLICY "Anyone can view team games" ON public.team_games
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.teams t
+      WHERE t.id = team_games.team_id
+        AND (
+          (t.listing_status = 'official' AND t.active = TRUE)
+          OR public.is_team_staff(t.id)
+        )
+    )
+  );
+
+ALTER TABLE public.games ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.opponent_invites ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Staff can view shared games" ON public.games;
+CREATE POLICY "Staff can view shared games" ON public.games
+  FOR SELECT USING (
+    public.is_team_staff(team_a_id) OR public.is_team_staff(team_b_id)
+  );
+
+DROP POLICY IF EXISTS "Staff can view opponent invites" ON public.opponent_invites;
+CREATE POLICY "Staff can view opponent invites" ON public.opponent_invites
+  FOR SELECT USING (
+    public.is_team_staff(scheduling_team_id)
+    OR public.is_team_staff(team_id)
+    OR lower(email) = lower(COALESCE(auth.jwt() ->> 'email', ''))
+  );
+
+DROP POLICY IF EXISTS "Users manage own follows" ON public.follows;
+CREATE POLICY "Users manage own follows" ON public.follows
+  FOR ALL USING (user_id = auth.uid())
+  WITH CHECK (
+    user_id = auth.uid()
+    AND (
+      target_kind <> 'team'
+      OR EXISTS (
+        SELECT 1 FROM public.teams
+        WHERE teams.id = target_id
+          AND teams.listing_status = 'official'
+          AND teams.active = TRUE
+      )
+    )
+  );
+
+GRANT SELECT (listing_status) ON public.teams TO anon, authenticated;
+GRANT SELECT ON public.games TO authenticated;
+GRANT SELECT ON public.opponent_invites TO authenticated;
+
+REVOKE ALL ON FUNCTION public.lookup_opponents(UUID, TEXT, BOOLEAN) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.find_or_create_unofficial_opponent(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.store_opponent_invite(UUID, UUID, TEXT, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_opponent_invite_preview(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.claim_pending_opponent_invites() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_unofficial_team_games(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.backfill_name_only_games() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.match_calendar_game(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_shared_game_result(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rewrite_team_reference(UUID, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rematch_games_for_team(UUID) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.lookup_opponents(UUID, TEXT, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.store_opponent_invite(UUID, UUID, TEXT, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_opponent_invite_preview(UUID) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_pending_opponent_invites() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_unofficial_team_games(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN) TO authenticated;
+
+SELECT public.backfill_name_only_games();
+SELECT public.refresh_all_team_follower_ranks();

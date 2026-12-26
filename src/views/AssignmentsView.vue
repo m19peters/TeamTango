@@ -11,8 +11,15 @@
         </button>
       </div>
 
+      <div v-if="unofficialTeams.length" class="card space-y-3 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="unofficial-warning">
+        <p class="text-sm text-amber-900 dark:text-amber-100">
+          You have {{ unofficialTeams.length === 1 ? 'an unofficial team' : 'unofficial teams' }} to resolve before creating another team.
+        </p>
+        <button type="button" class="btn btn-primary text-sm" data-testid="resolve-teams" @click="openResolve = true">Resolve teams</button>
+      </div>
+
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary text-sm" @click="openCreateTeam = true">Create team</button>
+        <button type="button" class="btn btn-primary text-sm" :disabled="unofficialTeams.length > 0" data-testid="create-team" @click="openCreateTeam = true">Create team</button>
         <button type="button" class="btn btn-secondary text-sm" @click="openCreateTournament = true">Create tournament</button>
         <button type="button" class="btn btn-secondary text-sm" @click="showJoin = !showJoin">Join with team ID</button>
       </div>
@@ -63,6 +70,7 @@
         <div class="min-w-0 flex-1">
           <p class="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">{{ item.name }}</p>
           <p v-for="line in item.lines" :key="line" class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ line }}</p>
+          <p v-if="item.unofficial" class="text-xs font-medium text-amber-700 dark:text-amber-300">Unofficial</p>
         </div>
         <span class="text-gray-400">›</span>
       </button>
@@ -75,6 +83,13 @@
 
     <TeamEditorModal v-if="openCreateTeam" @close="openCreateTeam = false" @saved="onCreated" />
     <TournamentEditorModal v-if="openCreateTournament" @close="openCreateTournament = false" @saved="onCreated" />
+    <ResolveTeamsModal
+      v-if="openResolve"
+      :unofficial-teams="unofficialTeams"
+      :official-teams="officialTeams"
+      @close="openResolve = false"
+      @resolved="onResolved"
+    />
   </div>
 </template>
 
@@ -88,6 +103,7 @@ import { useRosterStore } from '../stores/roster.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
+import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
 
 const router = useRouter()
@@ -102,6 +118,7 @@ const showJoin = ref(false)
 const joining = ref(false)
 const openCreateTeam = ref(false)
 const openCreateTournament = ref(false)
+const openResolve = ref(false)
 const rosterRows = ref([])
 const rosterCounts = ref({})
 const joinForm = reactive({
@@ -128,6 +145,7 @@ const assignments = computed(() => {
       id: team.id,
       name: team.name,
       logo: team.logo_url,
+      unofficial: team.listing_status === 'unofficial',
       lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
     })
   }
@@ -163,6 +181,9 @@ const visibleAssignments = computed(() => {
   return assignments.value.filter(item => showHidden.value || !assignmentStore.isHidden(item.kind, item.id))
 })
 
+const unofficialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status === 'unofficial'))
+const officialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status !== 'unofficial'))
+
 const openAssignment = (item) => {
   if (item.kind === 'tournament') {
     viewingAsTeamStore.setViewingAsTournament(item.id)
@@ -187,6 +208,11 @@ const onCreated = async () => {
   openCreateTeam.value = false
   openCreateTournament.value = false
   await assignmentStore.loadAll()
+}
+
+const onResolved = async () => {
+  await assignmentStore.loadAll()
+  if (!unofficialTeams.value.length) openResolve.value = false
 }
 
 onMounted(async () => {
