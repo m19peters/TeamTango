@@ -182,7 +182,10 @@ const visibleAssignments = computed(() => {
 })
 
 const unofficialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status === 'unofficial'))
-const officialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status !== 'unofficial'))
+const officialTeams = computed(() => teamStore.userTeams.filter(team => (
+  team.listing_status !== 'unofficial'
+  && assignmentStore.roleForTeam(team.id) === 'manager'
+)))
 
 const openAssignment = (item) => {
   if (item.kind === 'tournament') {

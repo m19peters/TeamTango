@@ -35,16 +35,45 @@
               {{ game.game_date }} {{ game.game_time || '' }} · {{ game.scheduling_team_name }}
             </p>
           </div>
-          <div>
-            <label class="block text-sm font-medium mb-2" for="resolve-target">Surviving team</label>
+          <fieldset class="space-y-3">
+            <legend class="block text-sm font-medium mb-2">How should this team be resolved?</legend>
+            <label class="flex items-start gap-2 text-sm text-gray-800 dark:text-gray-100">
+              <input v-model="resolveMode" type="radio" value="promote" class="mt-1" data-testid="resolve-mode-promote" @change="choosePromote" />
+              <span>Promote this unofficial team to official</span>
+            </label>
+            <label class="flex items-start gap-2 text-sm text-gray-800 dark:text-gray-100">
+              <input
+                v-model="resolveMode"
+                type="radio"
+                value="match"
+                class="mt-1"
+                data-testid="resolve-mode-match"
+                :disabled="!officialChoices.length"
+                @change="chooseMatch"
+              />
+              <span>Match to an official team I already manage</span>
+            </label>
+            <p v-if="!officialChoices.length" class="text-xs text-gray-500">No official team in this sport and season is available to match.</p>
+          </fieldset>
+          <div v-if="resolveMode === 'match'">
+            <label class="block text-sm font-medium mb-2" for="resolve-target">Existing official team</label>
             <select id="resolve-target" v-model="targetId" class="input-field" data-testid="resolve-target">
-              <option :value="current.id">Promote this unofficial team</option>
-              <option v-for="team in officialChoices" :key="team.id" :value="team.id">{{ team.name }} · {{ seasonLabel(team) }}</option>
+              <option disabled value="">Choose an official team</option>
+              <option v-for="team in officialChoices" :key="team.id" :value="team.id">{{ team.name }} · {{ team.age_group }} · {{ seasonLabel(team) }}</option>
             </select>
+            <p class="mt-2 text-xs text-gray-500">Games move onto the chosen team, and this unofficial team is retired.</p>
           </div>
           <div class="flex gap-2">
             <button type="button" class="btn btn-secondary flex-1" @click="current = null">Back</button>
-            <button type="button" class="btn btn-primary flex-1" data-testid="resolve-edit-team" @click="editing = true">Edit team options</button>
+            <button
+              type="button"
+              class="btn btn-primary flex-1"
+              data-testid="resolve-edit-team"
+              :disabled="resolveMode === 'match' && !targetId"
+              @click="editing = true"
+            >
+              Edit team options
+            </button>
           </div>
         </div>
       </div>
@@ -80,6 +109,7 @@ const notificationStore = useNotificationStore()
 const current = ref(null)
 const games = ref([])
 const targetId = ref('')
+const resolveMode = ref('promote')
 const editing = ref(false)
 const saving = ref(false)
 
@@ -89,18 +119,35 @@ const officialChoices = computed(() => {
     team.listing_status !== 'unofficial'
     && team.sport_id === current.value.sport_id
     && team.season === current.value.season
-    && team.season_year === current.value.season_year
+    && String(team.season_year) === String(current.value.season_year)
   ))
 })
 
 const survivingTeam = computed(() => {
   if (!current.value) return null
-  if (targetId.value === current.value.id) return current.value
+  if (resolveMode.value !== 'match' || targetId.value === current.value.id) return current.value
   return props.officialTeams.find(team => team.id === targetId.value) || current.value
 })
 
+const choosePromote = () => {
+  if (!current.value) return
+  targetId.value = current.value.id
+}
+
+const chooseMatch = () => {
+  if (!officialChoices.value.length) {
+    resolveMode.value = 'promote'
+    choosePromote()
+    return
+  }
+  if (!officialChoices.value.some(team => team.id === targetId.value)) {
+    targetId.value = ''
+  }
+}
+
 const startResolve = async (team) => {
   current.value = team
+  resolveMode.value = 'promote'
   targetId.value = team.id
   const { data, error } = await supabase.rpc('list_unofficial_team_games', { p_team_id: team.id })
   if (error) {
@@ -113,12 +160,16 @@ const startResolve = async (team) => {
 
 const finishResolve = async (payload) => {
   if (!current.value || saving.value) return
+  if (resolveMode.value === 'match' && !targetId.value) {
+    notificationStore.error('Could Not Resolve Team', 'Choose an official team to match.')
+    return
+  }
   saving.value = true
   const sportName = payload.sport
   const sport = teamStore.getSportByName(sportName)
   const { error } = await supabase.rpc('resolve_unofficial_team', {
     p_stub_id: current.value.id,
-    p_target_id: targetId.value,
+    p_target_id: resolveMode.value === 'match' ? targetId.value : current.value.id,
     p_name: payload.name,
     p_sport_id: sport?.id || payload.sport_id,
     p_age_group: payload.ageGroup,

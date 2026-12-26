@@ -7157,8 +7157,38 @@ AS $$
 BEGIN
   UPDATE public.team_games SET team_id = p_to WHERE team_id = p_from;
   UPDATE public.team_games SET opponent_team_id = p_to WHERE opponent_team_id = p_from;
-  UPDATE public.games SET team_a_id = p_to WHERE team_a_id = p_from;
-  UPDATE public.games SET team_b_id = p_to WHERE team_b_id = p_from;
+
+  -- games stores team_a_id < team_b_id. Rewriting one side in isolation can
+  -- violate that order, which blocked merging a stub onto an existing team.
+  UPDATE public.games g
+  SET team_a_id = ordered.team_a,
+      team_b_id = ordered.team_b,
+      team_a_score = CASE WHEN ordered.swapped THEN g.team_b_score ELSE g.team_a_score END,
+      team_b_score = CASE WHEN ordered.swapped THEN g.team_a_score ELSE g.team_b_score END,
+      result = CASE
+        WHEN NOT ordered.swapped THEN g.result
+        WHEN g.result = 'team_a' THEN 'team_b'
+        WHEN g.result = 'team_b' THEN 'team_a'
+        ELSE g.result
+      END
+  FROM (
+    SELECT
+      rewritten.id,
+      LEAST(rewritten.new_a, rewritten.new_b) AS team_a,
+      GREATEST(rewritten.new_a, rewritten.new_b) AS team_b,
+      rewritten.new_a > rewritten.new_b AS swapped
+    FROM (
+      SELECT
+        id,
+        CASE WHEN team_a_id = p_from THEN p_to ELSE team_a_id END AS new_a,
+        CASE WHEN team_b_id = p_from THEN p_to ELSE team_b_id END AS new_b
+      FROM public.games
+      WHERE team_a_id = p_from OR team_b_id = p_from
+    ) rewritten
+    WHERE rewritten.new_a <> rewritten.new_b
+  ) ordered
+  WHERE g.id = ordered.id;
+
   UPDATE public.games SET home_team_id = p_to WHERE home_team_id = p_from;
   UPDATE public.opponent_invites SET team_id = p_to WHERE team_id = p_from;
   UPDATE public.opponent_invites SET scheduling_team_id = p_to WHERE scheduling_team_id = p_from;
