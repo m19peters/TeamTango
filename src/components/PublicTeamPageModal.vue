@@ -56,7 +56,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  document.body.style.overflow = ''
+  document.body.style.overflow = document.documentElement.classList.contains('signed-in-shell') ? 'hidden' : ''
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
