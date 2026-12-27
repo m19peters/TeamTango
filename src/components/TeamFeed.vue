@@ -45,11 +45,26 @@
       :key="post.id"
       :title="post.author_name"
       :subtitle="audienceLabel(post)"
-      :body="post.body"
+      :body="editingId === post.id ? '' : post.body"
       :created-at="post.created_at"
       :testid="`team-feed-post-${post.id}`"
     >
       <template #actions>
+        <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
+          <textarea v-model="editDraft" class="input-field" rows="3" maxlength="2000"></textarea>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-secondary text-sm" @click="editingId = null">Cancel</button>
+            <button type="submit" class="btn btn-primary text-sm">Save</button>
+          </div>
+        </form>
+        <button
+          v-if="post.author_id === authStore.user?.id && editingId !== post.id"
+          type="button"
+          class="btn btn-secondary text-sm"
+          @click="startEdit(post)"
+        >
+          Edit
+        </button>
         <button
           v-if="canPromote(post)"
           type="button"
@@ -114,6 +129,8 @@ const feedStore = useFeedStore()
 
 const draft = ref('')
 const saving = ref(false)
+const editingId = ref(null)
+const editDraft = ref('')
 const audience = reactive({ players: true, guardians: true, staff: true, public: false })
 
 const role = computed(() => {
@@ -170,6 +187,21 @@ const submit = async () => {
     draft.value = ''
     resetAudience()
   }
+}
+
+const startEdit = (post) => {
+  editingId.value = post.id
+  editDraft.value = post.body
+}
+
+const saveEdit = async (post) => {
+  const result = await feedStore.updatePost(post.id, {
+    body: editDraft.value,
+    players: post.audience_players,
+    guardians: post.audience_guardians,
+    staff: post.audience_staff
+  }, () => feedStore.loadTeamFeed(props.teamId))
+  if (!result.error) editingId.value = null
 }
 
 const remove = async (post) => {

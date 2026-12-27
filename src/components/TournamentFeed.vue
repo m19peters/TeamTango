@@ -14,11 +14,26 @@
       :key="post.id"
       :title="post.author_name"
       subtitle="Public"
-      :body="post.body"
+      :body="editingId === post.id ? '' : post.body"
       :created-at="post.created_at"
       testid="tournament-feed-post"
     >
       <template #actions>
+        <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
+          <textarea v-model="editDraft" class="input-field" rows="3" maxlength="2000"></textarea>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-secondary text-sm" @click="editingId = null">Cancel</button>
+            <button type="submit" class="btn btn-primary text-sm">Save</button>
+          </div>
+        </form>
+        <button
+          v-if="post.author_id === authStore.user?.id && editingId !== post.id"
+          type="button"
+          class="btn btn-secondary text-sm"
+          @click="startEdit(post)"
+        >
+          Edit
+        </button>
         <button
           v-if="canPost || post.author_id === authStore.user?.id"
           type="button"
@@ -47,6 +62,18 @@ const authStore = useAuthStore()
 const feedStore = useFeedStore()
 const draft = ref('')
 const saving = ref(false)
+const editingId = ref(null)
+const editDraft = ref('')
+
+const startEdit = (post) => {
+  editingId.value = post.id
+  editDraft.value = post.body
+}
+
+const saveEdit = async (post) => {
+  const result = await feedStore.updatePost(post.id, { body: editDraft.value }, () => feedStore.loadTournamentFeed(props.tournamentId))
+  if (!result.error) editingId.value = null
+}
 
 const submit = async () => {
   saving.value = true
