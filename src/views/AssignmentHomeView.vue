@@ -115,10 +115,10 @@
             type="button"
             role="tab"
             class="shrink-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
-            :class="tabIsSelected(tab.id)
+            :class="homeTab === tab.id
               ? 'border-primary-600 text-primary-700 dark:text-primary-300'
               : 'border-transparent text-gray-600 dark:text-gray-300'"
-            :aria-selected="tabIsSelected(tab.id)"
+            :aria-selected="homeTab === tab.id"
             :data-testid="`team-home-tab-${tab.id}`"
             @click="selectHomeTab(tab.id)"
           >
@@ -144,6 +144,8 @@
         </div>
 
         <InquiryList v-if="homeTab === 'inquiries' && assignmentStore.isStaff" kind="team" :owner-id="team.id" />
+
+        <TeamFollowers v-if="homeTab === 'followers' && assignmentStore.isStaff" :team-id="team.id" />
 
         <div v-if="homeTab === 'join' && assignmentStore.isStaff" class="card space-y-3" data-testid="join-requests">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join requests</h2>
@@ -237,7 +239,6 @@
 
     <TeamEditorModal v-if="editTeam && team" :team="team" @close="editTeam = false" @saved="reload" />
     <TournamentEditorModal v-if="editTournament && tournament" :tournament="tournament" @close="editTournament = false" @saved="reload" />
-    <FollowedListModal v-if="followedOpen" @close="closeFollowed" />
   </div>
 </template>
 
@@ -256,7 +257,7 @@ import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import TeamFeed from '../components/TeamFeed.vue'
-import FollowedListModal from '../components/FollowedListModal.vue'
+import TeamFollowers from '../components/TeamFollowers.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
@@ -282,7 +283,6 @@ const rankingReady = ref(false)
 const staffReady = ref(false)
 const teamMessages = ref({ public_message: '', private_message: '' })
 const homeTab = ref('feed')
-const followedOpen = ref(false)
 const homeTabList = ref(null)
 const profileDetailsOpen = ref(false)
 const opponentSidesByGameId = ref({})
@@ -299,17 +299,13 @@ const homeTabs = computed(() => {
     tabs.push(
       { id: 'promotions', label: 'Promotions' },
       { id: 'inquiries', label: 'Inquiries' },
+      { id: 'followers', label: 'Followers' },
       { id: 'join', label: 'Join requests' }
     )
   }
-  tabs.push({ id: 'staff', label: 'Staff' }, { id: 'followed', label: 'View followed' })
+  tabs.push({ id: 'staff', label: 'Staff' })
   return tabs
 })
-
-const tabIsSelected = (tabId) => {
-  if (tabId === 'followed') return followedOpen.value
-  return homeTab.value === tabId && !followedOpen.value
-}
 
 const scrollTabIntoView = async (tabId) => {
   await nextTick()
@@ -318,18 +314,8 @@ const scrollTabIntoView = async (tabId) => {
 }
 
 const selectHomeTab = async (tabId) => {
-  if (tabId === 'followed') {
-    followedOpen.value = true
-    await scrollTabIntoView(tabId)
-    return
-  }
-  followedOpen.value = false
   homeTab.value = tabId
   await scrollTabIntoView(tabId)
-}
-
-const closeFollowed = () => {
-  followedOpen.value = false
 }
 
 const upcomingGames = computed(() => {
@@ -459,7 +445,6 @@ const reload = async () => {
   editTeam.value = false
   editTournament.value = false
   homeTab.value = 'feed'
-  followedOpen.value = false
   profileDetailsOpen.value = false
   rankingReady.value = false
   staffReady.value = false
