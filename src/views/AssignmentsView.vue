@@ -6,8 +6,8 @@
           <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Teams</h1>
           <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team, tournament, or training to open it.</p>
         </div>
-        <button type="button" class="btn btn-secondary text-sm whitespace-nowrap shrink-0" @click="showHidden = !showHidden">
-          {{ showHidden ? 'Hide hidden' : 'Show hidden' }}
+        <button type="button" class="btn btn-secondary text-sm whitespace-nowrap shrink-0" data-testid="teams-show-all" @click="showAll = !showAll">
+          {{ showAll ? 'Show current' : 'Show all' }}
         </button>
       </div>
 
@@ -26,7 +26,7 @@
             data-testid="teams-add"
             :aria-expanded="showAddMenu"
             aria-haspopup="menu"
-            @click="showAddMenu = !showAddMenu"
+            @click="toggleAddMenu"
           >
             Add
           </button>
@@ -108,25 +108,97 @@
 
       <p v-if="assignmentStore.loading" class="text-gray-600 dark:text-gray-300">Loading teams...</p>
 
-      <button
+      <div
         v-for="item in visibleAssignments"
         :key="item.key"
-        type="button"
-        class="w-full text-left bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 px-4 py-4 flex items-center gap-4"
-        @click="openAssignment(item)"
+        class="w-full bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 px-4 py-4 flex items-center gap-3"
+        :class="{ 'opacity-75': item.inactive || assignmentStore.isHidden(item.kind, item.id) }"
+        :data-testid="`assignment-row-${item.kind}-${item.id}`"
       >
-        <div class="w-14 h-14 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
-          <img v-if="item.logo" :src="item.logo" :alt="`${item.name} logo`" class="w-full h-full object-cover" />
-          <span v-else>{{ item.name.charAt(0).toUpperCase() }}</span>
+        <button
+          type="button"
+          class="min-w-0 flex-1 text-left flex items-center gap-4"
+          @click="openAssignment(item)"
+        >
+          <div class="w-14 h-14 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
+            <img v-if="item.logo" :src="item.logo" :alt="`${item.name} logo`" class="w-full h-full object-cover" />
+            <span v-else>{{ item.name.charAt(0).toUpperCase() }}</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 min-w-0">
+              <p class="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">{{ item.name }}</p>
+              <span v-if="item.inactive" class="shrink-0 text-xs px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">Inactive</span>
+            </div>
+            <p v-for="line in item.lines" :key="line" class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ line }}</p>
+            <p v-if="item.unofficial" class="text-xs font-medium text-amber-700 dark:text-amber-300">Unofficial</p>
+          </div>
+          <span v-if="feedStore.assignmentUnread(item.kind, item.id)" class="min-w-[18px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] leading-5 text-center">{{ feedStore.assignmentUnread(item.kind, item.id) }}</span>
+        </button>
+        <div class="relative row-menu-root shrink-0">
+          <button
+            type="button"
+            class="p-2 rounded-full text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+            :aria-label="`${item.name} actions`"
+            :aria-expanded="openMenuKey === item.key"
+            aria-haspopup="menu"
+            data-testid="assignment-row-menu"
+            @click.stop="toggleRowMenu(item.key)"
+          >
+            <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+              <circle cx="12" cy="6" r="1.6" />
+              <circle cx="12" cy="12" r="1.6" />
+              <circle cx="12" cy="18" r="1.6" />
+            </svg>
+          </button>
+          <div
+            v-if="openMenuKey === item.key"
+            class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-30 py-1"
+            role="menu"
+            data-testid="assignment-row-menu-panel"
+            @click.stop
+          >
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="assignment-copy-id"
+              @click="copyId(item)"
+            >
+              Copy ID
+            </button>
+            <button
+              v-if="!item.inactive"
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="assignment-hide"
+              @click="toggleHide(item)"
+            >
+              {{ assignmentStore.isHidden(item.kind, item.id) ? 'Show' : 'Hide' }}
+            </button>
+            <button
+              v-if="item.canManageActive && !item.inactive"
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-orange-700 dark:text-orange-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="assignment-mark-inactive"
+              @click="askMarkInactive(item)"
+            >
+              Mark inactive
+            </button>
+            <button
+              v-if="item.canManageActive && item.inactive"
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-green-700 dark:text-green-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="assignment-reactivate"
+              @click="reactivate(item)"
+            >
+              Reactivate
+            </button>
+          </div>
         </div>
-        <div class="min-w-0 flex-1">
-          <p class="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">{{ item.name }}</p>
-          <p v-for="line in item.lines" :key="line" class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ line }}</p>
-          <p v-if="item.unofficial" class="text-xs font-medium text-amber-700 dark:text-amber-300">Unofficial</p>
-        </div>
-        <span v-if="feedStore.assignmentUnread(item.kind, item.id)" class="min-w-[18px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] leading-5 text-center">{{ feedStore.assignmentUnread(item.kind, item.id) }}</span>
-        <span class="text-gray-400">›</span>
-      </button>
+      </div>
 
       <div v-if="!assignmentStore.loading && visibleAssignments.length === 0" class="text-center py-10">
         <p class="text-gray-700 dark:text-gray-200 font-medium">No teams yet</p>
@@ -148,6 +220,21 @@
       @close="openResolve = false"
       @resolved="onResolved"
     />
+
+    <div v-if="itemToMarkInactive" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Mark team inactive?</h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ itemToMarkInactive.name }} will leave Teams and search. You can reactivate it later from Teams with Show all.
+        </p>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" @click="itemToMarkInactive = null">Cancel</button>
+          <button type="button" class="btn flex-1 bg-orange-600 text-white" :disabled="savingInactive" data-testid="confirm-mark-inactive" @click="confirmMarkInactive">
+            {{ savingInactive ? 'Saving...' : 'Mark inactive' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -160,6 +247,7 @@ import { useTournamentStore } from '../stores/tournaments.js'
 import { useRosterStore } from '../stores/roster.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useFeedStore } from '../stores/feeds.js'
+import { useNotificationStore } from '../stores/notifications.js'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
@@ -173,10 +261,12 @@ const tournamentStore = useTournamentStore()
 const rosterStore = useRosterStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const feedStore = useFeedStore()
+const notificationStore = useNotificationStore()
 
-const showHidden = ref(false)
+const showAll = ref(false)
 const showJoin = ref(false)
 const showAddMenu = ref(false)
+const openMenuKey = ref(null)
 const joining = ref(false)
 const openCreateTeam = ref(false)
 const openCreateTournament = ref(false)
@@ -184,12 +274,20 @@ const createEventKind = ref('tournament')
 const openResolve = ref(false)
 const rosterRows = ref([])
 const rosterCounts = ref({})
+const inactiveTeams = ref([])
+const itemToMarkInactive = ref(null)
+const savingInactive = ref(false)
 const joinForm = reactive({
   code: '',
   role: 'guardian',
   firstName: '',
   lastName: ''
 })
+
+const staffRole = (teamId) => {
+  const role = assignmentStore.roleForTeam(teamId)
+  return role === 'manager' || role === 'coach'
+}
 
 const playersOnTeam = (teamId) => {
   const playerIds = new Set(rosterRows.value.filter(row => row.team_id === teamId).map(row => row.player_id))
@@ -209,6 +307,9 @@ const assignments = computed(() => {
       name: team.name,
       logo: team.logo_url,
       unofficial: team.listing_status === 'unofficial',
+      code: team.join_code || team.id,
+      inactive: false,
+      canManageActive: staffRole(team.id),
       lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
     })
   }
@@ -222,7 +323,27 @@ const assignments = computed(() => {
       id: team.id,
       name: team.name,
       logo: team.logo_url,
+      code: team.join_code || team.id,
+      inactive: team.active === false,
+      canManageActive: staffRole(team.id),
       lines: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, seasonLabel(team)].filter(Boolean)
+    })
+  }
+
+  for (const team of inactiveTeams.value) {
+    if (seenTeams.has(team.id)) continue
+    seenTeams.add(team.id)
+    items.push({
+      key: `team:${team.id}`,
+      kind: 'team',
+      id: team.id,
+      name: team.name,
+      logo: team.logo_url,
+      unofficial: team.listing_status === 'unofficial',
+      code: team.join_code || team.id,
+      inactive: true,
+      canManageActive: staffRole(team.id),
+      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team)].filter(Boolean)
     })
   }
 
@@ -233,6 +354,9 @@ const assignments = computed(() => {
       id: tournament.id,
       name: tournament.name,
       logo: null,
+      code: tournament.join_code || tournament.id,
+      inactive: false,
+      canManageActive: false,
       lines: [assignmentStore.roleForTournament(tournament.id) || 'staff', eventKindLabel(tournament)]
     })
   }
@@ -241,7 +365,11 @@ const assignments = computed(() => {
 })
 
 const visibleAssignments = computed(() => {
-  return assignments.value.filter(item => showHidden.value || !assignmentStore.isHidden(item.kind, item.id))
+  return assignments.value.filter(item => {
+    if (showAll.value) return true
+    if (item.inactive) return false
+    return !assignmentStore.isHidden(item.kind, item.id)
+  })
 })
 
 const unofficialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status === 'unofficial'))
@@ -251,6 +379,7 @@ const officialTeams = computed(() => teamStore.userTeams.filter(team => (
 )))
 
 const openAssignment = (item) => {
+  if (item.inactive) return
   if (item.kind === 'tournament') {
     viewingAsTeamStore.setViewingAsTournament(item.id)
   } else {
@@ -259,12 +388,23 @@ const openAssignment = (item) => {
   router.push('/home')
 }
 
-const closeAddMenu = () => {
+const closeMenus = () => {
   showAddMenu.value = false
+  openMenuKey.value = null
+}
+
+const toggleAddMenu = () => {
+  openMenuKey.value = null
+  showAddMenu.value = !showAddMenu.value
+}
+
+const toggleRowMenu = (key) => {
+  showAddMenu.value = false
+  openMenuKey.value = openMenuKey.value === key ? null : key
 }
 
 const chooseAdd = (kind) => {
-  closeAddMenu()
+  closeMenus()
   if (kind === 'team') {
     if (unofficialTeams.value.length) return
     openCreateTeam.value = true
@@ -279,9 +419,50 @@ const chooseAdd = (kind) => {
 }
 
 const onDocumentClick = (event) => {
-  if (!showAddMenu.value) return
-  if (event.target.closest?.('.add-menu-root')) return
-  closeAddMenu()
+  if (event.target.closest?.('.add-menu-root, .row-menu-root')) return
+  closeMenus()
+}
+
+const copyId = async (item) => {
+  closeMenus()
+  await navigator.clipboard.writeText(item.code)
+  notificationStore.success('Copied', `${item.name} ID copied.`)
+}
+
+const toggleHide = async (item) => {
+  closeMenus()
+  await assignmentStore.setHidden(item.kind, item.id, !assignmentStore.isHidden(item.kind, item.id))
+}
+
+const loadInactive = async () => {
+  const result = await teamStore.loadInactiveTeams()
+  inactiveTeams.value = result.data || []
+}
+
+const askMarkInactive = (item) => {
+  closeMenus()
+  itemToMarkInactive.value = item
+}
+
+const confirmMarkInactive = async () => {
+  if (!itemToMarkInactive.value) return
+  savingInactive.value = true
+  const result = await teamStore.deleteTeam(itemToMarkInactive.value.id)
+  savingInactive.value = false
+  if (!result.error) {
+    itemToMarkInactive.value = null
+    await assignmentStore.loadAll()
+    await loadInactive()
+  }
+}
+
+const reactivate = async (item) => {
+  closeMenus()
+  const result = await teamStore.reactivateTeam(item.id)
+  if (!result.error) {
+    await assignmentStore.loadAll()
+    await loadInactive()
+  }
 }
 
 const submitJoin = async () => {
@@ -309,6 +490,7 @@ const onResolved = async () => {
 onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
   await assignmentStore.loadAll()
+  await loadInactive()
   await feedStore.loadUnread()
   const { supabase } = await import('../config/supabase.js')
   const staffTeamIds = teamStore.userTeams.map(team => team.id)
