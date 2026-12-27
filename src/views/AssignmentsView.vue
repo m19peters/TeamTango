@@ -70,7 +70,7 @@
               data-testid="add-by-id"
               @click="chooseAdd('join')"
             >
-              Add by id
+              by ID
             </button>
           </div>
         </div>
