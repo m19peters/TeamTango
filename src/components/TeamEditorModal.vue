@@ -92,6 +92,10 @@
             <label class="block text-sm font-medium mb-1" for="team-description">Team description</label>
             <textarea id="team-description" v-model="form.description" class="input-field" rows="3"></textarea>
           </div>
+          <div v-if="showPublicMessage">
+            <label class="block text-sm font-medium mb-1" for="team-public-message">Public message</label>
+            <textarea id="team-public-message" v-model="form.publicMessage" class="input-field" rows="3" maxlength="2000" data-testid="team-editor-public-message"></textarea>
+          </div>
           <fieldset class="space-y-2">
             <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">Does this team require a guardian?</legend>
             <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="true" /> Yes, a guardian is required</label>
@@ -113,6 +117,8 @@ import { useTeamStore } from '../stores/teams.js'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 import { getSportDetailFields } from '../data/sportDetailFields.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
+import { supabase } from '../config/supabase.js'
+import { useNotificationStore } from '../stores/notifications.js'
 
 const props = defineProps({
   team: { type: Object, default: null },
@@ -121,6 +127,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()
+const notificationStore = useNotificationStore()
 const saving = ref(false)
 const form = reactive({
   name: '',
@@ -138,6 +145,7 @@ const form = reactive({
   seasonYear: allowedSeasonYears()[0],
   sportDetails: {},
   requiresGuardian: true,
+  publicMessage: '',
   logo: null,
   deleteLogo: false
 })
@@ -146,6 +154,7 @@ const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
 const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
 const levelOptions = computed(() => withCurrentValue(getSportLevels(form.sport), form.skillLevel))
 const sportFields = computed(() => getSportDetailFields(form.sport))
+const showPublicMessage = computed(() => Boolean(props.team) && !props.deferSave)
 
 const onSportChanged = () => {
   if (!getSportAgeGroups(form.sport).includes(form.ageGroup)) form.ageGroup = ''
@@ -176,6 +185,18 @@ const save = async () => {
   const result = props.team
     ? await teamStore.updateTeam(props.team.id, payload)
     : await teamStore.createTeam(payload)
+  if (!result.error && showPublicMessage.value) {
+    const { error } = await supabase.rpc('save_team_page_messages', {
+      team_uuid: props.team.id,
+      public_text: form.publicMessage,
+      private_text: ''
+    })
+    if (error) {
+      saving.value = false
+      notificationStore.error('Could Not Save Public Message', error.message)
+      return
+    }
+  }
   saving.value = false
   if (!result.error) emit('saved', result.data)
 }
@@ -198,5 +219,13 @@ onMounted(async () => {
   form.seasonYear = props.team.season_year || allowedSeasonYears()[0]
   form.sportDetails = { ...(props.team.sport_details || {}) }
   form.requiresGuardian = props.team.requires_guardian !== false
+  if (!showPublicMessage.value) return
+  const { data, error } = await supabase.rpc('get_team_page_messages', { team_uuid: props.team.id })
+  if (error) {
+    console.error('Error loading team messages:', error)
+    return
+  }
+  const row = Array.isArray(data) ? data[0] : data
+  form.publicMessage = row?.public_message || ''
 })
 </script>
