@@ -19,6 +19,14 @@ import NotificationRail from './components/NotificationRail.vue'
 import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
 import BrandLogo from './components/BrandLogo.vue'
+import homeIconDark from './assets/bottom-nav-icons/home.png'
+import discoverIconDark from './assets/bottom-nav-icons/discover.png'
+import rosterIconDark from './assets/bottom-nav-icons/roster.png'
+import calendarIconDark from './assets/bottom-nav-icons/calendar.png'
+import homeIconLight from './assets/bottom-nav-icons/home-light.png'
+import discoverIconLight from './assets/bottom-nav-icons/discover-light.png'
+import rosterIconLight from './assets/bottom-nav-icons/roster-light.png'
+import calendarIconLight from './assets/bottom-nav-icons/calendar-light.png'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
@@ -57,17 +65,22 @@ const assignmentNav = computed(() => {
   if (!assignmentStore.assignmentOpen) return []
   if (assignmentStore.currentKind === 'tournament') {
     return [
-      { to: '/home', label: 'Home' },
-      { to: '/discovery', label: 'Discover' }
+      { to: '/home', label: 'Home', icon: 'home' },
+      { to: '/discovery', label: 'Discover', icon: 'discover' }
     ]
   }
-  const items = [{ to: '/home', label: 'Home' }]
+  const items = [{ to: '/home', label: 'Home', icon: 'home' }]
   if (assignmentStore.isStaff && viewingAsTeamStore.selectedTeam?.listing_status !== 'unofficial') {
-    items.push({ to: '/discovery', label: 'Discover' })
+    items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
   }
-  items.push({ to: '/roster', label: 'Roster' }, { to: '/calendar', label: 'Calendar' })
+  items.push({ to: '/roster', label: 'Roster', icon: 'roster' }, { to: '/calendar', label: 'Calendar', icon: 'calendar' })
   return items
 })
+
+const bottomNavIcons = computed(() => themeStore.isDark
+  ? { home: homeIconDark, discover: discoverIconDark, roster: rosterIconDark, calendar: calendarIconDark }
+  : { home: homeIconLight, discover: discoverIconLight, roster: rosterIconLight, calendar: calendarIconLight }
+)
 
 const siteNav = [
   { to: '/assignments', label: 'Teams' },
@@ -213,10 +226,13 @@ onUnmounted(() => {
         </main>
 
         <nav v-if="assignmentStore.assignmentOpen" class="relative z-10 shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
-          <div class="grid h-16" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
-            <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
-              <span>{{ item.label }}</span>
-              <span v-if="item.to === '/home' && homeUnread > 0" class="text-[10px] text-red-600">{{ homeUnread }}</span>
+          <div class="grid h-[4.75rem]" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
+            <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link !py-1.5 gap-1 justify-center" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
+              <img :src="bottomNavIcons[item.icon]" alt="" class="h-9 w-auto max-w-[3.5rem] object-contain" />
+              <span class="flex items-center gap-1">
+                <span>{{ item.label }}</span>
+                <span v-if="item.to === '/home' && homeUnread > 0" class="text-[10px] text-red-600">{{ homeUnread }}</span>
+              </span>
             </router-link>
           </div>
         </nav>
