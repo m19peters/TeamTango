@@ -57,37 +57,48 @@
               Edit
             </button>
           </div>
-          <p class="text-sm">{{ team.city }}, {{ team.state }}</p>
-          <p v-if="team.home_venue" class="text-sm">{{ team.home_venue }}</p>
-          <p v-if="team.description" class="text-sm">{{ team.description }}</p>
-          <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-ranking">
-            <span data-testid="team-page-rank">{{ teamRankLabel }}</span>
-          </p>
-          <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-followers">{{ teamFollowerLabel }}</p>
-          <p v-else-if="team.listing_status !== 'unofficial'" class="text-sm text-gray-500" data-testid="team-page-ranking-loading">Loading rank...</p>
-          <p v-if="team.listing_status !== 'unofficial'" class="text-xs text-gray-400" data-testid="team-page-id">Team ID {{ team.join_code }}</p>
-          <div class="pt-2 border-t border-gray-100 dark:border-slate-700 space-y-2">
-            <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Public message</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
-          </div>
-          <div class="pt-2 border-t border-gray-100 dark:border-slate-700">
-            <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Next event</p>
-            <p v-if="!nextEvent" class="text-sm text-gray-600 dark:text-gray-300">No upcoming event.</p>
-            <div v-else>
-              <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
-              <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
+          <button
+            type="button"
+            class="text-sm text-primary-700 dark:text-primary-300"
+            data-testid="team-profile-toggle"
+            :aria-expanded="profileDetailsOpen"
+            @click="profileDetailsOpen = !profileDetailsOpen"
+          >
+            {{ profileDetailsOpen ? 'See less' : 'See all' }}
+          </button>
+          <div v-if="profileDetailsOpen" class="space-y-3" data-testid="team-profile-details">
+            <p class="text-sm">{{ team.city }}, {{ team.state }}</p>
+            <p v-if="team.home_venue" class="text-sm">{{ team.home_venue }}</p>
+            <p v-if="team.description" class="text-sm">{{ team.description }}</p>
+            <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-ranking">
+              <span data-testid="team-page-rank">{{ teamRankLabel }}</span>
+            </p>
+            <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-followers">{{ teamFollowerLabel }}</p>
+            <p v-else-if="team.listing_status !== 'unofficial'" class="text-sm text-gray-500" data-testid="team-page-ranking-loading">Loading rank...</p>
+            <p v-if="team.listing_status !== 'unofficial'" class="text-xs text-gray-400" data-testid="team-page-id">Team ID {{ team.join_code }}</p>
+            <div class="pt-2 border-t border-gray-100 dark:border-slate-700 space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Public message</p>
+              <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
             </div>
-          </div>
-          <div class="pt-2 border-t border-gray-100 dark:border-slate-700" data-testid="recent-games">
-            <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Recent games</p>
-            <div v-if="recentGames.length" class="space-y-3 mt-2">
-              <div v-for="game in recentGames" :key="game.id">
-                <p class="text-sm font-medium">{{ game.date }}</p>
-                <p class="text-sm font-medium">{{ game.opponent_name }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300" data-testid="recent-game-result">{{ recentGameResultLabel(game) }}</p>
+            <div class="pt-2 border-t border-gray-100 dark:border-slate-700">
+              <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Next event</p>
+              <p v-if="!nextEvent" class="text-sm text-gray-600 dark:text-gray-300">No upcoming event.</p>
+              <div v-else>
+                <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
               </div>
             </div>
-            <p v-else class="text-sm text-gray-600 dark:text-gray-300 mt-1">No recent games.</p>
+            <div class="pt-2 border-t border-gray-100 dark:border-slate-700" data-testid="recent-games">
+              <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Recent games</p>
+              <div v-if="recentGames.length" class="space-y-3 mt-2">
+                <div v-for="game in recentGames" :key="game.id">
+                  <p class="text-sm font-medium">{{ game.date }}</p>
+                  <p class="text-sm font-medium">{{ game.opponent_name }}</p>
+                  <p class="text-sm text-gray-600 dark:text-gray-300" data-testid="recent-game-result">{{ recentGameResultLabel(game) }}</p>
+                </div>
+              </div>
+              <p v-else class="text-sm text-gray-600 dark:text-gray-300 mt-1">No recent games.</p>
+            </div>
           </div>
         </div>
 
@@ -257,6 +268,7 @@ const rankingReady = ref(false)
 const staffReady = ref(false)
 const teamMessages = ref({ public_message: '', private_message: '' })
 const homeTab = ref('')
+const profileDetailsOpen = ref(false)
 const opponentSidesByGameId = ref({})
 const opponentStatusById = ref({})
 
@@ -404,6 +416,7 @@ const reload = async () => {
   editTeam.value = false
   editTournament.value = false
   homeTab.value = ''
+  profileDetailsOpen.value = false
   rankingReady.value = false
   staffReady.value = false
   await assignmentStore.loadAll()
