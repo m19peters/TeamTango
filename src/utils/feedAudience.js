@@ -14,9 +14,9 @@ export const audienceShadeClass = (post) => {
   const shade = audienceShade(post)
   return [
     'feed-shade-0 bg-white dark:bg-slate-800',
-    'feed-shade-1 bg-slate-50 dark:bg-slate-800/95',
-    'feed-shade-2 bg-slate-100/80 dark:bg-slate-700/40',
-    'feed-shade-3 bg-slate-100 dark:bg-slate-700/55',
-    'feed-shade-4 bg-slate-200/80 dark:bg-slate-700/75'
+    'feed-shade-1 bg-slate-50 dark:bg-slate-800',
+    'feed-shade-2 bg-slate-100 dark:bg-slate-700',
+    'feed-shade-3 bg-slate-200/70 dark:bg-slate-700',
+    'feed-shade-4 bg-slate-200 dark:bg-slate-600'
   ][shade]
 }
