@@ -44,8 +44,8 @@
       v-for="post in feedStore.teamPosts"
       :key="post.id"
       :post="post"
-      :title="post.author_name"
-      :subtitle="audienceLabel(post)"
+      :title="outcomePostTitle(post, post.author_name)"
+      :subtitle="outcomePostSubtitle(post, audienceLabel(post))"
       :created-at="post.created_at"
       :can-interact="true"
       :editing="editingId === post.id"
@@ -127,6 +127,7 @@ import { useAssignmentStore } from '../stores/assignments.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
+import { isOutcomePost, outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
 
 const props = defineProps({
   teamId: { type: String, required: true },
@@ -177,13 +178,14 @@ const audienceLabel = (post) => {
 }
 
 const canPromote = (post) => {
-  if (!props.official || post.is_public || post.promotion_status === 'pending') return false
+  if (isOutcomePost(post) || !props.official || post.is_public || post.promotion_status === 'pending') return false
   return role.value === 'player' || role.value === 'guardian'
 }
 
-const canDelete = (post) => isStaff.value || post.author_id === authStore.user?.id
+const canDelete = (post) => !isOutcomePost(post) && (isStaff.value || post.author_id === authStore.user?.id)
 
 const hasMenu = (post) => {
+  if (isOutcomePost(post)) return false
   return post.author_id === authStore.user?.id
     || canPromote(post)
     || (isStaff.value && (post.promotion_status === 'pending' || post.is_public || canDelete(post)))

@@ -46,15 +46,18 @@ const publicItems = computed(() => feedStore.forYou.filter((item) => {
 const itemLabel = (item) => {
   if (item.item_kind === 'score') return 'Score'
   if (item.item_kind === 'availability') return 'Availability'
+  if (item.payload?.team_game_id) return 'Public'
   return `${item.author_name || 'TeamTango user'} · Public`
 }
 
 const postFromItem = (item) => ({
   id: item.item_id,
   author_name: item.author_name,
+  owner_name: item.owner_name,
   body: item.body,
   created_at: item.created_at,
   is_public: true,
+  team_game_id: item.payload?.team_game_id || null,
   audience_players: item.payload?.audience_players,
   audience_guardians: item.payload?.audience_guardians,
   audience_staff: item.payload?.audience_staff,
