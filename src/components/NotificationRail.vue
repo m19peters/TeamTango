@@ -61,14 +61,14 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '../config/supabase.js'
 import { useInboxNotificationStore } from '../stores/inboxNotifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 
-defineProps({
+const props = defineProps({
   open: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close'])
@@ -101,6 +101,11 @@ const detail = ref(null)
 const followerSummary = ref(null)
 const followerLoading = ref(false)
 const followerError = ref('')
+
+watch(() => props.open, async (isOpen) => {
+  if (!isOpen) return
+  await inbox.markAllRead()
+})
 
 const formatTime = (value) => {
   if (!value) return ''

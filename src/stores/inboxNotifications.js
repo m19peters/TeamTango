@@ -9,6 +9,7 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
   const followerNames = ref({})
   const loading = ref(false)
   let channel = null
+  let loadPromise = null
 
   const authStore = useAuthStore()
   const toastStore = useNotificationStore()
@@ -21,21 +22,27 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
       return
     }
     loading.value = true
-    const { data, error } = await supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', authStore.user.id)
-      .order('created_at', { ascending: false })
-      .limit(100)
-    if (error) {
-      loading.value = false
-      console.error('Error loading notifications:', error)
-      items.value = []
-      return
+    const request = (async () => {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', authStore.user.id)
+        .order('created_at', { ascending: false })
+        .limit(100)
+      if (error) {
+        console.error('Error loading notifications:', error)
+        items.value = []
+        return
+      }
+      items.value = data || []
+      await loadFollowerNames(items.value)
+    })()
+    loadPromise = request
+    try {
+      await request
+    } finally {
+      if (loadPromise === request) loading.value = false
     }
-    items.value = data || []
-    await loadFollowerNames(items.value)
-    loading.value = false
   }
 
   const loadFollowerNames = async (rows) => {
@@ -60,6 +67,23 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
       return
     }
     items.value = items.value.map(item => item.id === id ? { ...item, read_at: readAt } : item)
+  }
+
+  const markAllRead = async () => {
+    if (!authStore.user?.id) return
+    if (loadPromise) await loadPromise
+    if (!items.value.length) await loadNotifications()
+    const readAt = new Date().toISOString()
+    items.value = items.value.map(item => item.read_at ? item : { ...item, read_at: readAt })
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read_at: readAt })
+      .eq('user_id', authStore.user.id)
+      .is('read_at', null)
+    if (error) {
+      console.error('Error marking notifications read:', error)
+      await loadNotifications()
+    }
   }
 
   const subscribe = () => {
@@ -93,6 +117,8 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
 
   const clear = () => {
     unsubscribe()
+    loadPromise = null
+    loading.value = false
     items.value = []
     followerNames.value = {}
   }
@@ -104,6 +130,7 @@ export const useInboxNotificationStore = defineStore('inboxNotifications', () =>
     unreadCount,
     loadNotifications,
     markRead,
+    markAllRead,
     subscribe,
     unsubscribe,
     clear
