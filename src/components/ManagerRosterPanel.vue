@@ -168,9 +168,6 @@
                     <span class="truncate">{{ user.display_name }}, {{ user.relationship }}</span>
                   </span>
                   <div class="flex gap-2 shrink-0">
-                    <button type="button" class="btn btn-secondary text-sm px-3 py-1" @click="messageLinkedUser(user)">
-                      Message
-                    </button>
                     <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeLinkedUser(row, user)">
                       Delete
                     </button>
@@ -202,7 +199,6 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useRosterStore } from '../stores/roster.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import UserAvatar from './UserAvatar.vue'
@@ -216,7 +212,6 @@ const props = defineProps({
 
 const rosterStore = useRosterStore()
 const notificationStore = useNotificationStore()
-const router = useRouter()
 
 const savingPlayer = ref(false)
 const savingEdit = ref(false)
@@ -392,10 +387,6 @@ const removeInvite = async (row, invite) => {
   })
   if (inviteLinks[row.player_id]) inviteLinks[row.player_id] = ''
   await refreshRoster()
-}
-
-const messageLinkedUser = (user) => {
-  router.push({ path: '/messages', query: { user: user.user_id } })
 }
 
 const copyInvite = async (playerId) => {

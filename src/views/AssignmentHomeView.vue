@@ -23,6 +23,8 @@
           <FollowCount kind="tournament" :target-id="tournament.id" />
           <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete tournament</button>
         </div>
+        <TournamentFeed :tournament-id="tournament.id" :can-post="assignmentStore.isStaff" />
+        <InquiryList v-if="assignmentStore.isStaff" kind="tournament" :owner-id="tournament.id" />
       </template>
 
       <template v-else-if="team">
@@ -63,22 +65,14 @@
             <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Public message</h2>
             <p v-if="!editingMessages" class="text-sm text-gray-700 dark:text-gray-200 mt-2" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
           </div>
-          <div>
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Private message</h2>
-            <p v-if="!editingMessages" class="text-sm text-gray-700 dark:text-gray-200 mt-2" data-testid="team-private-message">{{ teamMessages.private_message || 'No private message yet.' }}</p>
-          </div>
           <form v-if="assignmentStore.canCurateTeamMessages && editingMessages" class="space-y-3" @submit.prevent="saveTeamMessages">
             <div>
               <label class="block text-sm font-medium mb-1" for="public-message">Public message</label>
               <textarea id="public-message" v-model="messageDraft.publicMessage" class="input-field" rows="3" maxlength="2000"></textarea>
             </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="private-message">Private message</label>
-              <textarea id="private-message" v-model="messageDraft.privateMessage" class="input-field" rows="3" maxlength="2000"></textarea>
-            </div>
             <div class="flex gap-2">
               <button type="button" class="btn btn-secondary" @click="editingMessages = false">Cancel</button>
-              <button type="submit" class="btn btn-primary" :disabled="savingMessages">{{ savingMessages ? 'Saving...' : 'Save messages' }}</button>
+              <button type="submit" class="btn btn-primary" :disabled="savingMessages">{{ savingMessages ? 'Saving...' : 'Save message' }}</button>
             </div>
           </form>
           <button
@@ -88,9 +82,11 @@
             data-testid="edit-team-messages"
             @click="startEditingMessages"
           >
-            Edit messages
+            Edit public message
           </button>
         </div>
+
+        <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
 
         <div class="card">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Next event</h2>
@@ -129,7 +125,6 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button type="button" class="btn btn-secondary text-sm" @click="messageUser(person.user_id)">Message</button>
             <a v-if="team?.phone" class="btn btn-secondary text-sm" :href="`tel:${team.phone}`">Call</a>
             <button
               v-if="canRemoveStaff(person)"
@@ -155,6 +150,21 @@
         </form>
       </div>
 
+      <div v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team'" class="card space-y-3" data-testid="promotion-queue">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Promotions</h2>
+        <div v-for="post in feedStore.promotions" :key="post.id" class="space-y-2 border-b border-gray-100 dark:border-slate-700 pb-3">
+          <p class="text-sm font-medium">{{ post.author_name }}</p>
+          <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{{ post.body }}</p>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-primary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, true)">Approve</button>
+            <button type="button" class="btn btn-secondary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, false)">Decline</button>
+          </div>
+        </div>
+        <p v-if="!feedStore.promotions.length" class="text-sm text-gray-600 dark:text-gray-300">No pending promotions.</p>
+      </div>
+
+      <InquiryList v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team' && team" kind="team" :owner-id="team.id" />
+
       <div v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team'" class="card space-y-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join requests</h2>
         <div v-for="request in assignmentStore.joinRequests" :key="request.id" class="flex items-center justify-between gap-3">
@@ -167,63 +177,10 @@
         <p v-if="!assignmentStore.joinRequests.length" class="text-sm text-gray-600 dark:text-gray-300">No pending requests.</p>
       </div>
 
-      <div v-if="assignmentStore.isStaff && team && dashboard" class="card">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Team activity</h2>
-        <button type="button" class="dashboard-tile text-left w-full" @click="openRequests">
-          <p class="text-sm">Messages</p>
-          <p class="text-2xl font-bold">{{ dashboard.requestsCount }}</p>
-        </button>
-      </div>
     </div>
 
     <TeamEditorModal v-if="editTeam && team" :team="team" @close="editTeam = false" @saved="reload" />
     <TournamentEditorModal v-if="editTournament && tournament" :tournament="tournament" @close="editTournament = false" @saved="reload" />
-
-    <div v-if="dashboardStore.showDislikedModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
-        <div class="p-6 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between">
-          <h3 class="text-xl font-bold">Disliked teams</h3>
-          <button type="button" @click="dashboardStore.closeAllModals">Close</button>
-        </div>
-        <div class="p-6 max-h-[60vh] overflow-y-auto space-y-3">
-          <p v-if="!dashboardStore.dislikedTeams.length" class="text-sm text-gray-600">No disliked teams yet</p>
-          <div v-for="item in dashboardStore.dislikedTeams" :key="item.interaction.id" class="flex items-center justify-between gap-3">
-            <p>{{ item.targetTeam.name }}</p>
-            <button type="button" class="btn btn-secondary text-sm" @click="removeDislike(item)">Remove</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="dashboardStore.showLikedModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
-        <div class="p-6 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between">
-          <h3 class="text-xl font-bold">Liked teams</h3>
-          <button type="button" @click="dashboardStore.closeAllModals">Close</button>
-        </div>
-        <div class="p-6 max-h-[60vh] overflow-y-auto space-y-3">
-          <p v-if="!dashboardStore.likedTeams.length" class="text-sm text-gray-600">No liked teams yet</p>
-          <div v-for="item in dashboardStore.likedTeams" :key="`${item.interaction.id}-${item.direction}`" class="flex items-center justify-between gap-3">
-            <p>{{ item.targetTeam.name }}, {{ item.direction }}</p>
-            <button type="button" class="btn btn-secondary text-sm" @click="toggleLike(item)">
-              {{ item.direction === 'incoming' ? 'Like back' : 'Unlike' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="dashboardStore.showRequestsModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-7xl w-full h-[95vh] flex flex-col overflow-hidden">
-        <div class="p-6 border-b flex items-center justify-between">
-          <h3 class="text-xl font-bold">Team messages</h3>
-          <button type="button" @click="dashboardStore.closeAllModals">Close</button>
-        </div>
-        <div class="flex-1 overflow-hidden">
-          <MessageView :is-modal="true" />
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -233,15 +190,17 @@ import { useRouter } from 'vue-router'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useScheduleStore } from '../stores/schedule.js'
-import { useDashboardStore } from '../stores/dashboard.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useFollowStore } from '../stores/follows.js'
 import { useRankingsStore } from '../stores/rankings.js'
+import { useFeedStore } from '../stores/feeds.js'
 import FollowCount from '../components/FollowCount.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
-import MessageView from './MessageView.vue'
+import TeamFeed from '../components/TeamFeed.vue'
+import TournamentFeed from '../components/TournamentFeed.vue'
+import InquiryList from '../components/InquiryList.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
 import { supabase } from '../config/supabase.js'
@@ -252,8 +211,8 @@ const followStore = useFollowStore()
 const rankingsStore = useRankingsStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const scheduleStore = useScheduleStore()
-const dashboardStore = useDashboardStore()
 const tournamentStore = useTournamentStore()
+const feedStore = useFeedStore()
 
 const editTeam = ref(false)
 const editTournament = ref(false)
@@ -286,8 +245,6 @@ const recentGames = computed(() => {
   const today = new Date().toISOString().slice(0, 10)
   return [...scheduleStore.games].filter(game => game.event_type === 'game' && game.date < today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4)
 })
-const dashboard = computed(() => dashboardStore.dashboardData.find(row => row.team?.id === team.value?.id) || null)
-
 const teamRankLabel = computed(() => {
   const rank = rankingsStore.ownRanking?.follower_rank
   return rank ? `Rank ${rank}` : 'Not ranked'
@@ -307,10 +264,6 @@ const canRemoveStaff = (person) => {
   if (!assignmentStore.isStaff) return false
   if (assignmentStore.currentKind === 'team' && person.role === 'manager' && !assignmentStore.isManager) return false
   return true
-}
-
-const messageUser = (userId) => {
-  router.push({ path: '/messages', query: { user: userId } })
 }
 
 const inviteStaff = async () => {
@@ -347,29 +300,8 @@ const removeTournament = async () => {
   router.push('/assignments')
 }
 
-const openDisliked = async () => {
-  await dashboardStore.openDislikedModal()
-}
-
-const openLiked = async () => {
-  await dashboardStore.openLikedModal()
-}
-
-const openRequests = () => {
-  dashboardStore.openRequestsModal()
-}
-
-const removeDislike = async (item) => {
-  await dashboardStore.removeDislike(item.interaction.user_team_id, item.interaction.target_team_id)
-}
-
-const toggleLike = async (item) => {
-  await dashboardStore.toggleLike(item.userTeam.id, item.targetTeam.id, item.direction === 'incoming' ? 'incoming' : 'outgoing')
-}
-
 const startEditingMessages = () => {
   messageDraft.publicMessage = teamMessages.value.public_message || ''
-  messageDraft.privateMessage = teamMessages.value.private_message || ''
   editingMessages.value = true
 }
 
@@ -393,7 +325,7 @@ const saveTeamMessages = async () => {
   const { error } = await supabase.rpc('save_team_page_messages', {
     team_uuid: team.value.id,
     public_text: messageDraft.publicMessage,
-    private_text: messageDraft.privateMessage
+    private_text: ''
   })
   savingMessages.value = false
   if (error) {
@@ -417,8 +349,8 @@ const reload = async () => {
       scheduleStore.loadTeamSchedule(teamId),
       assignmentStore.loadStaffForTeam(teamId).finally(() => { staffReady.value = true }),
       assignmentStore.loadJoinRequests(teamId),
-      dashboardStore.initialize(),
       followStore.loadFollowCounts('team', [teamId]),
+      feedStore.loadTeamFeed(teamId),
       rankingsStore.loadOwnRanking(teamId).finally(() => { rankingReady.value = true }),
       loadTeamMessages(teamId)
     ])

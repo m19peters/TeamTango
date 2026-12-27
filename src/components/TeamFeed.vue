@@ -1,0 +1,220 @@
+<template>
+  <div class="card space-y-4" data-testid="team-feed">
+    <div>
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Team feed</h2>
+      <p class="text-sm text-gray-600 dark:text-gray-300">Text posts for the audiences you choose.</p>
+    </div>
+
+    <form class="space-y-3" data-testid="team-feed-composer" @submit.prevent="submit">
+      <textarea
+        v-model="draft"
+        class="input-field"
+        rows="3"
+        maxlength="2000"
+        placeholder="Write a post"
+        data-testid="team-feed-body"
+      ></textarea>
+      <div class="flex flex-wrap gap-3 text-sm">
+        <label v-if="role === 'player' || role === 'staff'" class="inline-flex items-center gap-2">
+          <input v-model="audience.players" type="checkbox" data-testid="audience-players" />
+          Players
+        </label>
+        <label v-if="role === 'player' || role === 'guardian' || role === 'staff'" class="inline-flex items-center gap-2">
+          <input v-model="audience.guardians" type="checkbox" data-testid="audience-parents" />
+          Parents
+        </label>
+        <label v-if="role === 'player' || role === 'guardian'" class="inline-flex items-center gap-2">
+          <input v-model="audience.staff" type="checkbox" data-testid="audience-staff" />
+          Staff
+        </label>
+        <label v-if="role === 'staff' && canPublish" class="inline-flex items-center gap-2">
+          <input v-model="audience.public" type="checkbox" data-testid="audience-public" />
+          Public
+        </label>
+      </div>
+      <p v-if="role === 'guardian'" class="text-xs text-gray-500">Guardian posts never include players.</p>
+      <p v-if="role === 'staff'" class="text-xs text-gray-500">Leave players and parents off to post to staff only.</p>
+      <button type="submit" class="btn btn-primary text-sm" :disabled="saving" data-testid="team-feed-submit">
+        {{ saving ? 'Posting...' : 'Post' }}
+      </button>
+    </form>
+
+    <p v-if="!feedStore.teamPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
+    <FeedPostCard
+      v-for="post in feedStore.teamPosts"
+      :key="post.id"
+      :title="post.author_name"
+      :subtitle="audienceLabel(post)"
+      :body="editingId === post.id ? '' : post.body"
+      :created-at="post.created_at"
+      :testid="`team-feed-post-${post.id}`"
+    >
+      <template #actions>
+        <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
+          <textarea v-model="editDraft" class="input-field" rows="3" maxlength="2000"></textarea>
+          <div class="flex gap-2">
+            <button type="button" class="btn btn-secondary text-sm" @click="editingId = null">Cancel</button>
+            <button type="submit" class="btn btn-primary text-sm">Save</button>
+          </div>
+        </form>
+        <button
+          v-if="post.author_id === authStore.user?.id && editingId !== post.id"
+          type="button"
+          class="btn btn-secondary text-sm"
+          @click="startEdit(post)"
+        >
+          Edit
+        </button>
+        <button
+          v-if="canPromote(post)"
+          type="button"
+          class="btn btn-secondary text-sm"
+          data-testid="promote-post"
+          @click="feedStore.requestPromotion(post.id, teamId)"
+        >
+          Promote to public
+        </button>
+        <button
+          v-if="isStaff && post.promotion_status === 'pending'"
+          type="button"
+          class="btn btn-primary text-sm"
+          @click="feedStore.reviewPromotion(post.id, teamId, true)"
+        >
+          Approve public
+        </button>
+        <button
+          v-if="isStaff && post.promotion_status === 'pending'"
+          type="button"
+          class="btn btn-secondary text-sm"
+          @click="feedStore.reviewPromotion(post.id, teamId, false)"
+        >
+          Decline
+        </button>
+        <button
+          v-if="isStaff && post.is_public"
+          type="button"
+          class="btn btn-secondary text-sm"
+          @click="feedStore.unpublishPost(post.id, teamId)"
+        >
+          Unpublish
+        </button>
+        <button
+          v-if="canDelete(post)"
+          type="button"
+          class="btn text-sm bg-red-100 text-red-700"
+          @click="remove(post)"
+        >
+          Delete
+        </button>
+      </template>
+    </FeedPostCard>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useAssignmentStore } from '../stores/assignments.js'
+import { useAuthStore } from '../stores/auth.js'
+import { useFeedStore } from '../stores/feeds.js'
+import FeedPostCard from './FeedPostCard.vue'
+
+const props = defineProps({
+  teamId: { type: String, required: true },
+  official: { type: Boolean, default: true }
+})
+
+const assignmentStore = useAssignmentStore()
+const authStore = useAuthStore()
+const feedStore = useFeedStore()
+
+const draft = ref('')
+const saving = ref(false)
+const editingId = ref(null)
+const editDraft = ref('')
+const audience = reactive({ players: true, guardians: true, staff: true, public: false })
+
+const role = computed(() => {
+  const current = assignmentStore.roleForTeam(props.teamId)
+  if (current === 'manager' || current === 'coach') return 'staff'
+  if (current === 'guardian') return 'guardian'
+  if (current === 'player') return 'player'
+  return null
+})
+const isStaff = computed(() => role.value === 'staff')
+const canPublish = computed(() => props.official)
+
+const resetAudience = () => {
+  audience.public = false
+  if (role.value === 'guardian') {
+    audience.players = false
+    audience.guardians = true
+    audience.staff = true
+    return
+  }
+  audience.players = true
+  audience.guardians = true
+  audience.staff = true
+}
+
+const audienceLabel = (post) => {
+  if (post.is_public) return 'Public'
+  const parts = []
+  if (post.audience_players) parts.push('Players')
+  if (post.audience_guardians) parts.push('Parents')
+  if (post.audience_staff) parts.push('Staff')
+  if (post.promotion_status === 'pending') parts.push('Promotion pending')
+  return parts.join(', ') || 'Staff'
+}
+
+const canPromote = (post) => {
+  if (!props.official || post.is_public || post.promotion_status === 'pending') return false
+  return role.value === 'player' || role.value === 'guardian'
+}
+
+const canDelete = (post) => isStaff.value || post.author_id === authStore.user?.id
+
+const submit = async () => {
+  saving.value = true
+  const result = await feedStore.createTeamPost(props.teamId, {
+    body: draft.value,
+    players: role.value === 'guardian' ? false : audience.players,
+    guardians: audience.guardians,
+    staff: role.value === 'staff' ? true : audience.staff,
+    public: role.value === 'staff' ? audience.public : false
+  })
+  saving.value = false
+  if (!result.error) {
+    draft.value = ''
+    resetAudience()
+  }
+}
+
+const startEdit = (post) => {
+  editingId.value = post.id
+  editDraft.value = post.body
+}
+
+const saveEdit = async (post) => {
+  const result = await feedStore.updatePost(post.id, {
+    body: editDraft.value,
+    players: post.audience_players,
+    guardians: post.audience_guardians,
+    staff: post.audience_staff
+  }, () => feedStore.loadTeamFeed(props.teamId))
+  if (!result.error) editingId.value = null
+}
+
+const remove = async (post) => {
+  await feedStore.deletePost(post.id, () => feedStore.loadTeamFeed(props.teamId))
+}
+
+const reload = async () => {
+  resetAudience()
+  await feedStore.loadTeamFeed(props.teamId)
+  await feedStore.markRead('post', feedStore.teamPosts.map(post => post.id))
+}
+
+onMounted(reload)
+watch(() => props.teamId, reload)
+watch(role, resetAudience)
+</script>

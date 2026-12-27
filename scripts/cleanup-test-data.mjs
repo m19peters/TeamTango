@@ -11,6 +11,9 @@ import {
 } from './db-admin.mjs'
 
 const DATA_TABLES = [
+  ['feed_reads', 'user_id'],
+  ['feed_reactions', 'id'],
+  ['feed_posts', 'id'],
   ['notifications', 'id'],
   ['follows', 'id'],
   ['assignment_hides', 'user_id'],

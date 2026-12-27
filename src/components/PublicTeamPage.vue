@@ -40,6 +40,20 @@
         </p>
       </div>
 
+      <div class="card space-y-3" data-testid="public-team-page-posts">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Public posts</h2>
+        <p v-if="!publicPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No public posts yet.</p>
+        <FeedPostCard
+          v-for="post in publicPosts"
+          :key="post.id"
+          :title="post.author_name"
+          subtitle="Public"
+          :body="post.body"
+          :created-at="post.created_at"
+          testid="public-team-post"
+        />
+      </div>
+
       <div class="card" data-testid="public-team-page-schedule">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Game schedule</h2>
         <div v-if="scheduleGames.length" class="space-y-3">
@@ -75,6 +89,8 @@ import { useFollowStore } from '../stores/follows.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
 import FollowButton from './FollowButton.vue'
+import FeedPostCard from './FeedPostCard.vue'
+import { useFeedStore } from '../stores/feeds.js'
 
 const PUBLIC_TEAM_SELECT = `
   id,
@@ -103,6 +119,8 @@ const props = defineProps({
 
 const authStore = useAuthStore()
 const followStore = useFollowStore()
+const feedStore = useFeedStore()
+const publicPosts = computed(() => feedStore.publicPosts)
 
 const loading = ref(true)
 const errorMessage = ref('')
@@ -230,6 +248,8 @@ const loadTeamPage = async (teamId) => {
     } else {
       availability.value = availabilityRows || []
     }
+
+    await feedStore.loadPublicPosts(teamId)
   } catch (error) {
     console.error('Error loading public team page:', error)
     errorMessage.value = 'Could not load this team.'

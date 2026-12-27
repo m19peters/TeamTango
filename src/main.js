@@ -11,8 +11,8 @@ import AssignmentHomeView from './views/AssignmentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
 import CalendarView from './views/CalendarView.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
-import MessageView from './views/MessageView.vue'
 import RosterView from './views/RosterView.vue'
+import FeedView from './views/FeedView.vue'
 import RankingsView from './views/RankingsView.vue'
 import InviteView from './views/InviteView.vue'
 import OpponentInviteView from './views/OpponentInviteView.vue'
@@ -27,6 +27,7 @@ const router = createRouter({
     { path: '/', name: 'Home', component: HomeView },
     { path: '/login', name: 'Login', component: LoginView },
     { path: '/assignments', name: 'Assignments', component: AssignmentsView, meta: { requiresAuth: true } },
+    { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },
     { path: '/home', name: 'AssignmentHome', component: AssignmentHomeView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/profile', name: 'Profile', component: ProfileView, meta: { requiresAuth: true } },
     { path: '/teams', redirect: '/assignments' },
@@ -37,10 +38,10 @@ const router = createRouter({
     { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
-    { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/messages', redirect: '/feed', meta: { requiresAuth: true } },
     { path: '/tournaments', redirect: '/assignments', meta: { requiresAuth: true } },
     { path: '/dashboard', redirect: '/assignments', meta: { requiresAuth: true } },
-    { path: '/requests', redirect: '/messages', meta: { requiresAuth: true } },
+    { path: '/requests', redirect: '/feed', meta: { requiresAuth: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ]
 })

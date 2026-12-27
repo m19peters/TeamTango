@@ -161,7 +161,7 @@
                 class="btn btn-secondary text-sm"
                 @click="handleMessageButton(team)"
               >
-                {{ getMessageButtonText(team) }}
+                Post to staff
               </button>
             </div>
           </div>
@@ -190,7 +190,7 @@
                 class="btn btn-secondary text-sm"
                 @click="handleMessageButton(team)"
               >
-                {{ getMessageButtonText(team) }}
+                Post to staff
               </button>
             </div>
           </div>
@@ -209,8 +209,8 @@
                 <path d="M2 10.5a1.5 1.5 0 113 0v6a1.5 1.5 0 01-3 0v-6zM6 10.333v5.43a2 2 0 001.106 1.79l.05.025A4 4 0 008.943 18h5.416a2 2 0 001.962-1.608l1.2-6A2 2 0 0015.56 8H12V4a2 2 0 00-2-2 1 1 0 00-1 1v.667a4 4 0 01-.8 2.4L6.8 7.933a4 4 0 00-.8 2.4z" />
               </svg>
             </div>
-            <h3 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Message {{ selectedTeam?.name }}</h3>
-            <p class="text-gray-600 dark:text-gray-400">Send a message to <strong>{{ selectedTeam?.name }}</strong></p>
+            <h3 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Post to staff</h3>
+            <p class="text-gray-600 dark:text-gray-400">Send a staff-only inquiry to <strong>{{ selectedTeam?.name }}</strong></p>
           </div>
         </div>
 
@@ -259,7 +259,7 @@
             </div>
 
             <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Message</label>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Inquiry</label>
               <textarea
                                   v-model="messageData.message"
                 rows="3"
@@ -295,7 +295,7 @@
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              {{ sending ? 'Sending...' : 'Send message' }}
+              {{ sending ? 'Posting...' : 'Post to staff' }}
             </button>
           </div>
         </div>
@@ -335,12 +335,11 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useInteractionsStore } from '../stores/interactions.js'
-import { useMessagesStore } from '../stores/messages.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import { useFeedStore } from '../stores/feeds.js'
 import { useDashboardStore } from '../stores/dashboard.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentStore } from '../stores/tournaments.js'
-import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useRouter } from 'vue-router'
 import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
@@ -357,13 +356,13 @@ import { seasonLabel } from '../data/seasonOptions.js'
 const authStore = useAuthStore()
 const teamStore = useTeamStore()
 const interactionsStore = useInteractionsStore()
-const messagesStore = useMessagesStore()
 const notificationStore = useNotificationStore()
+const feedStore = useFeedStore()
 const dashboardStore = useDashboardStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const followStore = useFollowStore()
 const tournamentStore = useTournamentStore()
-const tournamentMessagesStore = useTournamentMessagesStore()
+const assignmentStore = useAssignmentStore()
 const router = useRouter()
 
 // State
@@ -669,53 +668,23 @@ const getRequestStatusClass = (status) => {
   return classMap[status] || ''
 }
 
-// Check if there's an existing conversation with actual messages
-const hasExistingConversation = (team) => {
-  if (team.kind === 'tournament') {
-    return tournamentMessagesStore.conversations.some(conv =>
-      conv.tournament_id === team.id && conv.team_id === viewingAsTeamStore.selectedTeamId
-    )
-  }
-
-  if (viewingAsTeamStore.discoveringAsTournament) {
-    const tournamentId = viewingAsTeamStore.selectedTournamentId
-    return tournamentMessagesStore.conversations.some(conv =>
-      conv.tournament_id === tournamentId && conv.team_id === team.id
-    )
-  }
-
-  if (!messagesStore.conversations || messagesStore.conversations.length === 0) {
-    return false
-  }
-  
-  return messagesStore.conversations.some(conv => 
-    (conv.requesting_team_id === viewingAsTeamStore.selectedTeamId && conv.target_team_id === team.id) ||
-    (conv.target_team_id === viewingAsTeamStore.selectedTeamId && conv.requesting_team_id === team.id)
-  )
-}
-
-// Teams can message any other team. A like is no longer required.
 const getMessageButtonStatus = (team) => {
   if (team.kind === 'tournament') {
     if (!viewingAsTeamStore.selectedTeamId) return null
-    if (tournamentMessagesStore.isBlocked(team.id, viewingAsTeamStore.selectedTeamId)) return null
-    if (hasExistingConversation(team)) return 'pending'
+    if (!assignmentStore.isStaff) return null
     return 'message'
   }
 
   if (viewingAsTeamStore.discoveringAsTournament) {
     const tournament = viewingAsTeamStore.selectedTournament
     if (!tournament?.published) return null
-    if (tournamentMessagesStore.isBlocked(tournament.id, team.id)) return null
-    if (hasExistingConversation(team)) return 'pending'
+    if (team.id === viewingAsTeamStore.selectedTeamId) return null
     return 'message'
   }
 
-  if (viewingAsTeamStore.selectedTeamId && messagesStore.isBlockedPair(viewingAsTeamStore.selectedTeamId, team.id)) {
-    return null
-  }
-
-  if (hasExistingConversation(team)) return 'pending'
+  if (!viewingAsTeamStore.selectedTeamId) return null
+  if (team.id === viewingAsTeamStore.selectedTeamId) return null
+  if (team.listing_status === 'unofficial') return null
   return 'message'
 }
 
@@ -743,59 +712,12 @@ const getMessageButtonClass = (team) => {
 }
 
 const handleMessageButton = async (team) => {
-  const status = getMessageButtonStatus(team)
-  
-  if (status === 'message') {
+  if (getMessageButtonStatus(team) === 'message') {
     selectedTeam.value = team
     showMessageModal.value = true
-  } else if (status === 'pending') {
-    // Navigate to existing conversation with messages
-    await navigateToMessages(team)
-  } else {
-    console.warn(`Unexpected button status: ${status} for team: ${team.name}`)
-    notificationStore.warning('Unexpected State', 'Something went wrong. Please try refreshing the page.')
+    return
   }
-}
-
-// Navigate to messages for a specific team
-const navigateToMessages = async (team) => {
-  try {
-    // Find the conversation for this team
-    if (team.kind === 'tournament' || viewingAsTeamStore.discoveringAsTournament) {
-      await tournamentMessagesStore.loadConversations()
-      if (team.kind === 'tournament') {
-        await router.push('/messages')
-        return
-      }
-      const conversation = tournamentMessagesStore.conversations.find(conv =>
-        conv.tournament_id === viewingAsTeamStore.selectedTournamentId && conv.team_id === team.id
-      )
-      if (conversation) {
-        await router.push('/messages')
-      } else {
-        notificationStore.info('No Messages', `No message history found with ${team.name}`)
-      }
-      return
-    }
-
-    await messagesStore.loadConversations()
-    
-    const conversation = messagesStore.sortedConversations.find(conv => 
-      (conv.requesting_team_id === viewingAsTeamStore.selectedTeamId && conv.target_team_id === team.id) ||
-      (conv.target_team_id === viewingAsTeamStore.selectedTeamId && conv.requesting_team_id === team.id)
-    )
-    
-    if (conversation) {
-      // Set the conversation as active and navigate to messages
-      messagesStore.setCurrentConversation(conversation)
-      await router.push('/requests')
-    } else {
-      notificationStore.info('No Messages', `No message history found with ${team.name}`)
-    }
-  } catch (error) {
-    console.error('Error navigating to messages:', error)
-    notificationStore.error('Navigation Error', 'Failed to open messages')
-  }
+  notificationStore.warning('Cannot post', 'Staff can post an inquiry to another team or tournament.')
 }
 
 // Handle like action
@@ -1096,111 +1018,30 @@ const loadUserData = async () => {
   }
 }
 
-// Send message
 const sendMessage = async () => {
   try {
     sending.value = true
-    
-    // Store team name before closing modal (to avoid null reference)
-    const targetTeamName = selectedTeam.value?.name || 'the team'
-    
-    if (selectedTeam.value?.kind === 'tournament') {
-      const invite = messageData.value.message.trim() || `${viewingAsTeamStore.selectedTeam?.name || 'Our team'} is interested in ${selectedTeam.value.name}.`
-      const result = await tournamentMessagesStore.startConversationFromTeam(
-        selectedTeam.value.id,
-        viewingAsTeamStore.selectedTeamId,
-        invite
-      )
-      if (result.error) throw result.error
-      notificationStore.success('Message Sent! 🎉', `Your message has been sent to ${targetTeamName}.`)
-      closeMessageModal()
-      router.push('/messages')
+    const fromKind = viewingAsTeamStore.discoveringAsTournament ? 'tournament' : 'team'
+    const fromId = fromKind === 'tournament' ? viewingAsTeamStore.selectedTournamentId : viewingAsTeamStore.selectedTeamId
+    const targetKind = selectedTeam.value?.kind === 'tournament' ? 'tournament' : 'team'
+    const targetId = selectedTeam.value?.id
+    if (!fromId || !targetId) {
+      notificationStore.error('No assignment selected', 'Open Discover from a team or tournament first.')
       return
     }
-
-    if (viewingAsTeamStore.discoveringAsTournament) {
-      const tournament = viewingAsTeamStore.selectedTournament
-      if (!tournament?.published) {
-        notificationStore.error('Tournament Not Published', 'Publish this tournament before messaging teams.')
-        return
-      }
-      const invite = messageData.value.message.trim() || `We would like ${selectedTeam.value.name} to consider ${tournament.name}.`
-      const result = await tournamentMessagesStore.startConversation(
-        tournament.id,
-        selectedTeam.value.id,
-        `${invite}\n\nTournament dates: ${tournament.start_date} to ${tournament.end_date}`
-      )
-      if (result.error) throw result.error
-      notificationStore.success('Message Sent! 🎉', `Your message has been sent to ${targetTeamName}.`)
-      closeMessageModal()
-      router.push('/messages')
-      return
-    }
-
-    // Use the selected viewing team as the requesting team
-    if (!viewingAsTeamStore.selectedTeamId) {
-      notificationStore.error('No Team Selected', 'Please select a team to view as first.')
-      return
-    }
-    
-    // Format message with embedded dates
-    const formattedMessage = formatMessageWithDates(messageData.value.message, selectedDates.value)
-
-    const result = await teamStore.sendMatchRequest({
-      requestingTeamId: viewingAsTeamStore.selectedTeamId,
-      targetTeamId: selectedTeam.value.id,
-      preferredDates: 'Open to discussion',
-      message: formattedMessage
+    const formattedMessage = formatMessageWithDates(messageData.value.message.trim(), selectedDates.value)
+    const result = await feedStore.createInquiry({
+      targetKind,
+      targetId,
+      fromKind,
+      fromId,
+      body: formattedMessage
     })
-    
     if (result.error) throw result.error
-    
-    if (result.isExisting) {
-      // Handle existing conversation - send message to existing match request
-      const messageResult = await messagesStore.sendMessage(
-        result.data.id,
-        result.sendingTeamId,
-        result.receivingTeamId,
-        result.newMessage
-      )
-      
-      if (messageResult.error) throw messageResult.error
-      
-      notificationStore.success(
-        'Message Sent! 🎉',
-        `Your message has been added to the existing conversation with ${targetTeamName}.`
-      )
-    } else {
-      notificationStore.success(
-        'Message Sent! 🎉',
-        `Your message has been sent to ${targetTeamName}.`
-      )
-    }
-    
-    // Reload messages
-    await loadUserData()
-    
     closeMessageModal()
-
-    // Redirect to conversation
-    setTimeout(async () => {
-      await messagesStore.loadConversations()
-      
-      const conversation = messagesStore.conversations.find(conv => 
-        conv.match_request_id === result.data.id
-      )
-      
-      if (conversation) {
-        await router.push('/messages')
-        await messagesStore.setCurrentConversation(conversation)
-      } else {
-        router.push('/messages')
-      }
-    }, 1000)
-    
   } catch (error) {
-    console.error('Error sending message:', error)
-          notificationStore.error('Failed to Send Message', error.message)
+    console.error('Error posting inquiry:', error)
+    notificationStore.error('Could not post to staff', error.message)
   } finally {
     sending.value = false
   }
@@ -1247,15 +1088,7 @@ onMounted(async () => {
   await Promise.all([
     loadUserData(),
     followStore.loadFollows(),
-    messagesStore.loadConversations(),
-    messagesStore.loadBlocks(),
-    tournamentMessagesStore.loadConversations(),
     search
-  ])
-  await Promise.all([
-    messagesStore.loadConversations(),
-    messagesStore.loadBlocks(),
-    tournamentMessagesStore.loadConversations()
   ])
   if (!viewingAsTeamStore.selectedTournamentId && teams.value.length) {
     teams.value = sortTeams([...teams.value])
@@ -1271,9 +1104,6 @@ const messagePreview = computed(() => {
 // Watch for viewing team changes and reload teams
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], () => {
   loadTeams()
-  messagesStore.loadConversations()
-  messagesStore.loadBlocks()
-  tournamentMessagesStore.loadConversations()
 }, { immediate: false })
 </script>
 
