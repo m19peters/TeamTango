@@ -70,7 +70,7 @@ const assignmentNav = computed(() => {
 })
 
 const siteNav = [
-  { to: '/assignments', label: 'Assignments' },
+  { to: '/assignments', label: 'Teams' },
   { to: '/feed', label: 'Feed' },
   { to: '/rankings', label: 'Rankings' },
   { to: '/profile', label: 'Profile' }

@@ -3,7 +3,7 @@
     <div class="max-w-3xl mx-auto px-4 py-6 space-y-4">
       <div class="flex items-center justify-between gap-3">
         <div>
-          <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Assignments</h1>
+          <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Teams</h1>
           <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team or tournament to open it.</p>
         </div>
         <button type="button" class="btn btn-secondary text-sm" @click="showHidden = !showHidden">
@@ -54,7 +54,7 @@
         </div>
       </form>
 
-      <p v-if="assignmentStore.loading" class="text-gray-600 dark:text-gray-300">Loading assignments...</p>
+      <p v-if="assignmentStore.loading" class="text-gray-600 dark:text-gray-300">Loading teams...</p>
 
       <button
         v-for="item in visibleAssignments"
@@ -77,7 +77,7 @@
       </button>
 
       <div v-if="!assignmentStore.loading && visibleAssignments.length === 0" class="text-center py-10">
-        <p class="text-gray-700 dark:text-gray-200 font-medium">No assignments yet</p>
+        <p class="text-gray-700 dark:text-gray-200 font-medium">No teams yet</p>
         <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Create a team, create a tournament, or join with a team ID.</p>
       </div>
     </div>

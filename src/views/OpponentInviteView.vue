@@ -103,7 +103,7 @@ const claim = async () => {
     errorMessage.value = error.message
     return
   }
-  successMessage.value = 'Team claimed. Resolve it from Assignments.'
+  successMessage.value = 'Team claimed. Resolve it from Teams.'
   await assignmentStore.loadAll()
   router.push('/assignments')
 }
