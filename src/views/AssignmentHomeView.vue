@@ -47,7 +47,15 @@
               <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
-            <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTeam = true">Edit</button>
+            <button
+              v-if="assignmentStore.canCurateTeamMessages"
+              type="button"
+              class="btn btn-secondary text-sm"
+              data-testid="edit-team-messages"
+              @click="startEditingMessages"
+            >
+              Edit
+            </button>
           </div>
           <p class="text-sm">{{ team.city }}, {{ team.state }}</p>
           <p v-if="team.home_venue" class="text-sm">{{ team.home_venue }}</p>
@@ -58,45 +66,111 @@
           <p v-if="rankingReady && team.listing_status !== 'unofficial'" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-page-followers">{{ teamFollowerLabel }}</p>
           <p v-else-if="team.listing_status !== 'unofficial'" class="text-sm text-gray-500" data-testid="team-page-ranking-loading">Loading rank...</p>
           <p v-if="team.listing_status !== 'unofficial'" class="text-xs text-gray-400" data-testid="team-page-id">Team ID {{ team.join_code }}</p>
+          <div class="pt-2 border-t border-gray-100 dark:border-slate-700 space-y-2">
+            <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Public message</p>
+            <p v-if="!editingMessages" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
+            <form v-if="assignmentStore.canCurateTeamMessages && editingMessages" class="space-y-3" @submit.prevent="saveTeamMessages">
+              <label class="block text-sm font-medium" for="public-message">Public message</label>
+              <textarea id="public-message" v-model="messageDraft.publicMessage" class="input-field" rows="3" maxlength="2000"></textarea>
+              <div class="flex gap-2">
+                <button type="button" class="btn btn-secondary" @click="editingMessages = false">Cancel</button>
+                <button type="submit" class="btn btn-primary" :disabled="savingMessages">{{ savingMessages ? 'Saving...' : 'Save message' }}</button>
+              </div>
+            </form>
+          </div>
+          <div class="pt-2 border-t border-gray-100 dark:border-slate-700">
+            <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Next event</p>
+            <p v-if="!nextEvent" class="text-sm text-gray-600 dark:text-gray-300">No upcoming event.</p>
+            <div v-else>
+              <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
+            </div>
+          </div>
         </div>
 
-        <div class="card space-y-4">
-          <div>
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Public message</h2>
-            <p v-if="!editingMessages" class="text-sm text-gray-700 dark:text-gray-200 mt-2" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
-          </div>
-          <form v-if="assignmentStore.canCurateTeamMessages && editingMessages" class="space-y-3" @submit.prevent="saveTeamMessages">
-            <div>
-              <label class="block text-sm font-medium mb-1" for="public-message">Public message</label>
-              <textarea id="public-message" v-model="messageDraft.publicMessage" class="input-field" rows="3" maxlength="2000"></textarea>
-            </div>
-            <div class="flex gap-2">
-              <button type="button" class="btn btn-secondary" @click="editingMessages = false">Cancel</button>
-              <button type="submit" class="btn btn-primary" :disabled="savingMessages">{{ savingMessages ? 'Saving...' : 'Save message' }}</button>
-            </div>
-          </form>
+        <div class="flex flex-wrap gap-2" data-testid="team-home-tabs" role="tablist">
           <button
-            v-else-if="assignmentStore.canCurateTeamMessages"
+            v-for="tab in homeTabs"
+            :key="tab.id"
             type="button"
-            class="btn btn-secondary text-sm"
-            data-testid="edit-team-messages"
-            @click="startEditingMessages"
+            role="tab"
+            class="btn text-sm shrink-0"
+            :class="homeTab === tab.id ? 'btn-primary' : 'btn-secondary'"
+            :aria-selected="homeTab === tab.id"
+            :data-testid="`team-home-tab-${tab.id}`"
+            @click="homeTab = homeTab === tab.id ? '' : tab.id"
           >
-            Edit public message
+            {{ tab.label }}
           </button>
         </div>
 
-        <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
-
-        <div class="card">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Next event</h2>
-          <p v-if="!nextEvent" class="text-sm text-gray-600 dark:text-gray-300">No upcoming event.</p>
-          <div v-else>
-            <p class="text-xl font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
-            <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
-            <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.location || team.home_venue }}</p>
+        <div v-if="homeTab === 'promotions' && assignmentStore.isStaff" class="card space-y-3" data-testid="promotion-queue">
+          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Promotions</h2>
+          <div v-for="post in feedStore.promotions" :key="post.id" class="space-y-2 border-b border-gray-100 dark:border-slate-700 pb-3">
+            <p class="text-sm font-medium">{{ post.author_name }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{{ post.body }}</p>
+            <div class="flex gap-2">
+              <button type="button" class="btn btn-primary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, true)">Approve</button>
+              <button type="button" class="btn btn-secondary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, false)">Decline</button>
+            </div>
           </div>
+          <p v-if="!feedStore.promotions.length" class="text-sm text-gray-600 dark:text-gray-300">No pending promotions.</p>
         </div>
+
+        <InquiryList v-if="homeTab === 'inquiries' && assignmentStore.isStaff" kind="team" :owner-id="team.id" />
+
+        <div v-if="homeTab === 'join' && assignmentStore.isStaff" class="card space-y-3" data-testid="join-requests">
+          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join requests</h2>
+          <div v-for="request in assignmentStore.joinRequests" :key="request.id" class="flex items-center justify-between gap-3">
+            <p class="text-sm">{{ request.requested_role }} {{ request.player_first_name || 'Player' }} {{ request.player_last_name || '' }}</p>
+            <div class="flex gap-2">
+              <button type="button" class="btn btn-primary text-sm" @click="review(request.id, true)">Approve</button>
+              <button type="button" class="btn btn-secondary text-sm" @click="review(request.id, false)">Decline</button>
+            </div>
+          </div>
+          <p v-if="!assignmentStore.joinRequests.length" class="text-sm text-gray-600 dark:text-gray-300">No pending requests.</p>
+        </div>
+
+        <div v-if="homeTab === 'staff'" class="card space-y-4" data-testid="team-staff-panel">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Staff</h2>
+            <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" data-testid="edit-team-details" @click="editTeam = true">Edit team details</button>
+          </div>
+          <p v-if="!staffReady" class="text-sm text-gray-600 dark:text-gray-300">Loading staff...</p>
+          <div v-for="person in staffReady ? currentStaff : []" :key="person.id" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <UserAvatar :src="person.avatar_url" :name="person.display_name" size="sm" />
+              <div class="min-w-0">
+                <p class="font-medium text-gray-900 dark:text-gray-100 truncate">{{ person.display_name }}</p>
+                <p class="text-xs text-gray-500">{{ person.role }}</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <a v-if="team?.phone" class="btn btn-secondary text-sm" :href="`tel:${team.phone}`">Call</a>
+              <button
+                v-if="canRemoveStaff(person)"
+                type="button"
+                class="btn text-sm bg-red-100 text-red-700"
+                @click="removeStaff(person)"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+          <form v-if="assignmentStore.isStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
+            <label class="block text-sm font-medium" for="staff-email">Staff email</label>
+            <input id="staff-email" v-model="staffInvite.email" type="email" required class="input-field" />
+            <label class="block text-sm font-medium" for="staff-role">Role</label>
+            <select id="staff-role" v-model="staffInvite.role" class="input-field">
+              <option v-for="role in staffRoleOptions" :key="role" :value="role">{{ role }}</option>
+            </select>
+            <button type="submit" class="btn btn-primary">Invite staff</button>
+            <p v-if="staffInviteLink" class="text-xs break-all text-gray-600 dark:text-gray-300">They join by signing in with the invited email. {{ staffInviteLink }}</p>
+            <button v-if="staffInviteLink" type="button" class="btn btn-secondary text-sm" @click="copyStaffInvite">Copy invite link</button>
+          </form>
+        </div>
+
+        <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
 
         <div class="card">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Recent games</h2>
@@ -111,7 +185,7 @@
         </div>
       </template>
 
-      <div v-if="assignmentStore.assignmentOpen" class="card space-y-4">
+      <div v-if="assignmentStore.assignmentOpen && assignmentStore.currentKind === 'tournament'" class="card space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Staff</h2>
         </div>
@@ -125,7 +199,6 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <a v-if="team?.phone" class="btn btn-secondary text-sm" :href="`tel:${team.phone}`">Call</a>
             <button
               v-if="canRemoveStaff(person)"
               type="button"
@@ -138,43 +211,16 @@
         </div>
 
         <form v-if="assignmentStore.isStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
-          <label class="block text-sm font-medium" for="staff-email">Staff email</label>
-          <input id="staff-email" v-model="staffInvite.email" type="email" required class="input-field" />
-          <label class="block text-sm font-medium" for="staff-role">Role</label>
-          <select id="staff-role" v-model="staffInvite.role" class="input-field">
+          <label class="block text-sm font-medium" for="tournament-staff-email">Staff email</label>
+          <input id="tournament-staff-email" v-model="staffInvite.email" type="email" required class="input-field" />
+          <label class="block text-sm font-medium" for="tournament-staff-role">Role</label>
+          <select id="tournament-staff-role" v-model="staffInvite.role" class="input-field">
             <option v-for="role in staffRoleOptions" :key="role" :value="role">{{ role }}</option>
           </select>
           <button type="submit" class="btn btn-primary">Invite staff</button>
           <p v-if="staffInviteLink" class="text-xs break-all text-gray-600 dark:text-gray-300">They join by signing in with the invited email. {{ staffInviteLink }}</p>
           <button v-if="staffInviteLink" type="button" class="btn btn-secondary text-sm" @click="copyStaffInvite">Copy invite link</button>
         </form>
-      </div>
-
-      <div v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team'" class="card space-y-3" data-testid="promotion-queue">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Promotions</h2>
-        <div v-for="post in feedStore.promotions" :key="post.id" class="space-y-2 border-b border-gray-100 dark:border-slate-700 pb-3">
-          <p class="text-sm font-medium">{{ post.author_name }}</p>
-          <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{{ post.body }}</p>
-          <div class="flex gap-2">
-            <button type="button" class="btn btn-primary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, true)">Approve</button>
-            <button type="button" class="btn btn-secondary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, false)">Decline</button>
-          </div>
-        </div>
-        <p v-if="!feedStore.promotions.length" class="text-sm text-gray-600 dark:text-gray-300">No pending promotions.</p>
-      </div>
-
-      <InquiryList v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team' && team" kind="team" :owner-id="team.id" />
-
-      <div v-if="assignmentStore.isStaff && assignmentStore.currentKind === 'team'" class="card space-y-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join requests</h2>
-        <div v-for="request in assignmentStore.joinRequests" :key="request.id" class="flex items-center justify-between gap-3">
-          <p class="text-sm">{{ request.requested_role }} {{ request.player_first_name || 'Player' }} {{ request.player_last_name || '' }}</p>
-          <div class="flex gap-2">
-            <button type="button" class="btn btn-primary text-sm" @click="review(request.id, true)">Approve</button>
-            <button type="button" class="btn btn-secondary text-sm" @click="review(request.id, false)">Decline</button>
-          </div>
-        </div>
-        <p v-if="!assignmentStore.joinRequests.length" class="text-sm text-gray-600 dark:text-gray-300">No pending requests.</p>
       </div>
 
     </div>
@@ -224,12 +270,24 @@ const teamMessages = ref({ public_message: '', private_message: '' })
 const editingMessages = ref(false)
 const savingMessages = ref(false)
 const messageDraft = reactive({ publicMessage: '', privateMessage: '' })
+const homeTab = ref('')
 
 const team = computed(() => viewingAsTeamStore.selectedTeam)
 const teamSportDetails = computed(() => sportDetailSummary(team.value?.sport?.name, team.value?.sport_details))
 const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
 const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])
+const homeTabs = computed(() => {
+  if (assignmentStore.isStaff) {
+    return [
+      { id: 'promotions', label: 'Promotions' },
+      { id: 'inquiries', label: 'Inquiries' },
+      { id: 'join', label: 'Join requests' },
+      { id: 'staff', label: 'Staff' }
+    ]
+  }
+  return [{ id: 'staff', label: 'Staff' }]
+})
 
 const upcomingGames = computed(() => {
   const today = new Date().toISOString().slice(0, 10)
@@ -340,6 +398,7 @@ const reload = async () => {
   editTeam.value = false
   editTournament.value = false
   editingMessages.value = false
+  homeTab.value = ''
   rankingReady.value = false
   staffReady.value = false
   await assignmentStore.loadAll()
