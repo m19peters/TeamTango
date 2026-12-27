@@ -7695,8 +7695,16 @@ CREATE INDEX IF NOT EXISTS idx_feed_posts_inquiry_owner
 CREATE INDEX IF NOT EXISTS idx_feed_posts_from
   ON public.feed_posts (from_kind, from_id)
   WHERE post_kind = 'inquiry';
+CREATE INDEX IF NOT EXISTS idx_feed_posts_parent
+  ON public.feed_posts (parent_id, created_at)
+  WHERE parent_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_follows_assignment
   ON public.follows (user_id, is_assignment);
+
+ALTER TABLE public.feed_reactions DROP CONSTRAINT IF EXISTS feed_reactions_emoji_allowed;
+ALTER TABLE public.feed_reactions
+  ADD CONSTRAINT feed_reactions_emoji_allowed
+  CHECK (emoji IN ('up', 'down', 'heart'));
 
 DROP TRIGGER IF EXISTS update_feed_posts_updated_at ON public.feed_posts;
 CREATE TRIGGER update_feed_posts_updated_at
@@ -7789,6 +7797,13 @@ BEGIN
   IF NOT FOUND THEN
     RETURN FALSE;
   END IF;
+
+  WHILE post.parent_id IS NOT NULL LOOP
+    SELECT * INTO post FROM public.feed_posts WHERE id = post.parent_id;
+    IF NOT FOUND THEN
+      RETURN FALSE;
+    END IF;
+  END LOOP;
 
   IF post.post_kind = 'inquiry' THEN
     IF reader IS NULL THEN
@@ -8130,7 +8145,7 @@ BEGIN
     RAISE EXCEPTION 'Sign in to edit a post.';
   END IF;
   SELECT * INTO post FROM public.feed_posts WHERE id = post_uuid;
-  IF NOT FOUND OR post.post_kind <> 'feed' THEN
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'That post is not available.';
   END IF;
   IF post.author_id IS DISTINCT FROM auth.uid() THEN
@@ -8140,7 +8155,7 @@ BEGIN
     RAISE EXCEPTION 'Write a post first.';
   END IF;
 
-  IF post.owner_kind = 'tournament' THEN
+  IF post.parent_id IS NOT NULL OR post.owner_kind = 'tournament' OR post.post_kind = 'inquiry' THEN
     UPDATE public.feed_posts SET body = cleaned WHERE id = post_uuid RETURNING * INTO post;
     RETURN post;
   END IF;
@@ -8221,7 +8236,7 @@ BEGIN
     RAISE EXCEPTION 'Sign in to request a promotion.';
   END IF;
   SELECT * INTO post FROM public.feed_posts WHERE id = post_uuid;
-  IF NOT FOUND OR post.post_kind <> 'feed' OR post.owner_kind <> 'team' THEN
+  IF NOT FOUND OR post.post_kind <> 'feed' OR post.owner_kind <> 'team' OR post.parent_id IS NOT NULL THEN
     RAISE EXCEPTION 'That post cannot be promoted.';
   END IF;
   IF NOT public.team_is_publicly_listed(post.owner_id) THEN
@@ -8436,6 +8451,14 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_feed_descendants(UUID[]);
+DROP FUNCTION IF EXISTS public.get_team_promotions(UUID);
+DROP FUNCTION IF EXISTS public.get_assignment_inquiries(TEXT, UUID);
+DROP FUNCTION IF EXISTS public.get_tournament_feed(UUID);
+DROP FUNCTION IF EXISTS public.get_public_team_posts(UUID);
+DROP FUNCTION IF EXISTS public.get_team_feed(UUID);
+DROP FUNCTION IF EXISTS public.feed_post_row(public.feed_posts);
+
 CREATE OR REPLACE FUNCTION public.feed_post_row(post public.feed_posts)
 RETURNS TABLE (
   id UUID,
@@ -8456,7 +8479,15 @@ RETURNS TABLE (
   from_name TEXT,
   owner_name TEXT,
   created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -8489,7 +8520,29 @@ AS $$
       ELSE (SELECT name FROM public.tournaments WHERE id = post.owner_id)
     END,
     post.created_at,
-    post.updated_at;
+    post.updated_at,
+    post.parent_id,
+    (
+      SELECT COUNT(*)::INTEGER
+      FROM public.feed_posts child
+      WHERE child.parent_id = post.id
+        AND public.can_select_feed_post(child.id)
+    ),
+    (SELECT COUNT(*)::INTEGER FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'up'),
+    (SELECT COUNT(*)::INTEGER FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'down'),
+    (SELECT COUNT(*)::INTEGER FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'heart'),
+    EXISTS (
+      SELECT 1 FROM public.feed_reactions r
+      WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'up'
+    ),
+    EXISTS (
+      SELECT 1 FROM public.feed_reactions r
+      WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'down'
+    ),
+    EXISTS (
+      SELECT 1 FROM public.feed_reactions r
+      WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart'
+    );
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_team_feed(team_uuid UUID)
@@ -8512,7 +8565,15 @@ RETURNS TABLE (
   from_name TEXT,
   owner_name TEXT,
   created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -8525,6 +8586,7 @@ AS $$
   WHERE post.owner_kind = 'team'
     AND post.owner_id = team_uuid
     AND post.post_kind = 'feed'
+    AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
   ORDER BY post.created_at DESC;
 $$;
@@ -8549,7 +8611,15 @@ RETURNS TABLE (
   from_name TEXT,
   owner_name TEXT,
   created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -8562,6 +8632,7 @@ AS $$
   WHERE post.owner_kind = 'team'
     AND post.owner_id = team_uuid
     AND post.post_kind = 'feed'
+    AND post.parent_id IS NULL
     AND post.is_public = TRUE
     AND public.team_is_publicly_listed(team_uuid)
   ORDER BY post.created_at DESC;
@@ -8587,7 +8658,15 @@ RETURNS TABLE (
   from_name TEXT,
   owner_name TEXT,
   created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -8601,6 +8680,7 @@ AS $$
     AND post.owner_kind = 'tournament'
     AND post.owner_id = tournament_uuid
     AND post.post_kind = 'feed'
+    AND post.parent_id IS NULL
   ORDER BY post.created_at DESC;
 $$;
 
@@ -8624,7 +8704,15 @@ RETURNS TABLE (
   from_name TEXT,
   owner_name TEXT,
   created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -8635,6 +8723,7 @@ AS $$
   FROM public.feed_posts post
   CROSS JOIN LATERAL public.feed_post_row(post) row
   WHERE post.post_kind = 'inquiry'
+    AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
     AND (
       (post.owner_kind = p_owner_kind AND post.owner_id = p_owner_id)
@@ -8663,7 +8752,15 @@ RETURNS TABLE (
   from_name TEXT,
   owner_name TEXT,
   created_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
 )
 LANGUAGE sql
 STABLE
@@ -8677,8 +8774,268 @@ AS $$
     AND post.owner_kind = 'team'
     AND post.owner_id = team_uuid
     AND post.post_kind = 'feed'
+    AND post.parent_id IS NULL
     AND post.promotion_status = 'pending'
   ORDER BY post.created_at DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_feed_descendants(p_root_ids UUID[])
+RETURNS TABLE (
+  id UUID,
+  owner_kind TEXT,
+  owner_id UUID,
+  author_id UUID,
+  author_name TEXT,
+  author_role TEXT,
+  post_kind TEXT,
+  body TEXT,
+  audience_players BOOLEAN,
+  audience_guardians BOOLEAN,
+  audience_staff BOOLEAN,
+  is_public BOOLEAN,
+  promotion_status TEXT,
+  from_kind TEXT,
+  from_id UUID,
+  from_name TEXT,
+  owner_name TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH RECURSIVE tree AS (
+    SELECT post.*
+    FROM public.feed_posts post
+    WHERE post.parent_id = ANY (COALESCE(p_root_ids, ARRAY[]::UUID[]))
+    UNION ALL
+    SELECT child.*
+    FROM public.feed_posts child
+    JOIN tree ON child.parent_id = tree.id
+  )
+  SELECT row.*
+  FROM tree
+  CROSS JOIN LATERAL public.feed_post_row(tree) row
+  WHERE public.can_select_feed_post(tree.id)
+  ORDER BY tree.created_at ASC;
+$$;
+
+CREATE OR REPLACE FUNCTION public.create_feed_reply(p_parent_id UUID, post_body TEXT)
+RETURNS public.feed_posts
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  parent public.feed_posts%ROWTYPE;
+  created public.feed_posts%ROWTYPE;
+  cleaned TEXT := btrim(COALESCE(post_body, ''));
+  role TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to reply.';
+  END IF;
+  IF cleaned = '' THEN
+    RAISE EXCEPTION 'Write a reply first.';
+  END IF;
+  IF length(cleaned) > 2000 THEN
+    RAISE EXCEPTION 'Replies can be up to 2000 characters.';
+  END IF;
+
+  SELECT * INTO parent FROM public.feed_posts WHERE id = p_parent_id;
+  IF NOT FOUND OR NOT public.can_select_feed_post(parent.id) THEN
+    RAISE EXCEPTION 'That post is not available.';
+  END IF;
+
+  IF parent.owner_kind = 'team' THEN
+    role := COALESCE(public.team_feed_role(parent.owner_id, auth.uid()), 'viewer');
+  ELSIF parent.owner_kind = 'tournament' THEN
+    role := COALESCE(public.tournament_feed_role(parent.owner_id, auth.uid()), 'viewer');
+  ELSE
+    role := 'viewer';
+  END IF;
+
+  INSERT INTO public.feed_posts (
+    owner_kind, owner_id, author_id, author_role, post_kind, body,
+    audience_players, audience_guardians, audience_staff, is_public, promotion_status,
+    from_kind, from_id, parent_id
+  ) VALUES (
+    parent.owner_kind, parent.owner_id, auth.uid(), role, parent.post_kind, cleaned,
+    parent.audience_players, parent.audience_guardians, parent.audience_staff, parent.is_public, 'none',
+    parent.from_kind, parent.from_id, parent.id
+  )
+  RETURNING * INTO created;
+
+  PERFORM public.notify_feed_reply(created);
+  RETURN created;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.toggle_feed_reaction(p_post_id UUID, p_emoji TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cleaned TEXT := lower(btrim(COALESCE(p_emoji, '')));
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to react.';
+  END IF;
+  IF cleaned NOT IN ('up', 'down', 'heart') THEN
+    RAISE EXCEPTION 'Reactions are thumbs up, thumbs down, or heart.';
+  END IF;
+  IF NOT public.can_select_feed_post(p_post_id) THEN
+    RAISE EXCEPTION 'That post is not available.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.feed_reactions
+    WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = cleaned
+  ) THEN
+    DELETE FROM public.feed_reactions
+    WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = cleaned;
+  ELSE
+    INSERT INTO public.feed_reactions (post_id, user_id, emoji)
+    VALUES (p_post_id, auth.uid(), cleaned);
+  END IF;
+
+  RETURN jsonb_build_object(
+    'reaction_up', (SELECT COUNT(*) FROM public.feed_reactions WHERE post_id = p_post_id AND emoji = 'up'),
+    'reaction_down', (SELECT COUNT(*) FROM public.feed_reactions WHERE post_id = p_post_id AND emoji = 'down'),
+    'reaction_heart', (SELECT COUNT(*) FROM public.feed_reactions WHERE post_id = p_post_id AND emoji = 'heart'),
+    'my_reaction_up', EXISTS (SELECT 1 FROM public.feed_reactions WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = 'up'),
+    'my_reaction_down', EXISTS (SELECT 1 FROM public.feed_reactions WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = 'down'),
+    'my_reaction_heart', EXISTS (SELECT 1 FROM public.feed_reactions WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = 'heart')
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.notify_feed_reply(reply public.feed_posts)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  root public.feed_posts%ROWTYPE;
+  team_name TEXT;
+  tournament_name TEXT;
+BEGIN
+  SELECT * INTO root FROM public.feed_posts WHERE id = reply.parent_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  WHILE root.parent_id IS NOT NULL LOOP
+    SELECT * INTO root FROM public.feed_posts WHERE id = root.parent_id;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+  END LOOP;
+
+  IF root.post_kind = 'inquiry' THEN
+    IF root.owner_kind = 'team' THEN
+      SELECT name INTO team_name FROM public.teams WHERE id = root.owner_id;
+      INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply for ' || COALESCE(team_name, 'your team'),
+             left(reply.body, 140), root.owner_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.owner_kind, 'owner_id', root.owner_id)
+      FROM public.team_staff staff
+      WHERE staff.team_id = root.owner_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    ELSE
+      SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
+      INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply for ' || COALESCE(tournament_name, 'your tournament'),
+             left(reply.body, 140), root.owner_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.owner_kind, 'owner_id', root.owner_id)
+      FROM public.tournament_staff staff
+      WHERE staff.tournament_id = root.owner_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    END IF;
+
+    IF root.from_kind = 'team' THEN
+      INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply',
+             left(reply.body, 140), root.from_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.from_kind, 'owner_id', root.from_id)
+      FROM public.team_staff staff
+      WHERE staff.team_id = root.from_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    ELSIF root.from_kind = 'tournament' THEN
+      INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply',
+             left(reply.body, 140), root.from_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.from_kind, 'owner_id', root.from_id)
+      FROM public.tournament_staff staff
+      WHERE staff.tournament_id = root.from_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    END IF;
+    RETURN;
+  END IF;
+
+  IF root.owner_kind = 'tournament' THEN
+    SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
+    INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+    SELECT DISTINCT follows.user_id, 'feed',
+           COALESCE(tournament_name, 'A tournament') || ' reply',
+           left(reply.body, 140), root.owner_id,
+           jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', 'tournament', 'owner_id', root.owner_id, 'is_public', TRUE)
+    FROM public.follows
+    WHERE follows.target_kind = 'tournament'
+      AND follows.target_id = root.owner_id
+      AND follows.user_id IS DISTINCT FROM reply.author_id;
+    RETURN;
+  END IF;
+
+  SELECT name INTO team_name FROM public.teams WHERE id = root.owner_id;
+  INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+  SELECT DISTINCT members.user_id, 'feed',
+         COALESCE(team_name, 'A team') || ' reply',
+         left(reply.body, 140), root.owner_id,
+         jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', 'team', 'owner_id', root.owner_id, 'is_public', root.is_public)
+  FROM (
+    SELECT user_id FROM public.team_staff WHERE team_id = root.owner_id
+    UNION
+    SELECT user_id FROM public.teams WHERE id = root.owner_id AND user_id IS NOT NULL
+    UNION
+    SELECT pu.user_id
+    FROM public.team_roster tr
+    JOIN public.player_users pu ON pu.player_id = tr.player_id
+    WHERE tr.team_id = root.owner_id
+  ) members
+  WHERE members.user_id IS DISTINCT FROM reply.author_id
+    AND (
+      public.team_feed_role(root.owner_id, members.user_id) = 'staff'
+      OR root.is_public
+      OR (public.team_feed_role(root.owner_id, members.user_id) = 'guardian' AND root.audience_guardians)
+      OR (public.team_feed_role(root.owner_id, members.user_id) = 'player' AND root.audience_players)
+    );
+
+  IF root.is_public THEN
+    INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+    SELECT follows.user_id, 'feed',
+           COALESCE(team_name, 'A team') || ' reply',
+           left(reply.body, 140), root.owner_id,
+           jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', 'team', 'owner_id', root.owner_id, 'is_public', TRUE)
+    FROM public.follows
+    WHERE follows.target_kind = 'team'
+      AND follows.target_id = root.owner_id
+      AND follows.user_id IS DISTINCT FROM reply.author_id
+      AND NOT public.user_belongs_to_team(follows.user_id, root.owner_id);
+  END IF;
+END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_for_you_feed()
@@ -8720,7 +9077,16 @@ BEGIN
       post.created_at,
       jsonb_build_object(
         'author_role', post.author_role,
-        'is_public', post.is_public
+        'is_public', post.is_public,
+        'audience_players', post.audience_players,
+        'audience_guardians', post.audience_guardians,
+        'audience_staff', post.audience_staff,
+        'reaction_up', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'up'),
+        'reaction_down', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'down'),
+        'reaction_heart', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'heart'),
+        'my_reaction_up', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'up'),
+        'my_reaction_down', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'down'),
+        'my_reaction_heart', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart')
       ) AS payload
     FROM public.feed_posts post
     LEFT JOIN public.teams ON post.owner_kind = 'team' AND teams.id = post.owner_id
@@ -8730,6 +9096,7 @@ BEGIN
      AND follows.target_kind = post.owner_kind
      AND follows.target_id = post.owner_id
     WHERE post.post_kind = 'feed'
+      AND post.parent_id IS NULL
       AND post.is_public = TRUE
       AND (
         post.owner_kind = 'tournament'
@@ -9344,6 +9711,10 @@ REVOKE ALL ON FUNCTION public.backfill_assignment_follows() FROM PUBLIC, anon, a
 REVOKE ALL ON FUNCTION public.notify_feed_audience(public.feed_posts) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.normalize_team_feed_audience(TEXT, BOOLEAN, BOOLEAN, BOOLEAN, BOOLEAN, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.feed_post_row(public.feed_posts) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.get_feed_descendants(UUID[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.create_feed_reply(UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.toggle_feed_reaction(UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.notify_feed_reply(public.feed_posts) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.team_feed_role(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.tournament_feed_role(UUID, UUID) TO authenticated;
@@ -9364,6 +9735,9 @@ GRANT EXECUTE ON FUNCTION public.get_team_promotions(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_for_you_feed() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_feed_items_read(TEXT, UUID[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_feed_unread_counts() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_feed_descendants(UUID[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_feed_reply(UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.toggle_feed_reaction(UUID, TEXT) TO authenticated;
 
 SELECT public.backfill_assignment_follows();
 

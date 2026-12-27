@@ -7,15 +7,25 @@
       </div>
       <p v-if="feedStore.loading" class="text-sm text-gray-600 dark:text-gray-300">Loading Feed...</p>
       <p v-else-if="!publicItems.length" class="text-sm text-gray-600 dark:text-gray-300" data-testid="feed-empty">Nothing new from the assignments you follow.</p>
-      <FeedPostCard
-        v-for="item in publicItems"
-        :key="`${item.item_kind}-${item.item_id}`"
-        :title="item.owner_name"
-        :subtitle="itemLabel(item)"
-        :body="item.body"
-        :created-at="item.created_at"
-        :testid="`for-you-${item.item_kind}`"
-      />
+      <template v-for="item in publicItems" :key="`${item.item_kind}-${item.item_id}`">
+        <FeedThread
+          v-if="item.item_kind === 'post'"
+          :post="postFromItem(item)"
+          :title="item.owner_name"
+          :subtitle="itemLabel(item)"
+          :can-interact="true"
+          :testid="`for-you-${item.item_kind}`"
+          @changed="reload"
+        />
+        <FeedPostCard
+          v-else
+          :title="item.owner_name"
+          :subtitle="itemLabel(item)"
+          :body="item.body"
+          :created-at="item.created_at"
+          :testid="`for-you-${item.item_kind}`"
+        />
+      </template>
     </div>
   </div>
 </template>
@@ -24,6 +34,7 @@
 import { computed, onMounted } from 'vue'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedPostCard from '../components/FeedPostCard.vue'
+import FeedThread from '../components/FeedThread.vue'
 
 const feedStore = useFeedStore()
 
@@ -38,12 +49,33 @@ const itemLabel = (item) => {
   return `${item.author_name || 'TeamTango user'} · Public`
 }
 
-onMounted(async () => {
+const postFromItem = (item) => ({
+  id: item.item_id,
+  author_name: item.author_name,
+  body: item.body,
+  created_at: item.created_at,
+  is_public: true,
+  audience_players: item.payload?.audience_players,
+  audience_guardians: item.payload?.audience_guardians,
+  audience_staff: item.payload?.audience_staff,
+  reaction_up: item.payload?.reaction_up || 0,
+  reaction_down: item.payload?.reaction_down || 0,
+  reaction_heart: item.payload?.reaction_heart || 0,
+  my_reaction_up: Boolean(item.payload?.my_reaction_up),
+  my_reaction_down: Boolean(item.payload?.my_reaction_down),
+  my_reaction_heart: Boolean(item.payload?.my_reaction_heart)
+})
+
+const reload = async () => {
   await feedStore.loadForYou()
+}
+
+onMounted(async () => {
+  await reload()
   const posts = publicItems.value.filter(item => item.item_kind === 'post').map(item => item.item_id)
   const scores = publicItems.value.filter(item => item.item_kind === 'score').map(item => item.item_id)
   const availability = publicItems.value.filter(item => item.item_kind === 'availability').map(item => item.item_id)
-  await feedStore.markRead('post', posts)
+  await feedStore.markRead('post', [...posts, ...feedStore.descendantIds(posts)])
   await feedStore.markRead('score', scores)
   await feedStore.markRead('availability', availability)
 })

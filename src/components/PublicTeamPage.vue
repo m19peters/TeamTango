@@ -43,14 +43,15 @@
       <div class="card space-y-3" data-testid="public-team-page-posts">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Public posts</h2>
         <p v-if="!publicPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No public posts yet.</p>
-        <FeedPostCard
+        <FeedThread
           v-for="post in publicPosts"
           :key="post.id"
+          :post="post"
           :title="post.author_name"
           subtitle="Public"
-          :body="post.body"
-          :created-at="post.created_at"
+          :can-interact="authStore.isAuthenticated"
           testid="public-team-post"
+          @changed="feedStore.loadPublicPosts(team.id)"
         />
       </div>
 
@@ -89,7 +90,7 @@ import { useFollowStore } from '../stores/follows.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
 import FollowButton from './FollowButton.vue'
-import FeedPostCard from './FeedPostCard.vue'
+import FeedThread from './FeedThread.vue'
 import { useFeedStore } from '../stores/feeds.js'
 
 const PUBLIC_TEAM_SELECT = `

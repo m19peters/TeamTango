@@ -40,14 +40,17 @@
     </form>
 
     <p v-if="!feedStore.teamPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
-    <FeedPostCard
+    <FeedThread
       v-for="post in feedStore.teamPosts"
       :key="post.id"
+      :post="post"
       :title="post.author_name"
       :subtitle="audienceLabel(post)"
-      :body="editingId === post.id ? '' : post.body"
       :created-at="post.created_at"
+      :can-interact="true"
+      :editing="editingId === post.id"
       :testid="`team-feed-post-${post.id}`"
+      @changed="reloadPosts"
     >
       <template #actions>
         <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
@@ -107,7 +110,7 @@
           Delete
         </button>
       </template>
-    </FeedPostCard>
+    </FeedThread>
   </div>
 </template>
 
@@ -116,7 +119,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
-import FeedPostCard from './FeedPostCard.vue'
+import FeedThread from './FeedThread.vue'
 
 const props = defineProps({
   teamId: { type: String, required: true },
@@ -208,10 +211,15 @@ const remove = async (post) => {
   await feedStore.deletePost(post.id, () => feedStore.loadTeamFeed(props.teamId))
 }
 
+const reloadPosts = async () => {
+  await feedStore.loadTeamFeed(props.teamId)
+}
+
 const reload = async () => {
   resetAudience()
   await feedStore.loadTeamFeed(props.teamId)
-  await feedStore.markRead('post', feedStore.teamPosts.map(post => post.id))
+  const ids = feedStore.teamPosts.map(post => post.id)
+  await feedStore.markRead('post', [...ids, ...feedStore.descendantIds(ids)])
 }
 
 onMounted(reload)

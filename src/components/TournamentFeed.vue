@@ -9,14 +9,16 @@
       <button type="submit" class="btn btn-primary text-sm" :disabled="saving">{{ saving ? 'Posting...' : 'Post' }}</button>
     </form>
     <p v-if="!feedStore.tournamentPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
-    <FeedPostCard
+    <FeedThread
       v-for="post in feedStore.tournamentPosts"
       :key="post.id"
+      :post="post"
       :title="post.author_name"
       subtitle="Public"
-      :body="editingId === post.id ? '' : post.body"
-      :created-at="post.created_at"
+      :can-interact="true"
+      :editing="editingId === post.id"
       testid="tournament-feed-post"
+      @changed="reloadPosts"
     >
       <template #actions>
         <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
@@ -43,7 +45,7 @@
           Delete
         </button>
       </template>
-    </FeedPostCard>
+    </FeedThread>
   </div>
 </template>
 
@@ -51,7 +53,7 @@
 import { onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
-import FeedPostCard from './FeedPostCard.vue'
+import FeedThread from './FeedThread.vue'
 
 const props = defineProps({
   tournamentId: { type: String, required: true },
@@ -86,9 +88,14 @@ const remove = async (post) => {
   await feedStore.deletePost(post.id, () => feedStore.loadTournamentFeed(props.tournamentId))
 }
 
+const reloadPosts = async () => {
+  await feedStore.loadTournamentFeed(props.tournamentId)
+}
+
 const reload = async () => {
   await feedStore.loadTournamentFeed(props.tournamentId)
-  await feedStore.markRead('post', feedStore.tournamentPosts.map(post => post.id))
+  const ids = feedStore.tournamentPosts.map(post => post.id)
+  await feedStore.markRead('post', [...ids, ...feedStore.descendantIds(ids)])
 }
 
 onMounted(reload)

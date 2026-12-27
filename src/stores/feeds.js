@@ -11,6 +11,7 @@ export const useFeedStore = defineStore('feeds', () => {
   const publicPosts = ref([])
   const inquiries = ref([])
   const promotions = ref([])
+  const repliesByParent = ref({})
   const unread = ref({ forYou: 0, assignments: {} })
   const loading = ref(false)
 
@@ -20,6 +21,41 @@ export const useFeedStore = defineStore('feeds', () => {
   const assignmentKey = (kind, id) => `${kind}:${id}`
 
   const assignmentUnread = (kind, id) => unread.value.assignments[assignmentKey(kind, id)] || 0
+
+  const repliesFor = (parentId) => repliesByParent.value[parentId] || []
+
+  const descendantIds = (rootIds) => {
+    const ids = []
+    const walk = (parentId) => {
+      for (const reply of repliesFor(parentId)) {
+        ids.push(reply.id)
+        walk(reply.id)
+      }
+    }
+    for (const id of rootIds || []) walk(id)
+    return ids
+  }
+
+  const loadDescendants = async (rootIds) => {
+    const ids = [...new Set((rootIds || []).filter(Boolean))]
+    if (!ids.length) return
+    const { data, error } = await supabase.rpc('get_feed_descendants', { p_root_ids: ids })
+    if (error) {
+      console.error('Error loading feed replies:', error)
+      return
+    }
+    const next = { ...repliesByParent.value }
+    const clearWalk = (parentId) => {
+      for (const reply of next[parentId] || []) clearWalk(reply.id)
+      delete next[parentId]
+    }
+    for (const id of ids) clearWalk(id)
+    for (const row of data || []) {
+      if (!next[row.parent_id]) next[row.parent_id] = []
+      next[row.parent_id].push(row)
+    }
+    repliesByParent.value = next
+  }
 
   const forYouUnread = computed(() => unread.value.forYou || 0)
 
@@ -72,6 +108,7 @@ export const useFeedStore = defineStore('feeds', () => {
       if (item.item_kind !== 'post') return false
       return item.payload?.is_public === true
     })
+    await loadDescendants(forYou.value.filter(item => item.item_kind === 'post').map(item => item.item_id))
   }
 
   const loadTeamFeed = async (teamId) => {
@@ -91,6 +128,7 @@ export const useFeedStore = defineStore('feeds', () => {
       teamPosts.value = data || []
     }
     promotions.value = promo.error ? [] : (promo.data || [])
+    await loadDescendants(teamPosts.value.map(post => post.id))
   }
 
   const loadPublicPosts = async (teamId) => {
@@ -105,6 +143,7 @@ export const useFeedStore = defineStore('feeds', () => {
       return
     }
     publicPosts.value = data || []
+    await loadDescendants(publicPosts.value.map(post => post.id))
   }
 
   const loadTournamentFeed = async (tournamentId) => {
@@ -119,6 +158,7 @@ export const useFeedStore = defineStore('feeds', () => {
       return
     }
     tournamentPosts.value = data || []
+    await loadDescendants(tournamentPosts.value.map(post => post.id))
   }
 
   const loadInquiries = async (kind, id) => {
@@ -136,6 +176,7 @@ export const useFeedStore = defineStore('feeds', () => {
       return
     }
     inquiries.value = data || []
+    await loadDescendants(inquiries.value.map(post => post.id))
   }
 
   const createTeamPost = async (teamId, payload) => {
@@ -229,6 +270,31 @@ export const useFeedStore = defineStore('feeds', () => {
     return { error: null }
   }
 
+  const createReply = async (parentId, body) => {
+    const { data, error } = await supabase.rpc('create_feed_reply', {
+      p_parent_id: parentId,
+      post_body: body
+    })
+    if (error) {
+      notificationStore.error('Could not reply', error.message)
+      return { error }
+    }
+    await loadUnread()
+    return { data, error: null }
+  }
+
+  const toggleReaction = async (postId, emoji) => {
+    const { data, error } = await supabase.rpc('toggle_feed_reaction', {
+      p_post_id: postId,
+      p_emoji: emoji
+    })
+    if (error) {
+      notificationStore.error('Could not react', error.message)
+      return { error }
+    }
+    return { data, error: null }
+  }
+
   const updatePost = async (postId, payload, reload) => {
     const { error } = await supabase.rpc('update_feed_post', {
       post_uuid: postId,
@@ -252,6 +318,7 @@ export const useFeedStore = defineStore('feeds', () => {
     publicPosts.value = []
     inquiries.value = []
     promotions.value = []
+    repliesByParent.value = {}
     unread.value = { forYou: 0, assignments: {} }
   }
 
@@ -262,10 +329,14 @@ export const useFeedStore = defineStore('feeds', () => {
     publicPosts,
     inquiries,
     promotions,
+    repliesByParent,
     unread,
     loading,
     forYouUnread,
     assignmentUnread,
+    repliesFor,
+    descendantIds,
+    loadDescendants,
     loadUnread,
     markRead,
     loadForYou,
@@ -276,6 +347,8 @@ export const useFeedStore = defineStore('feeds', () => {
     createTeamPost,
     createTournamentPost,
     createInquiry,
+    createReply,
+    toggleReaction,
     requestPromotion,
     reviewPromotion,
     unpublishPost,
