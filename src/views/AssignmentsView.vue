@@ -4,9 +4,9 @@
       <div class="flex items-center justify-between gap-3">
         <div>
           <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Teams</h1>
-          <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team or tournament to open it.</p>
+          <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team, tournament, or training to open it.</p>
         </div>
-        <button type="button" class="btn btn-secondary text-sm" @click="showHidden = !showHidden">
+        <button type="button" class="btn btn-secondary text-sm whitespace-nowrap shrink-0" @click="showHidden = !showHidden">
           {{ showHidden ? 'Hide hidden' : 'Show hidden' }}
         </button>
       </div>
@@ -18,10 +18,62 @@
         <button type="button" class="btn btn-primary text-sm" data-testid="resolve-teams" @click="openResolve = true">Resolve teams</button>
       </div>
 
-      <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary text-sm" :disabled="unofficialTeams.length > 0" data-testid="create-team" @click="openCreateTeam = true">Create team</button>
-        <button type="button" class="btn btn-secondary text-sm" @click="openCreateTournament = true">Create tournament</button>
-        <button type="button" class="btn btn-secondary text-sm" @click="showJoin = !showJoin">Join with team ID</button>
+      <div class="flex flex-wrap items-start gap-2">
+        <div class="relative add-menu-root">
+          <button
+            type="button"
+            class="btn btn-primary text-sm"
+            data-testid="teams-add"
+            :aria-expanded="showAddMenu"
+            aria-haspopup="menu"
+            @click="showAddMenu = !showAddMenu"
+          >
+            Add
+          </button>
+          <div
+            v-if="showAddMenu"
+            class="absolute left-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-20 py-1"
+            role="menu"
+          >
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              role="menuitem"
+              data-testid="create-team"
+              :disabled="unofficialTeams.length > 0"
+              @click="chooseAdd('team')"
+            >
+              New team
+            </button>
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="create-tournament"
+              @click="chooseAdd('tournament')"
+            >
+              New tournament
+            </button>
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="create-training"
+              @click="chooseAdd('training')"
+            >
+              New training
+            </button>
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="add-by-id"
+              @click="chooseAdd('join')"
+            >
+              by ID
+            </button>
+          </div>
+        </div>
       </div>
 
       <form v-if="showJoin" class="card space-y-3" @submit.prevent="submitJoin">
@@ -78,12 +130,17 @@
 
       <div v-if="!assignmentStore.loading && visibleAssignments.length === 0" class="text-center py-10">
         <p class="text-gray-700 dark:text-gray-200 font-medium">No teams yet</p>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Create a team, create a tournament, or join with a team ID.</p>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Use Add to create a team, tournament, or training, or to join with a team ID.</p>
       </div>
     </div>
 
     <TeamEditorModal v-if="openCreateTeam" @close="openCreateTeam = false" @saved="onCreated" />
-    <TournamentEditorModal v-if="openCreateTournament" @close="openCreateTournament = false" @saved="onCreated" />
+    <TournamentEditorModal
+      v-if="openCreateTournament"
+      :event-kind="createEventKind"
+      @close="openCreateTournament = false"
+      @saved="onCreated"
+    />
     <ResolveTeamsModal
       v-if="openResolve"
       :unofficial-teams="unofficialTeams"
@@ -95,7 +152,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useTeamStore } from '../stores/teams.js'
@@ -107,6 +164,7 @@ import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { eventKindLabel } from '../utils/eventKind.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
@@ -118,9 +176,11 @@ const feedStore = useFeedStore()
 
 const showHidden = ref(false)
 const showJoin = ref(false)
+const showAddMenu = ref(false)
 const joining = ref(false)
 const openCreateTeam = ref(false)
 const openCreateTournament = ref(false)
+const createEventKind = ref('tournament')
 const openResolve = ref(false)
 const rosterRows = ref([])
 const rosterCounts = ref({})
@@ -173,7 +233,7 @@ const assignments = computed(() => {
       id: tournament.id,
       name: tournament.name,
       logo: null,
-      lines: [assignmentStore.roleForTournament(tournament.id) || 'staff', 'Tournament']
+      lines: [assignmentStore.roleForTournament(tournament.id) || 'staff', eventKindLabel(tournament)]
     })
   }
 
@@ -199,6 +259,31 @@ const openAssignment = (item) => {
   router.push('/home')
 }
 
+const closeAddMenu = () => {
+  showAddMenu.value = false
+}
+
+const chooseAdd = (kind) => {
+  closeAddMenu()
+  if (kind === 'team') {
+    if (unofficialTeams.value.length) return
+    openCreateTeam.value = true
+    return
+  }
+  if (kind === 'join') {
+    showJoin.value = true
+    return
+  }
+  createEventKind.value = kind === 'training' ? 'training' : 'tournament'
+  openCreateTournament.value = true
+}
+
+const onDocumentClick = (event) => {
+  if (!showAddMenu.value) return
+  if (event.target.closest?.('.add-menu-root')) return
+  closeAddMenu()
+}
+
 const submitJoin = async () => {
   joining.value = true
   await assignmentStore.requestJoin({
@@ -222,6 +307,7 @@ const onResolved = async () => {
 }
 
 onMounted(async () => {
+  document.addEventListener('click', onDocumentClick)
   await assignmentStore.loadAll()
   await feedStore.loadUnread()
   const { supabase } = await import('../config/supabase.js')
@@ -237,5 +323,9 @@ onMounted(async () => {
   if (!playerIds.length) return
   const { data } = await supabase.from('team_roster').select('team_id, player_id').in('player_id', playerIds)
   rosterRows.value = data || []
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick)
 })
 </script>

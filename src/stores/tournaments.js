@@ -90,7 +90,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
     const userId = authStore.user?.id
     try {
       if (!userId) throw new Error('Sign in to manage tournaments')
-      if (!form.name?.trim()) throw new Error('Tournament name is required')
+      if (!form.name?.trim()) throw new Error(`${form.eventKind === 'training' ? 'Training' : 'Tournament'} name is required`)
       if (!form.startDate || !form.endDate) throw new Error('Start and end dates are required')
       if (form.endDate < form.startDate) throw new Error('End date must be on or after the start date')
 
@@ -132,6 +132,10 @@ export const useTournamentStore = defineStore('tournaments', () => {
         updated_at: new Date().toISOString()
       }
 
+      if (!tournamentId) {
+        payload.event_kind = form.eventKind === 'training' ? 'training' : 'tournament'
+      }
+
       const query = tournamentId
         ? supabase.from('tournaments').update(payload).eq('id', tournamentId)
         : supabase.from('tournaments').insert([payload])
@@ -140,14 +144,15 @@ export const useTournamentStore = defineStore('tournaments', () => {
       if (error) throw error
 
       await loadMyTournaments()
+      const kindLabel = data.event_kind === 'training' ? 'Training' : 'Tournament'
       notificationStore.success(
-        tournamentId ? 'Tournament Updated' : 'Tournament Added',
+        tournamentId ? `${kindLabel} Updated` : `${kindLabel} Added`,
         `${data.name} is saved on this account.`
       )
       return { data, error: null }
     } catch (error) {
       console.error('Error saving tournament:', error)
-      notificationStore.error('Tournament Save Failed', error.message)
+      notificationStore.error(`${form.eventKind === 'training' ? 'Training' : 'Tournament'} Save Failed`, error.message)
       return { data: null, error }
     }
   }
@@ -159,6 +164,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
         .from('tournaments')
         .select('*, sports(name)')
         .eq('published', true)
+        .eq('event_kind', 'tournament')
         .neq('user_id', authStore.user?.id)
         .gte('end_date', today)
         .order('start_date', { ascending: true })
@@ -222,8 +228,11 @@ export const useTournamentStore = defineStore('tournaments', () => {
         .eq('id', tournamentId)
 
       if (error) throw error
+      const kindLabel = tournaments.value.find(tournament => tournament.id === tournamentId)?.event_kind === 'training'
+        ? 'Training'
+        : 'Tournament'
       tournaments.value = tournaments.value.filter(tournament => tournament.id !== tournamentId)
-      notificationStore.success('Tournament Removed', 'The tournament was removed from this account.')
+      notificationStore.success(`${kindLabel} Removed`, `The ${kindLabel.toLowerCase()} was removed from this account.`)
       return { error: null }
     } catch (error) {
       console.error('Error deleting tournament:', error)

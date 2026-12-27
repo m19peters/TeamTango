@@ -19,12 +19,12 @@
           <p v-if="tournament.venue || tournament.city" class="text-sm">{{ [tournament.venue, tournament.city, tournament.state].filter(Boolean).join(', ') }}</p>
           <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
-          <p class="text-sm text-gray-500">Tournament ID: {{ tournament.join_code }}</p>
+          <p class="text-sm text-gray-500">{{ eventKindLabel(tournament) }} ID: {{ tournament.join_code }}</p>
           <FollowCount kind="tournament" :target-id="tournament.id" />
-          <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete tournament</button>
+          <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete {{ eventKindLabel(tournament).toLowerCase() }}</button>
         </div>
-        <TournamentFeed :tournament-id="tournament.id" :can-post="assignmentStore.isStaff" />
-        <InquiryList v-if="assignmentStore.isStaff" kind="tournament" :owner-id="tournament.id" />
+        <TournamentFeed :tournament-id="tournament.id" :can-post="assignmentStore.isStaff" :event-kind="tournament.event_kind" />
+        <InquiryList v-if="assignmentStore.isStaff" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
       </template>
 
       <template v-else-if="team">
@@ -247,6 +247,7 @@ import TeamFeed from '../components/TeamFeed.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { eventKindLabel } from '../utils/eventKind.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
 import { supabase } from '../config/supabase.js'
 import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'

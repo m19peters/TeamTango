@@ -202,13 +202,15 @@ CREATE TABLE IF NOT EXISTS public.tournaments (
   registration TEXT,
   details TEXT,
   published BOOLEAN NOT NULL DEFAULT TRUE,
+  event_kind VARCHAR(20) NOT NULL DEFAULT 'tournament',
   latitude DECIMAL(10, 8),
   longitude DECIMAL(11, 8),
   geocoded_at TIMESTAMPTZ,
   geocoding_failed BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
-  CONSTRAINT tournaments_dates CHECK (end_date >= start_date)
+  CONSTRAINT tournaments_dates CHECK (end_date >= start_date),
+  CONSTRAINT tournaments_event_kind CHECK (event_kind IN ('tournament', 'training'))
 );
 
 -- ---------------------------------------------------------------------------
@@ -4258,6 +4260,15 @@ ALTER TABLE public.teams
 ALTER TABLE public.tournaments
   ADD COLUMN IF NOT EXISTS join_code VARCHAR(12);
 
+ALTER TABLE public.tournaments
+  ADD COLUMN IF NOT EXISTS event_kind VARCHAR(20) NOT NULL DEFAULT 'tournament';
+
+ALTER TABLE public.tournaments
+  DROP CONSTRAINT IF EXISTS tournaments_event_kind;
+
+ALTER TABLE public.tournaments
+  ADD CONSTRAINT tournaments_event_kind CHECK (event_kind IN ('tournament', 'training'));
+
 CREATE TABLE IF NOT EXISTS public.team_staff (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
@@ -6124,6 +6135,7 @@ BEGIN
         AND viewer.date BETWEEN tr.start_date AND tr.end_date
     ) overlap_dates ON TRUE
     WHERE tr.published = TRUE
+      AND COALESCE(tr.event_kind, 'tournament') = 'tournament'
       AND tr.user_id <> auth.uid()
       AND tr.end_date >= CURRENT_DATE
       AND (viewing.sport_id IS NULL OR tr.sport_id = viewing.sport_id OR tr.sport_id IS NULL)

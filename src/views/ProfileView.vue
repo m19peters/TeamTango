@@ -21,7 +21,7 @@
               {{ item.name }}
               <span v-if="item.inactive" class="ml-2 text-xs px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">Inactive</span>
             </p>
-            <p class="text-sm text-gray-500 dark:text-gray-400">{{ item.kind }}</p>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ item.kindLabel }}</p>
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ item.role }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -80,6 +80,7 @@ import { useThemeStore } from '../stores/theme.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { eventKindLabel } from '../utils/eventKind.js'
 
 const assignmentStore = useAssignmentStore()
 const teamStore = useTeamStore()
@@ -110,6 +111,7 @@ const linkedItems = computed(() => {
       kind: 'team',
       id: team.id,
       name: team.name,
+      kindLabel: 'team',
       role: [assignmentStore.roleForTeam(team.id) || 'member', seasonLabel(team)].filter(Boolean).join(', '),
       code: team.join_code || team.id,
       inactive: team.active === false,
@@ -122,6 +124,7 @@ const linkedItems = computed(() => {
       kind: 'tournament',
       id: tournament.id,
       name: tournament.name,
+      kindLabel: eventKindLabel(tournament).toLowerCase(),
       role: assignmentStore.roleForTournament(tournament.id) || 'staff',
       code: tournament.join_code || tournament.id,
       inactive: false,

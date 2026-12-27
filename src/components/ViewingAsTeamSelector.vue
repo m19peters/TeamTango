@@ -128,7 +128,7 @@
             </div>
 
             <div v-if="includeTournaments && viewingAsTeamStore.availableTournaments.length" class="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
-              Tournaments
+              Tournaments and trainings
             </div>
             <div v-for="tournament in (includeTournaments ? viewingAsTeamStore.availableTournaments : [])" 
                  :key="tournament.id"
@@ -145,7 +145,7 @@
                   {{ tournament.name }}
                 </div>
                 <div class="text-xs text-gray-500 dark:text-gray-400 truncate">
-                  Tournament • {{ tournament.sports?.name || 'Sport not set' }} • {{ tournament.start_date }} to {{ tournament.end_date }}
+                  {{ eventKindLabel(tournament) }} • {{ tournament.sports?.name || 'Sport not set' }} • {{ tournament.start_date }} to {{ tournament.end_date }}
                 </div>
               </div>
               <div v-if="showingTournament && tournament.id === viewingAsTeamStore.selectedTournamentId" class="flex-shrink-0">
@@ -181,6 +181,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { eventKindLabel } from '../utils/eventKind.js'
 
 const props = defineProps({
   includeTournaments: {
@@ -221,7 +222,7 @@ const singleLogoUrl = computed(() => {
 const singleDetail = computed(() => {
   if (showingTournament.value) {
     const tournament = viewingAsTeamStore.selectedTournament
-    return `Tournament • ${tournament.sports?.name || 'Sport not set'} • ${tournament.start_date} to ${tournament.end_date}`
+    return `${eventKindLabel(tournament)} • ${tournament.sports?.name || 'Sport not set'} • ${tournament.start_date} to ${tournament.end_date}`
   }
   const team = viewingAsTeamStore.selectedTeam
   if (!team) return ''
