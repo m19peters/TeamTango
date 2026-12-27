@@ -2,7 +2,7 @@
   <div class="card space-y-4" data-testid="inquiry-list">
     <div>
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Inquiries</h2>
-      <p class="text-sm text-gray-600 dark:text-gray-300">Staff-only posts about games and tournaments.</p>
+      <p class="text-sm text-gray-600 dark:text-gray-300">Staff-only posts about games and {{ inquiryNoun }}.</p>
     </div>
     <p v-if="!feedStore.inquiries.length" class="text-sm text-gray-600 dark:text-gray-300">No inquiries yet.</p>
     <FeedThread
@@ -21,16 +21,18 @@
 </template>
 
 <script setup>
-import { onMounted, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
 
 const props = defineProps({
   kind: { type: String, required: true },
-  ownerId: { type: String, required: true }
+  ownerId: { type: String, required: true },
+  eventKind: { type: String, default: 'tournament' }
 })
 
 const feedStore = useFeedStore()
+const inquiryNoun = computed(() => (props.eventKind === 'training' ? 'trainings' : 'tournaments'))
 
 const isSent = (post) => post.from_kind === props.kind && post.from_id === props.ownerId
 

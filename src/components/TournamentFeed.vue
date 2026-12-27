@@ -1,8 +1,8 @@
 <template>
   <div class="card space-y-4" data-testid="tournament-feed">
     <div>
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Tournament feed</h2>
-      <p class="text-sm text-gray-600 dark:text-gray-300">Public posts from tournament staff.</p>
+      <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ feedTitle }}</h2>
+      <p class="text-sm text-gray-600 dark:text-gray-300">Public posts from {{ kindNoun }} staff.</p>
     </div>
     <form v-if="canPost" class="space-y-3" data-testid="tournament-feed-composer" @submit.prevent="submit">
       <textarea v-model="draft" class="input-field" rows="3" maxlength="2000" placeholder="Write a public post"></textarea>
@@ -54,15 +54,18 @@
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
 
 const props = defineProps({
   tournamentId: { type: String, required: true },
-  canPost: { type: Boolean, default: false }
+  canPost: { type: Boolean, default: false },
+  eventKind: { type: String, default: 'tournament' }
 })
+const kindNoun = computed(() => (props.eventKind === 'training' ? 'training' : 'tournament'))
+const feedTitle = computed(() => (props.eventKind === 'training' ? 'Training feed' : 'Tournament feed'))
 
 const authStore = useAuthStore()
 const feedStore = useFeedStore()
