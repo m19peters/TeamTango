@@ -48,11 +48,11 @@
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
             <button
-              v-if="assignmentStore.canCurateTeamMessages"
+              v-if="assignmentStore.isStaff"
               type="button"
               class="btn btn-secondary text-sm"
-              data-testid="edit-team-messages"
-              @click="startEditingMessages"
+              data-testid="edit-team"
+              @click="editTeam = true"
             >
               Edit
             </button>
@@ -68,15 +68,7 @@
           <p v-if="team.listing_status !== 'unofficial'" class="text-xs text-gray-400" data-testid="team-page-id">Team ID {{ team.join_code }}</p>
           <div class="pt-2 border-t border-gray-100 dark:border-slate-700 space-y-2">
             <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Public message</p>
-            <p v-if="!editingMessages" class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
-            <form v-if="assignmentStore.canCurateTeamMessages && editingMessages" class="space-y-3" @submit.prevent="saveTeamMessages">
-              <label class="block text-sm font-medium" for="public-message">Public message</label>
-              <textarea id="public-message" v-model="messageDraft.publicMessage" class="input-field" rows="3" maxlength="2000"></textarea>
-              <div class="flex gap-2">
-                <button type="button" class="btn btn-secondary" @click="editingMessages = false">Cancel</button>
-                <button type="submit" class="btn btn-primary" :disabled="savingMessages">{{ savingMessages ? 'Saving...' : 'Save message' }}</button>
-              </div>
-            </form>
+            <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
           </div>
           <div class="pt-2 border-t border-gray-100 dark:border-slate-700">
             <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Next event</p>
@@ -132,10 +124,7 @@
         </div>
 
         <div v-if="homeTab === 'staff'" class="card space-y-4" data-testid="team-staff-panel">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Staff</h2>
-            <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" data-testid="edit-team-details" @click="editTeam = true">Edit team details</button>
-          </div>
+          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Staff</h2>
           <p v-if="!staffReady" class="text-sm text-gray-600 dark:text-gray-300">Loading staff...</p>
           <div v-for="person in staffReady ? currentStaff : []" :key="person.id" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
@@ -267,9 +256,6 @@ const staffInviteLink = ref('')
 const rankingReady = ref(false)
 const staffReady = ref(false)
 const teamMessages = ref({ public_message: '', private_message: '' })
-const editingMessages = ref(false)
-const savingMessages = ref(false)
-const messageDraft = reactive({ publicMessage: '', privateMessage: '' })
 const homeTab = ref('')
 
 const team = computed(() => viewingAsTeamStore.selectedTeam)
@@ -358,11 +344,6 @@ const removeTournament = async () => {
   router.push('/assignments')
 }
 
-const startEditingMessages = () => {
-  messageDraft.publicMessage = teamMessages.value.public_message || ''
-  editingMessages.value = true
-}
-
 const loadTeamMessages = async (teamId) => {
   const { data, error } = await supabase.rpc('get_team_page_messages', { team_uuid: teamId })
   if (error) {
@@ -377,27 +358,9 @@ const loadTeamMessages = async (teamId) => {
   }
 }
 
-const saveTeamMessages = async () => {
-  if (!team.value?.id) return
-  savingMessages.value = true
-  const { error } = await supabase.rpc('save_team_page_messages', {
-    team_uuid: team.value.id,
-    public_text: messageDraft.publicMessage,
-    private_text: ''
-  })
-  savingMessages.value = false
-  if (error) {
-    console.error('Error saving team messages:', error)
-    return
-  }
-  editingMessages.value = false
-  await loadTeamMessages(team.value.id)
-}
-
 const reload = async () => {
   editTeam.value = false
   editTournament.value = false
-  editingMessages.value = false
   homeTab.value = ''
   rankingReady.value = false
   staffReady.value = false
