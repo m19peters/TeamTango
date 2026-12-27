@@ -186,7 +186,7 @@ onUnmounted(() => {
         </div>
       </aside>
 
-      <div class="flex flex-col flex-1 min-w-0 min-h-0">
+      <div class="grid flex-1 min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
         <header class="shrink-0 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 overflow-hidden pt-[env(safe-area-inset-top,0px)]">
           <div class="flex items-center justify-between h-16 px-4 gap-3">
             <button type="button" class="p-2 md:hidden shrink-0" aria-label="Open menu" @click="menuOpen = true">
@@ -208,11 +208,11 @@ onUnmounted(() => {
           </div>
         </header>
 
-        <main class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        <main class="min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain">
           <router-view />
         </main>
 
-        <nav v-if="assignmentStore.assignmentOpen" class="shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
+        <nav v-if="assignmentStore.assignmentOpen" class="relative z-10 shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
           <div class="grid h-16" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
             <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
               <span>{{ item.label }}</span>

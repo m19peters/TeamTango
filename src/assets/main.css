@@ -40,6 +40,13 @@
     max-height: 100dvh;
     overflow: hidden;
   }
+
+  html.signed-in-shell main {
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
 }
 
 @layer components {
