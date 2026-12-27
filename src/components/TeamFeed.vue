@@ -1,14 +1,14 @@
 <template>
-  <div class="card space-y-4" data-testid="team-feed">
+  <div class="card space-y-3 md:space-y-4 max-md:!p-4" data-testid="team-feed">
     <div>
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Team feed</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">Text posts for the audiences you choose.</p>
     </div>
 
-    <form class="space-y-3" data-testid="team-feed-composer" @submit.prevent="submit">
+    <form class="space-y-2 md:space-y-3" data-testid="team-feed-composer" @submit.prevent="submit">
       <textarea
         v-model="draft"
-        class="input-field"
+        class="input-field max-md:h-[4.5rem]"
         rows="3"
         maxlength="2000"
         placeholder="Write a post"

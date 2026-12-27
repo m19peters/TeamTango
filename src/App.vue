@@ -208,7 +208,7 @@ onUnmounted(() => {
           </div>
         </header>
 
-        <main class="min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain">
+        <main class="min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-3 md:pb-0">
           <router-view />
         </main>
 

@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
-    <div class="max-w-3xl mx-auto px-4 py-6 space-y-6 overflow-x-hidden">
+    <div class="max-w-3xl mx-auto px-4 py-3 space-y-3 md:py-6 md:space-y-6 overflow-x-hidden">
       <div v-if="!assignmentStore.assignmentOpen" class="card text-center py-10">
         <p class="text-gray-700 dark:text-gray-200">Choose a team first.</p>
         <router-link to="/assignments" class="btn btn-primary mt-4 inline-flex">Open Teams</router-link>
@@ -32,7 +32,7 @@
           <p class="text-sm text-amber-900 dark:text-amber-100">This unofficial team must be resolved before it can rank, appear in Discover, or take a public page.</p>
           <router-link to="/assignments" class="btn btn-primary text-sm inline-flex">Resolve teams</router-link>
         </div>
-        <div class="card space-y-3">
+        <div class="card space-y-3 max-md:!p-4">
           <div class="flex items-start gap-4">
             <div class="w-16 h-16 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold">
               <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover" />
