@@ -16,11 +16,13 @@
       :title="post.author_name"
       subtitle="Public"
       :can-interact="true"
+      :can-manage-comments="canPost"
       :editing="editingId === post.id"
+      @delete-reply="remove"
       testid="tournament-feed-post"
       @changed="reloadPosts"
     >
-      <template #actions>
+      <template #editor>
         <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
           <textarea v-model="editDraft" class="input-field" rows="3" maxlength="2000"></textarea>
           <div class="flex gap-2">
@@ -28,10 +30,12 @@
             <button type="submit" class="btn btn-primary text-sm">Save</button>
           </div>
         </form>
+      </template>
+      <template v-if="post.author_id === authStore.user?.id || canPost" #menu>
         <button
           v-if="post.author_id === authStore.user?.id && editingId !== post.id"
           type="button"
-          class="btn btn-secondary text-sm"
+          class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700"
           @click="startEdit(post)"
         >
           Edit
@@ -39,7 +43,7 @@
         <button
           v-if="canPost || post.author_id === authStore.user?.id"
           type="button"
-          class="btn text-sm bg-red-100 text-red-700"
+          class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
           @click="remove(post)"
         >
           Delete

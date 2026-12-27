@@ -15,6 +15,7 @@
       :can-interact="true"
       :testid="`inquiry-post-${post.id}`"
       @changed="reloadPosts"
+      @delete-reply="removeReply"
     />
   </div>
 </template>
@@ -44,6 +45,10 @@ const sentBadge = (post) => (isSent(post) ? 'Sent message' : '')
 
 const reloadPosts = async () => {
   await feedStore.loadInquiries(props.kind, props.ownerId)
+}
+
+const removeReply = async (reply) => {
+  await feedStore.deletePost(reply.id, reloadPosts)
 }
 
 const reload = async () => {

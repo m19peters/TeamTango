@@ -63,7 +63,9 @@ const postFromItem = (item) => ({
   reaction_heart: item.payload?.reaction_heart || 0,
   my_reaction_up: Boolean(item.payload?.my_reaction_up),
   my_reaction_down: Boolean(item.payload?.my_reaction_down),
-  my_reaction_heart: Boolean(item.payload?.my_reaction_heart)
+  my_reaction_heart: Boolean(item.payload?.my_reaction_heart),
+  reply_count: item.payload?.reply_count || 0,
+  author_id: item.payload?.author_id
 })
 
 const reload = async () => {

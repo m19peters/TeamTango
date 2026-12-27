@@ -7673,8 +7673,22 @@ CREATE TABLE IF NOT EXISTS public.feed_reactions (
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
   emoji VARCHAR(32) NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  UNIQUE (post_id, user_id, emoji)
+  UNIQUE (post_id, user_id)
 );
+
+DELETE FROM public.feed_reactions AS older
+USING public.feed_reactions AS newer
+WHERE older.post_id = newer.post_id
+  AND older.user_id = newer.user_id
+  AND (
+    older.created_at < newer.created_at
+    OR (older.created_at = newer.created_at AND older.id < newer.id)
+  );
+
+ALTER TABLE public.feed_reactions DROP CONSTRAINT IF EXISTS feed_reactions_post_id_user_id_emoji_key;
+ALTER TABLE public.feed_reactions DROP CONSTRAINT IF EXISTS feed_reactions_one_per_user;
+ALTER TABLE public.feed_reactions
+  ADD CONSTRAINT feed_reactions_one_per_user UNIQUE (post_id, user_id);
 
 CREATE TABLE IF NOT EXISTS public.feed_reads (
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
@@ -8905,8 +8919,10 @@ BEGIN
     WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = cleaned
   ) THEN
     DELETE FROM public.feed_reactions
-    WHERE post_id = p_post_id AND user_id = auth.uid() AND emoji = cleaned;
+    WHERE post_id = p_post_id AND user_id = auth.uid();
   ELSE
+    DELETE FROM public.feed_reactions
+    WHERE post_id = p_post_id AND user_id = auth.uid();
     INSERT INTO public.feed_reactions (post_id, user_id, emoji)
     VALUES (p_post_id, auth.uid(), cleaned);
   END IF;
@@ -9086,7 +9102,9 @@ BEGIN
         'reaction_heart', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'heart'),
         'my_reaction_up', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'up'),
         'my_reaction_down', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'down'),
-        'my_reaction_heart', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart')
+        'my_reaction_heart', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart'),
+        'reply_count', (SELECT COUNT(*) FROM public.feed_posts reply WHERE reply.parent_id = post.id),
+        'author_id', post.author_id
       ) AS payload
     FROM public.feed_posts post
     LEFT JOIN public.teams ON post.owner_kind = 'team' AND teams.id = post.owner_id
