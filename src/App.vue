@@ -130,18 +130,33 @@ watch(() => teamStore.userTeams, () => viewingAsTeamStore.validateSelection(), {
 watch(() => rosterStore.rosterTeams, () => viewingAsTeamStore.validateSelection(), { deep: true })
 watch(() => tournamentStore.tournaments, () => viewingAsTeamStore.validateSelection(), { deep: true })
 
+const syncSignedInShell = () => {
+  const locked = authStore.isAuthenticated && !authStore.loading
+  document.documentElement.classList.toggle('signed-in-shell', locked)
+  document.body.classList.toggle('signed-in-shell', locked)
+}
+
+watch([() => authStore.isAuthenticated, () => authStore.loading], syncSignedInShell, { immediate: true })
+
 onMounted(async () => {
   authStore.initialize()
   await themeStore.initializeTheme()
+  syncSignedInShell()
 })
 
 onUnmounted(() => {
   inboxStore.unsubscribe()
+  document.documentElement.classList.remove('signed-in-shell')
+  document.body.classList.remove('signed-in-shell')
 })
 </script>
 
 <template>
-  <div id="app" class="min-h-screen bg-gray-50 dark:bg-slate-900 transition-colors duration-300">
+  <div
+    id="app"
+    class="bg-gray-50 dark:bg-slate-900 transition-colors duration-300"
+    :class="authStore.isAuthenticated && !authStore.loading ? 'h-[100dvh] overflow-hidden flex flex-col' : 'min-h-screen'"
+  >
     <div v-if="authStore.loading" class="flex items-center justify-center min-h-screen">
       <div class="text-center space-y-4">
         <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto"></div>
@@ -149,47 +164,62 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-else>
-      <header v-if="authStore.isAuthenticated" class="fixed top-0 left-0 right-0 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 z-50 md:left-64">
-        <div class="flex items-center justify-between h-16 px-4">
-          <button type="button" class="p-2 md:hidden" aria-label="Open menu" @click="menuOpen = true">
-            <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100 mb-1"></span>
-            <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100 mb-1"></span>
-            <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100"></span>
-          </button>
-          <div class="flex items-center gap-3 min-w-0">
-            <img v-if="assignmentLogo" :src="assignmentLogo" alt="" class="w-9 h-9 rounded-full object-cover" />
-            <BrandLogo v-else class="h-9 w-14" />
-            <p class="font-semibold text-gray-900 dark:text-gray-100 truncate">{{ assignmentStore.assignmentOpen ? assignmentTitle : 'TeamTango' }}</p>
-          </div>
-          <button type="button" class="relative" aria-label="Open notifications" @click="railOpen = true">
-            <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
-            <span v-if="inboxStore.unreadCount" class="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4">
-              {{ inboxStore.unreadCount > 99 ? '99+' : inboxStore.unreadCount }}
-            </span>
-          </button>
-        </div>
-      </header>
-
-      <aside v-if="authStore.isAuthenticated" class="hidden md:flex fixed inset-y-0 left-0 w-64 bg-white dark:bg-slate-800 border-r border-gray-200 dark:border-slate-700 z-40 flex-col">
+    <div v-else-if="authStore.isAuthenticated" class="flex flex-1 min-h-0">
+      <aside class="hidden md:flex w-64 shrink-0 bg-white dark:bg-slate-800 border-r border-gray-200 dark:border-slate-700 flex-col">
         <div class="h-16 flex items-center gap-3 px-4 border-b border-gray-200 dark:border-slate-700">
           <BrandLogo class="h-10 w-16" />
           <span class="font-semibold">TeamTango</span>
         </div>
-        <nav class="p-3 space-y-1">
+        <nav class="p-3 space-y-1 overflow-y-auto">
           <button v-for="item in siteNav" :key="item.to" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between" :class="route.path === item.to ? 'bg-primary-50 text-primary-700' : 'text-gray-700 dark:text-gray-200'" @click="clearAssignmentAndGo(item.to)">
             <span>{{ item.label }}</span>
             <span v-if="item.to === '/feed' && feedStore.forYouUnread" class="min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{{ feedStore.forYouUnread > 99 ? '99+' : feedStore.forYouUnread }}</span>
           </button>
         </nav>
         <div v-if="assignmentStore.assignmentOpen" class="px-3 pt-2 border-t border-gray-200 dark:border-slate-700">
-          <p class="px-3 py-2 text-xs text-gray-500">{{ assignmentTitle }}</p>
+          <p class="px-3 py-2 text-xs text-gray-500 truncate">{{ assignmentTitle }}</p>
           <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="flex items-center justify-between px-3 py-2 rounded-lg text-sm" :class="route.path === item.to ? 'bg-primary-50 text-primary-700' : 'text-gray-700 dark:text-gray-200'">
             <span>{{ item.label }}</span>
             <span v-if="item.to === '/home' && homeUnread" class="min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{{ homeUnread > 99 ? '99+' : homeUnread }}</span>
           </router-link>
         </div>
       </aside>
+
+      <div class="flex flex-col flex-1 min-w-0 min-h-0">
+        <header class="shrink-0 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 overflow-hidden">
+          <div class="flex items-center justify-between h-16 px-4 gap-3">
+            <button type="button" class="p-2 md:hidden shrink-0" aria-label="Open menu" @click="menuOpen = true">
+              <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100 mb-1"></span>
+              <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100 mb-1"></span>
+              <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100"></span>
+            </button>
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+              <img v-if="assignmentLogo" :src="assignmentLogo" alt="" class="w-9 h-9 rounded-full object-cover shrink-0" />
+              <BrandLogo v-else class="h-9 w-14 shrink-0" />
+              <p class="font-semibold text-gray-900 dark:text-gray-100 truncate min-w-0">{{ assignmentStore.assignmentOpen ? assignmentTitle : 'TeamTango' }}</p>
+            </div>
+            <button type="button" class="relative shrink-0" aria-label="Open notifications" @click="railOpen = true">
+              <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
+              <span v-if="inboxStore.unreadCount" class="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4">
+                {{ inboxStore.unreadCount > 99 ? '99+' : inboxStore.unreadCount }}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        <main class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+          <router-view />
+        </main>
+
+        <nav v-if="assignmentStore.assignmentOpen" class="shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 md:hidden">
+          <div class="grid h-16" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
+            <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
+              <span>{{ item.label }}</span>
+              <span v-if="item.to === '/home' && homeUnread > 0" class="text-[10px] text-red-600">{{ homeUnread }}</span>
+            </router-link>
+          </div>
+        </nav>
+      </div>
 
       <div v-if="menuOpen" class="fixed inset-0 z-[60] md:hidden">
         <div class="absolute inset-0 bg-black/40" @click="menuOpen = false"></div>
@@ -202,19 +232,12 @@ onUnmounted(() => {
           <p class="px-3 pt-6 text-xs text-gray-500">{{ authStore.userEmail }}</p>
         </div>
       </div>
+    </div>
 
-      <main :class="authStore.isAuthenticated ? (assignmentStore.assignmentOpen ? 'pt-16 md:pl-64 pb-28 md:pb-0' : 'pt-16 md:pl-64') : ''">
+    <div v-else>
+      <main>
         <router-view />
       </main>
-
-      <nav v-if="authStore.isAuthenticated && assignmentStore.assignmentOpen" class="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 md:hidden z-50">
-        <div class="grid h-16" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
-          <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
-            <span>{{ item.label }}</span>
-            <span v-if="item.to === '/home' && homeUnread > 0" class="text-[10px] text-red-600">{{ homeUnread }}</span>
-          </router-link>
-        </div>
-      </nav>
     </div>
 
     <div v-if="showLogoutConfirmation" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
