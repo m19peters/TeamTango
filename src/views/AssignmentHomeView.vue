@@ -102,20 +102,32 @@
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-2" data-testid="team-home-tabs" role="tablist">
+        <div
+          ref="homeTabList"
+          class="flex flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-b border-gray-200 dark:border-slate-700 -mx-1 px-1"
+          data-testid="team-home-tabs"
+          role="tablist"
+          aria-label="Team home"
+        >
           <button
             v-for="tab in homeTabs"
             :key="tab.id"
             type="button"
             role="tab"
-            class="btn text-sm shrink-0"
-            :class="homeTab === tab.id ? 'btn-primary' : 'btn-secondary'"
+            class="shrink-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
+            :class="homeTab === tab.id
+              ? 'border-primary-600 text-primary-700 dark:text-primary-300'
+              : 'border-transparent text-gray-600 dark:text-gray-300'"
             :aria-selected="homeTab === tab.id"
             :data-testid="`team-home-tab-${tab.id}`"
-            @click="homeTab = homeTab === tab.id ? '' : tab.id"
+            @click="selectHomeTab(tab.id)"
           >
             {{ tab.label }}
           </button>
+        </div>
+
+        <div v-if="homeTab === 'feed'" data-testid="team-home-panel-feed">
+          <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
         </div>
 
         <div v-if="homeTab === 'promotions' && assignmentStore.isStaff" class="card space-y-3" data-testid="promotion-queue">
@@ -132,6 +144,8 @@
         </div>
 
         <InquiryList v-if="homeTab === 'inquiries' && assignmentStore.isStaff" kind="team" :owner-id="team.id" />
+
+        <TeamFollowers v-if="homeTab === 'followers' && assignmentStore.isStaff" :team-id="team.id" />
 
         <div v-if="homeTab === 'join' && assignmentStore.isStaff" class="card space-y-3" data-testid="join-requests">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join requests</h2>
@@ -181,7 +195,6 @@
           </form>
         </div>
 
-        <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
       </template>
 
       <div v-if="assignmentStore.assignmentOpen && assignmentStore.currentKind === 'tournament'" class="card space-y-4">
@@ -230,7 +243,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
@@ -244,6 +257,7 @@ import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import TeamFeed from '../components/TeamFeed.vue'
+import TeamFollowers from '../components/TeamFollowers.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
@@ -268,7 +282,8 @@ const staffInviteLink = ref('')
 const rankingReady = ref(false)
 const staffReady = ref(false)
 const teamMessages = ref({ public_message: '', private_message: '' })
-const homeTab = ref('')
+const homeTab = ref('feed')
+const homeTabList = ref(null)
 const profileDetailsOpen = ref(false)
 const opponentSidesByGameId = ref({})
 const opponentStatusById = ref({})
@@ -279,16 +294,29 @@ const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
 const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])
 const homeTabs = computed(() => {
+  const tabs = [{ id: 'feed', label: 'Feed' }]
   if (assignmentStore.isStaff) {
-    return [
+    tabs.push(
       { id: 'promotions', label: 'Promotions' },
       { id: 'inquiries', label: 'Inquiries' },
-      { id: 'join', label: 'Join requests' },
-      { id: 'staff', label: 'Staff' }
-    ]
+      { id: 'followers', label: 'Followers' },
+      { id: 'join', label: 'Join requests' }
+    )
   }
-  return [{ id: 'staff', label: 'Staff' }]
+  tabs.push({ id: 'staff', label: 'Staff' })
+  return tabs
 })
+
+const scrollTabIntoView = async (tabId) => {
+  await nextTick()
+  const tab = homeTabList.value?.querySelector(`[data-testid="team-home-tab-${tabId}"]`)
+  tab?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+}
+
+const selectHomeTab = async (tabId) => {
+  homeTab.value = tabId
+  await scrollTabIntoView(tabId)
+}
 
 const upcomingGames = computed(() => {
   const today = new Date().toISOString().slice(0, 10)
@@ -416,7 +444,7 @@ const loadTeamMessages = async (teamId) => {
 const reload = async () => {
   editTeam.value = false
   editTournament.value = false
-  homeTab.value = ''
+  homeTab.value = 'feed'
   profileDetailsOpen.value = false
   rankingReady.value = false
   staffReady.value = false

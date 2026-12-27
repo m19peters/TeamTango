@@ -5403,8 +5403,15 @@ BEGIN
     WHERE user_id = auth.uid()
       AND kind = 'follow'
       AND payload ->> 'follower_id' = p_user_id::text
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM public.follows f
+    WHERE f.user_id = p_user_id
+      AND f.target_kind = 'team'
+      AND f.is_assignment = FALSE
+      AND public.is_team_staff(f.target_id)
   ) THEN
-    RAISE EXCEPTION 'You can only view followers from your notifications.';
+    RAISE EXCEPTION 'You can only view followers of teams you staff.';
   END IF;
 
   SELECT jsonb_build_object(
@@ -9713,6 +9720,35 @@ CREATE POLICY "Users insert own outside follows" ON public.follows
 
 CREATE POLICY "Users delete own outside follows" ON public.follows
   FOR DELETE USING (user_id = auth.uid() AND is_assignment = FALSE);
+
+-- Team staff can list the outside followers of their team by name and picture.
+CREATE OR REPLACE FUNCTION public.get_team_followers(p_team_id UUID)
+RETURNS TABLE(user_id UUID, display_name TEXT, avatar_url TEXT, followed_at TIMESTAMPTZ)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR p_team_id IS NULL OR NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Only team staff can view followers.';
+  END IF;
+
+  RETURN QUERY
+  SELECT f.user_id,
+         COALESCE(public.user_display_name(f.user_id), 'TeamTango user'),
+         public.user_avatar_url(f.user_id),
+         f.created_at
+  FROM public.follows f
+  WHERE f.target_kind = 'team'
+    AND f.target_id = p_team_id
+    AND f.is_assignment = FALSE
+  ORDER BY f.created_at DESC, f.user_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_team_followers(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_team_followers(UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.save_team_page_messages(
   team_uuid UUID,
