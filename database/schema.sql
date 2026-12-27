@@ -7658,6 +7658,7 @@ CREATE TABLE IF NOT EXISTS public.feed_posts (
   from_kind VARCHAR(20) CHECK (from_kind IN ('team', 'tournament')),
   from_id UUID,
   parent_id UUID REFERENCES public.feed_posts(id) ON DELETE CASCADE,
+  team_game_id UUID,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   CONSTRAINT feed_posts_body_present CHECK (length(btrim(body)) > 0),
@@ -7712,6 +7713,25 @@ CREATE INDEX IF NOT EXISTS idx_feed_posts_from
 CREATE INDEX IF NOT EXISTS idx_feed_posts_parent
   ON public.feed_posts (parent_id, created_at)
   WHERE parent_id IS NOT NULL;
+
+ALTER TABLE public.feed_posts
+  ADD COLUMN IF NOT EXISTS team_game_id UUID;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'feed_posts_team_game_id_fkey'
+  ) THEN
+    ALTER TABLE public.feed_posts
+      ADD CONSTRAINT feed_posts_team_game_id_fkey
+      FOREIGN KEY (team_game_id) REFERENCES public.team_games(id) ON DELETE CASCADE;
+  END IF;
+END;
+$$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_feed_posts_team_game
+  ON public.feed_posts (team_game_id)
+  WHERE team_game_id IS NOT NULL AND parent_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_follows_assignment
   ON public.follows (user_id, is_assignment);
 
@@ -8162,6 +8182,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'That post is not available.';
   END IF;
+  IF post.team_game_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Outcome posts are updated from the game result.';
+  END IF;
   IF post.author_id IS DISTINCT FROM auth.uid() THEN
     RAISE EXCEPTION 'Only the author can edit this post.';
   END IF;
@@ -8211,6 +8234,9 @@ BEGIN
   SELECT * INTO post FROM public.feed_posts WHERE id = post_uuid;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'That post is not available.';
+  END IF;
+  IF post.team_game_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Outcome posts stay with the game result.';
   END IF;
 
   IF post.author_id = auth.uid() THEN
@@ -8351,6 +8377,9 @@ BEGIN
   SELECT * INTO post FROM public.feed_posts WHERE id = post_uuid;
   IF NOT FOUND OR post.post_kind <> 'feed' OR post.owner_kind <> 'team' THEN
     RAISE EXCEPTION 'That post cannot be unpublished.';
+  END IF;
+  IF post.team_game_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Outcome posts stay with the game result.';
   END IF;
   IF NOT public.is_team_staff(post.owner_id) THEN
     RAISE EXCEPTION 'Only a manager or coach can unpublish a post.';
@@ -8501,7 +8530,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -8513,7 +8543,10 @@ AS $$
     post.owner_kind::TEXT,
     post.owner_id,
     post.author_id,
-    COALESCE(public.user_display_name(post.author_id), 'TeamTango user'),
+    CASE
+      WHEN post.team_game_id IS NOT NULL AND post.owner_kind = 'team' THEN COALESCE((SELECT name FROM public.teams WHERE id = post.owner_id), 'TeamTango user')
+      ELSE COALESCE(public.user_display_name(post.author_id), 'TeamTango user')
+    END,
     post.author_role::TEXT,
     post.post_kind::TEXT,
     post.body,
@@ -8556,7 +8589,8 @@ AS $$
     EXISTS (
       SELECT 1 FROM public.feed_reactions r
       WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart'
-    );
+    ),
+    post.team_game_id;
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_team_feed(team_uuid UUID)
@@ -8587,7 +8621,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -8633,7 +8668,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -8680,7 +8716,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -8726,7 +8763,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -8774,7 +8812,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -8821,7 +8860,8 @@ RETURNS TABLE (
   reaction_heart INTEGER,
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
-  my_reaction_heart BOOLEAN
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
 )
 LANGUAGE sql
 STABLE
@@ -9088,12 +9128,16 @@ BEGIN
         WHEN post.owner_kind = 'team' THEN teams.name
         ELSE tournaments.name
       END::TEXT AS owner_name,
-      COALESCE(public.user_display_name(post.author_id), 'TeamTango user')::TEXT AS author_name,
+      CASE
+        WHEN post.team_game_id IS NOT NULL THEN COALESCE(teams.name, 'TeamTango user')
+        ELSE COALESCE(public.user_display_name(post.author_id), 'TeamTango user')
+      END::TEXT AS author_name,
       post.body::TEXT,
       post.created_at,
       jsonb_build_object(
         'author_role', post.author_role,
         'is_public', post.is_public,
+        'team_game_id', post.team_game_id,
         'audience_players', post.audience_players,
         'audience_guardians', post.audience_guardians,
         'audience_staff', post.audience_staff,
@@ -9151,6 +9195,13 @@ BEGIN
     WHERE games.event_type = 'game'
       AND (games.outcome IS NOT NULL OR games.team_score IS NOT NULL OR games.opponent_score IS NOT NULL)
       AND public.team_is_publicly_listed(games.team_id)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.feed_posts outcome_post
+        WHERE outcome_post.team_game_id = games.id
+          AND outcome_post.parent_id IS NULL
+          AND outcome_post.is_public = TRUE
+      )
 
     UNION ALL
 
@@ -9774,3 +9825,311 @@ WHERE teams.id = counts.id
   AND teams.follower_count IS DISTINCT FROM counts.follower_count;
 
 SELECT public.refresh_all_team_follower_ranks();
+
+-- ---------------------------------------------------------------------------
+-- Public outcome posts: one public feed post per public game result.
+-- Unofficial when the result is one-sided, unmapped, or against an unofficial team.
+-- Disputed shared results stay off these public posts and keep the earlier score card.
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.team_game_has_recorded_result(p_game public.team_games)
+RETURNS BOOLEAN
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT p_game.event_type = 'game'
+    AND (
+      p_game.outcome IS NOT NULL
+      OR p_game.team_score IS NOT NULL
+      OR p_game.opponent_score IS NOT NULL
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.shared_game_recorded_sides(p_game_id UUID)
+RETURNS INTEGER
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COUNT(*)::INTEGER
+  FROM public.team_games side
+  WHERE side.game_id = p_game_id
+    AND public.team_game_has_recorded_result(side);
+$$;
+
+CREATE OR REPLACE FUNCTION public.outcome_post_is_disputed(p_team_game_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.team_games cal
+    JOIN public.games shared ON shared.id = cal.game_id
+    WHERE cal.id = p_team_game_id
+      AND shared.result_status = 'disputed'
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.outcome_post_is_public(p_team_game_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal public.team_games%ROWTYPE;
+BEGIN
+  SELECT * INTO cal FROM public.team_games WHERE id = p_team_game_id;
+  IF NOT FOUND OR NOT public.team_game_has_recorded_result(cal) THEN
+    RETURN FALSE;
+  END IF;
+  IF NOT public.team_is_publicly_listed(cal.team_id) THEN
+    RETURN FALSE;
+  END IF;
+  IF public.outcome_post_is_disputed(cal.id) THEN
+    RETURN FALSE;
+  END IF;
+  RETURN TRUE;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.outcome_post_is_unofficial(p_team_game_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal public.team_games%ROWTYPE;
+  opponent_status TEXT;
+BEGIN
+  SELECT * INTO cal FROM public.team_games WHERE id = p_team_game_id;
+  IF NOT FOUND THEN
+    RETURN TRUE;
+  END IF;
+
+  IF cal.opponent_team_id IS NULL THEN
+    RETURN TRUE;
+  END IF;
+
+  SELECT listing_status INTO opponent_status
+  FROM public.teams
+  WHERE id = cal.opponent_team_id;
+
+  IF opponent_status IS DISTINCT FROM 'official' THEN
+    RETURN TRUE;
+  END IF;
+
+  IF cal.game_id IS NULL THEN
+    RETURN TRUE;
+  END IF;
+
+  IF public.shared_game_recorded_sides(cal.game_id) < 2 THEN
+    RETURN TRUE;
+  END IF;
+
+  RETURN FALSE;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.format_outcome_post_body(p_team_game_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal public.team_games%ROWTYPE;
+  team_name TEXT;
+  result_word TEXT;
+  score_text TEXT;
+  body TEXT;
+BEGIN
+  SELECT * INTO cal FROM public.team_games WHERE id = p_team_game_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT name INTO team_name FROM public.teams WHERE id = cal.team_id;
+  team_name := COALESCE(team_name, 'A team');
+
+  result_word := CASE cal.outcome
+    WHEN 'win' THEN 'win'
+    WHEN 'loss' THEN 'lose'
+    WHEN 'tie' THEN 'tie'
+    ELSE NULL
+  END;
+
+  IF result_word IS NULL AND cal.team_score IS NOT NULL AND cal.opponent_score IS NOT NULL THEN
+    result_word := CASE
+      WHEN cal.team_score > cal.opponent_score THEN 'win'
+      WHEN cal.team_score < cal.opponent_score THEN 'lose'
+      ELSE 'tie'
+    END;
+  END IF;
+
+  result_word := COALESCE(result_word, 'played');
+
+  IF cal.team_score IS NOT NULL AND cal.opponent_score IS NOT NULL THEN
+    score_text := cal.team_score::TEXT || '-' || cal.opponent_score::TEXT;
+  END IF;
+
+  body := team_name || ' ' || result_word || ' vs ' || COALESCE(NULLIF(btrim(cal.opponent_name), ''), 'Opponent');
+  IF score_text IS NOT NULL THEN
+    body := body || '. ' || score_text;
+  END IF;
+
+  IF public.outcome_post_is_unofficial(cal.id) THEN
+    body := 'Unofficial: ' || body;
+  END IF;
+
+  RETURN body;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_team_game_outcome_post(p_team_game_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal public.team_games%ROWTYPE;
+  existing public.feed_posts%ROWTYPE;
+  next_body TEXT;
+BEGIN
+  SELECT * INTO cal FROM public.team_games WHERE id = p_team_game_id;
+  IF NOT FOUND THEN
+    DELETE FROM public.feed_posts
+    WHERE team_game_id = p_team_game_id
+      AND parent_id IS NULL;
+    RETURN;
+  END IF;
+
+  IF NOT public.outcome_post_is_public(cal.id) THEN
+    DELETE FROM public.feed_posts
+    WHERE team_game_id = cal.id
+      AND parent_id IS NULL;
+    RETURN;
+  END IF;
+
+  next_body := public.format_outcome_post_body(cal.id);
+  IF next_body IS NULL OR btrim(next_body) = '' THEN
+    RETURN;
+  END IF;
+
+  SELECT * INTO existing
+  FROM public.feed_posts
+  WHERE team_game_id = cal.id
+    AND parent_id IS NULL;
+
+  IF FOUND THEN
+    UPDATE public.feed_posts
+    SET body = next_body,
+        is_public = TRUE,
+        audience_players = TRUE,
+        audience_guardians = TRUE,
+        audience_staff = TRUE,
+        updated_at = NOW()
+    WHERE id = existing.id;
+    RETURN;
+  END IF;
+
+  INSERT INTO public.feed_posts (
+    owner_kind, owner_id, author_id, author_role, post_kind, body,
+    audience_players, audience_guardians, audience_staff, is_public, promotion_status,
+    team_game_id, created_at, updated_at
+  ) VALUES (
+    'team', cal.team_id, NULL, 'staff', 'feed', next_body,
+    TRUE, TRUE, TRUE, TRUE, 'none',
+    cal.id, COALESCE(cal.updated_at, cal.created_at, NOW()), NOW()
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_outcome_posts_for_shared_game(p_game_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  side RECORD;
+BEGIN
+  IF p_game_id IS NULL THEN
+    RETURN;
+  END IF;
+  FOR side IN
+    SELECT id FROM public.team_games WHERE game_id = p_game_id
+  LOOP
+    PERFORM public.sync_team_game_outcome_post(side.id);
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_outcome_posts_from_team_game()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM public.sync_outcome_posts_for_shared_game(OLD.game_id);
+    RETURN OLD;
+  END IF;
+
+  PERFORM public.sync_team_game_outcome_post(NEW.id);
+  PERFORM public.sync_outcome_posts_for_shared_game(NEW.game_id);
+  IF TG_OP = 'UPDATE' AND OLD.game_id IS DISTINCT FROM NEW.game_id THEN
+    PERFORM public.sync_outcome_posts_for_shared_game(OLD.game_id);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS team_games_sync_outcome_post ON public.team_games;
+CREATE TRIGGER team_games_sync_outcome_post
+AFTER INSERT OR UPDATE OR DELETE ON public.team_games
+FOR EACH ROW
+EXECUTE FUNCTION public.sync_outcome_posts_from_team_game();
+
+CREATE OR REPLACE FUNCTION public.sync_outcome_posts_from_shared_game()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public.sync_outcome_posts_for_shared_game(NEW.id);
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS games_sync_outcome_posts ON public.games;
+CREATE TRIGGER games_sync_outcome_posts
+AFTER UPDATE OF result_status, team_a_score, team_b_score, result ON public.games
+FOR EACH ROW
+EXECUTE FUNCTION public.sync_outcome_posts_from_shared_game();
+
+REVOKE ALL ON FUNCTION public.team_game_has_recorded_result(public.team_games) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.shared_game_recorded_sides(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.outcome_post_is_disputed(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.outcome_post_is_public(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.outcome_post_is_unofficial(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.format_outcome_post_body(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_team_game_outcome_post(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_outcome_posts_for_shared_game(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_outcome_posts_from_team_game() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_outcome_posts_from_shared_game() FROM PUBLIC, anon, authenticated;
+
+SELECT public.sync_team_game_outcome_post(games.id)
+FROM public.team_games games
+WHERE games.event_type = 'game';

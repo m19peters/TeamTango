@@ -47,8 +47,8 @@
           v-for="post in publicPosts"
           :key="post.id"
           :post="post"
-          :title="post.author_name"
-          subtitle="Public"
+          :title="outcomePostTitle(post, post.author_name)"
+          :subtitle="outcomePostSubtitle(post, 'Public')"
           :can-interact="authStore.isAuthenticated"
           testid="public-team-post"
           @changed="feedStore.loadPublicPosts(team.id)"
@@ -92,6 +92,7 @@ import { sportDetailSummary } from '../data/sportDetailFields.js'
 import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
 import { useFeedStore } from '../stores/feeds.js'
+import { outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
 
 const PUBLIC_TEAM_SELECT = `
   id,
