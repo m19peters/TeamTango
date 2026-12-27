@@ -40,16 +40,21 @@
     </form>
 
     <p v-if="!feedStore.teamPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
-    <FeedPostCard
+    <FeedThread
       v-for="post in feedStore.teamPosts"
       :key="post.id"
+      :post="post"
       :title="post.author_name"
       :subtitle="audienceLabel(post)"
-      :body="editingId === post.id ? '' : post.body"
       :created-at="post.created_at"
+      :can-interact="true"
+      :editing="editingId === post.id"
+      :can-manage-comments="isStaff"
       :testid="`team-feed-post-${post.id}`"
+      @changed="reloadPosts"
+      @delete-reply="remove"
     >
-      <template #actions>
+      <template #editor>
         <form v-if="editingId === post.id" class="w-full space-y-2" @submit.prevent="saveEdit(post)">
           <textarea v-model="editDraft" class="input-field" rows="3" maxlength="2000"></textarea>
           <div class="flex gap-2">
@@ -57,10 +62,13 @@
             <button type="submit" class="btn btn-primary text-sm">Save</button>
           </div>
         </form>
+      </template>
+      <template v-if="hasMenu(post)" #menu>
         <button
           v-if="post.author_id === authStore.user?.id && editingId !== post.id"
           type="button"
-          class="btn btn-secondary text-sm"
+          class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700"
+          data-testid="feed-edit-post"
           @click="startEdit(post)"
         >
           Edit
@@ -68,7 +76,7 @@
         <button
           v-if="canPromote(post)"
           type="button"
-          class="btn btn-secondary text-sm"
+          class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700"
           data-testid="promote-post"
           @click="feedStore.requestPromotion(post.id, teamId)"
         >
@@ -77,7 +85,7 @@
         <button
           v-if="isStaff && post.promotion_status === 'pending'"
           type="button"
-          class="btn btn-primary text-sm"
+          class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700"
           @click="feedStore.reviewPromotion(post.id, teamId, true)"
         >
           Approve public
@@ -85,7 +93,7 @@
         <button
           v-if="isStaff && post.promotion_status === 'pending'"
           type="button"
-          class="btn btn-secondary text-sm"
+          class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700"
           @click="feedStore.reviewPromotion(post.id, teamId, false)"
         >
           Decline
@@ -93,7 +101,8 @@
         <button
           v-if="isStaff && post.is_public"
           type="button"
-          class="btn btn-secondary text-sm"
+          class="block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-700"
+          data-testid="feed-unpublish-post"
           @click="feedStore.unpublishPost(post.id, teamId)"
         >
           Unpublish
@@ -101,13 +110,14 @@
         <button
           v-if="canDelete(post)"
           type="button"
-          class="btn text-sm bg-red-100 text-red-700"
+          class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+          data-testid="feed-delete-post"
           @click="remove(post)"
         >
           Delete
         </button>
       </template>
-    </FeedPostCard>
+    </FeedThread>
   </div>
 </template>
 
@@ -116,7 +126,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
-import FeedPostCard from './FeedPostCard.vue'
+import FeedThread from './FeedThread.vue'
 
 const props = defineProps({
   teamId: { type: String, required: true },
@@ -173,6 +183,12 @@ const canPromote = (post) => {
 
 const canDelete = (post) => isStaff.value || post.author_id === authStore.user?.id
 
+const hasMenu = (post) => {
+  return post.author_id === authStore.user?.id
+    || canPromote(post)
+    || (isStaff.value && (post.promotion_status === 'pending' || post.is_public || canDelete(post)))
+}
+
 const submit = async () => {
   saving.value = true
   const result = await feedStore.createTeamPost(props.teamId, {
@@ -208,10 +224,15 @@ const remove = async (post) => {
   await feedStore.deletePost(post.id, () => feedStore.loadTeamFeed(props.teamId))
 }
 
+const reloadPosts = async () => {
+  await feedStore.loadTeamFeed(props.teamId)
+}
+
 const reload = async () => {
   resetAudience()
   await feedStore.loadTeamFeed(props.teamId)
-  await feedStore.markRead('post', feedStore.teamPosts.map(post => post.id))
+  const ids = feedStore.teamPosts.map(post => post.id)
+  await feedStore.markRead('post', [...ids, ...feedStore.descendantIds(ids)])
 }
 
 onMounted(reload)
