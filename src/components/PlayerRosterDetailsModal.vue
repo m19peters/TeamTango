@@ -63,15 +63,7 @@
                 </div>
                 <p v-if="user.email" class="text-sm text-gray-700 dark:text-gray-200 mt-2 break-all">{{ user.email }}</p>
                 <p v-if="user.phone" class="text-sm text-gray-700 dark:text-gray-200 mt-1">{{ user.phone }}</p>
-                <button
-                  v-if="user.user_id !== authStore.user?.id"
-                  type="button"
-                  class="btn btn-primary text-sm mt-3"
-                  @click="$emit('message', user)"
-                >
-                  Message in TeamTango
-                </button>
-                <p v-else class="text-xs text-gray-500 mt-2">This is your account.</p>
+                <p v-if="user.user_id === authStore.user?.id" class="text-xs text-gray-500 mt-2">This is your account.</p>
               </li>
             </ul>
           </div>

@@ -72,6 +72,7 @@
           <p v-for="line in item.lines" :key="line" class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ line }}</p>
           <p v-if="item.unofficial" class="text-xs font-medium text-amber-700 dark:text-amber-300">Unofficial</p>
         </div>
+        <span v-if="feedStore.assignmentUnread(item.kind, item.id)" class="min-w-[18px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] leading-5 text-center">{{ feedStore.assignmentUnread(item.kind, item.id) }}</span>
         <span class="text-gray-400">›</span>
       </button>
 
@@ -101,6 +102,7 @@ import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useRosterStore } from '../stores/roster.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { useFeedStore } from '../stores/feeds.js'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
@@ -112,6 +114,7 @@ const teamStore = useTeamStore()
 const tournamentStore = useTournamentStore()
 const rosterStore = useRosterStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const feedStore = useFeedStore()
 
 const showHidden = ref(false)
 const showJoin = ref(false)
@@ -220,6 +223,7 @@ const onResolved = async () => {
 
 onMounted(async () => {
   await assignmentStore.loadAll()
+  await feedStore.loadUnread()
   const { supabase } = await import('../config/supabase.js')
   const staffTeamIds = teamStore.userTeams.map(team => team.id)
   if (staffTeamIds.length) {

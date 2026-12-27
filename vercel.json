@@ -41,6 +41,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/feed/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/feed",
+      "destination": "/index.html"
+    },
+    {
       "source": "/messages",
       "destination": "/index.html"
     },

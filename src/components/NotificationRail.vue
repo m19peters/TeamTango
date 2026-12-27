@@ -65,6 +65,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '../config/supabase.js'
 import { useInboxNotificationStore } from '../stores/inboxNotifications.js'
+import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 
 defineProps({
@@ -74,6 +75,28 @@ const emit = defineEmits(['close'])
 
 const router = useRouter()
 const inbox = useInboxNotificationStore()
+const viewingAsTeamStore = useViewingAsTeamStore()
+
+const openFeedNotification = async (item) => {
+  if (item.kind === 'inquiry' || item.kind === 'promotion_request' || item.kind === 'promotion_result') {
+    if (item.payload?.owner_kind === 'tournament' || item.tournament_id) {
+      viewingAsTeamStore.setViewingAsTournament(item.payload?.owner_id || item.tournament_id)
+    } else if (item.team_id || item.payload?.owner_id) {
+      viewingAsTeamStore.setViewingAsTeam(item.team_id || item.payload.owner_id)
+    }
+    router.push('/home')
+    return
+  }
+  if (item.payload?.is_public) {
+    viewingAsTeamStore.setViewingAsTeam(null)
+    viewingAsTeamStore.setViewingAsTournament(null)
+    router.push('/feed')
+    return
+  }
+  if (item.tournament_id) viewingAsTeamStore.setViewingAsTournament(item.tournament_id)
+  else if (item.team_id) viewingAsTeamStore.setViewingAsTeam(item.team_id)
+  router.push(item.team_id || item.tournament_id ? '/home' : '/feed')
+}
 const detail = ref(null)
 const followerSummary = ref(null)
 const followerLoading = ref(false)
@@ -101,9 +124,9 @@ const assignmentLabel = (assignment) => {
 
 const openItem = async (item) => {
   await inbox.markRead(item.id)
-  if (item.kind === 'message') {
+  if (item.kind === 'message' || item.kind === 'feed' || item.kind === 'inquiry' || item.kind === 'promotion_request' || item.kind === 'promotion_result') {
     emit('close')
-    router.push('/messages')
+    await openFeedNotification(item)
     return
   }
   followerSummary.value = null

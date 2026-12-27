@@ -149,14 +149,12 @@
       :team-id="selectedTeam?.id || ''"
       :player="selectedPlayer"
       @close="selectedPlayer = null"
-      @message="messageLinkedUser"
     />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useRosterStore } from '../stores/roster.js'
@@ -175,7 +173,6 @@ const rosterStore = useRosterStore()
 const teamStore = useTeamStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const notificationStore = useNotificationStore()
-const router = useRouter()
 
 const savingInvite = ref(false)
 const latestInviteLink = ref('')
@@ -239,11 +236,6 @@ const cancelInvite = async (invite) => {
 
 const openPlayerDetails = (row) => {
   selectedPlayer.value = row.player
-}
-
-const messageLinkedUser = (user) => {
-  selectedPlayer.value = null
-  router.push({ path: '/messages', query: { user: user.user_id } })
 }
 
 onMounted(async () => {
