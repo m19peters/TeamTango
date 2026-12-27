@@ -47,15 +47,25 @@
               <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
-            <button
-              v-if="assignmentStore.canCurateTeamMessages"
-              type="button"
-              class="btn btn-secondary text-sm"
-              data-testid="edit-team-messages"
-              @click="startEditingMessages"
-            >
-              Edit
-            </button>
+            <div v-if="assignmentStore.isStaff" class="flex flex-col items-end gap-2">
+              <button
+                v-if="assignmentStore.canCurateTeamMessages"
+                type="button"
+                class="btn btn-secondary text-sm"
+                data-testid="edit-team-messages"
+                @click="startEditingMessages"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary text-sm"
+                data-testid="edit-team-details-profile"
+                @click="editTeam = true"
+              >
+                Edit team details
+              </button>
+            </div>
           </div>
           <p class="text-sm">{{ team.city }}, {{ team.state }}</p>
           <p v-if="team.home_venue" class="text-sm">{{ team.home_venue }}</p>
