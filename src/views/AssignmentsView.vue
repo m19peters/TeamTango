@@ -63,9 +63,17 @@
             >
               New training
             </button>
+            <button
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="add-by-id"
+              @click="chooseAdd('join')"
+            >
+              Add by id
+            </button>
           </div>
         </div>
-        <button type="button" class="btn btn-secondary text-sm" data-testid="add-by-id" @click="toggleJoin">Add by id</button>
       </div>
 
       <form v-if="showJoin" class="card space-y-3" @submit.prevent="submitJoin">
@@ -122,7 +130,7 @@
 
       <div v-if="!assignmentStore.loading && visibleAssignments.length === 0" class="text-center py-10">
         <p class="text-gray-700 dark:text-gray-200 font-medium">No teams yet</p>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Use Add, or join a team with Add by id.</p>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Use Add to create a team, tournament, or training, or to join with a team ID.</p>
       </div>
     </div>
 
@@ -262,13 +270,12 @@ const chooseAdd = (kind) => {
     openCreateTeam.value = true
     return
   }
+  if (kind === 'join') {
+    showJoin.value = true
+    return
+  }
   createEventKind.value = kind === 'training' ? 'training' : 'tournament'
   openCreateTournament.value = true
-}
-
-const toggleJoin = () => {
-  closeAddMenu()
-  showJoin.value = !showJoin.value
 }
 
 const onDocumentClick = (event) => {
