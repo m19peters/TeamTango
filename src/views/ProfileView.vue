@@ -27,7 +27,7 @@
           <div class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-secondary text-sm" @click="copyId(item)">Copy ID</button>
             <button v-if="!item.inactive" type="button" class="btn btn-secondary text-sm" @click="toggleHide(item)">
-              {{ assignmentStore.isHidden(item.kind, item.id) ? 'Show on Assignments' : 'Hide from Assignments' }}
+              {{ assignmentStore.isHidden(item.kind, item.id) ? 'Show on Teams' : 'Hide from Teams' }}
             </button>
             <button
               v-if="item.canManageActive && !item.inactive"
@@ -55,7 +55,7 @@
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Mark team inactive?</h3>
         <p class="text-gray-600 dark:text-gray-300 mb-6">
-          {{ teamToMarkInactive.name }} will leave Assignments and search. You can reactivate it later from Profile.
+          {{ teamToMarkInactive.name }} will leave Teams and search. You can reactivate it later from Profile.
         </p>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="teamToMarkInactive = null">Cancel</button>

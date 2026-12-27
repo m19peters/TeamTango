@@ -2,8 +2,8 @@
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div class="max-w-3xl mx-auto px-4 py-6 space-y-6 overflow-x-hidden">
       <div v-if="!assignmentStore.assignmentOpen" class="card text-center py-10">
-        <p class="text-gray-700 dark:text-gray-200">Choose an assignment first.</p>
-        <router-link to="/assignments" class="btn btn-primary mt-4 inline-flex">Open Assignments</router-link>
+        <p class="text-gray-700 dark:text-gray-200">Choose a team first.</p>
+        <router-link to="/assignments" class="btn btn-primary mt-4 inline-flex">Open Teams</router-link>
       </div>
 
       <template v-else-if="assignmentStore.currentKind === 'tournament' && tournament">
@@ -77,6 +77,17 @@
               <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
             </div>
+          </div>
+          <div class="pt-2 border-t border-gray-100 dark:border-slate-700" data-testid="recent-games">
+            <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Recent games</p>
+            <div v-if="recentGames.length" class="space-y-3 mt-2">
+              <div v-for="game in recentGames" :key="game.id">
+                <p class="text-sm font-medium">{{ game.date }}</p>
+                <p class="text-sm font-medium">{{ game.opponent_name }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300" data-testid="recent-game-result">{{ recentGameResultLabel(game) }}</p>
+              </div>
+            </div>
+            <p v-else class="text-sm text-gray-600 dark:text-gray-300 mt-1">No recent games.</p>
           </div>
         </div>
 
@@ -160,18 +171,6 @@
         </div>
 
         <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
-
-        <div class="card">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Recent games</h2>
-          <div v-if="recentGames.length" class="space-y-3">
-            <div v-for="game in recentGames" :key="game.id">
-              <p class="text-sm font-medium">{{ game.date }}</p>
-              <p class="text-sm font-medium">{{ game.opponent_name }}</p>
-              <p class="text-sm text-gray-600 dark:text-gray-300">{{ game.outcome || 'No outcome yet' }} {{ scoreLabel(game) }}</p>
-            </div>
-          </div>
-          <p v-else class="text-sm text-gray-600 dark:text-gray-300">No recent games.</p>
-        </div>
       </template>
 
       <div v-if="assignmentStore.assignmentOpen && assignmentStore.currentKind === 'tournament'" class="card space-y-4">
@@ -239,6 +238,7 @@ import InquiryList from '../components/InquiryList.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
 import { supabase } from '../config/supabase.js'
+import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'
 
 const router = useRouter()
 const assignmentStore = useAssignmentStore()
@@ -257,6 +257,8 @@ const rankingReady = ref(false)
 const staffReady = ref(false)
 const teamMessages = ref({ public_message: '', private_message: '' })
 const homeTab = ref('')
+const opponentSidesByGameId = ref({})
+const opponentStatusById = ref({})
 
 const team = computed(() => viewingAsTeamStore.selectedTeam)
 const teamSportDetails = computed(() => sportDetailSummary(team.value?.sport?.name, team.value?.sport_details))
@@ -299,9 +301,49 @@ const teamFollowerLabel = computed(() => {
   return count === 1 ? '1 follower' : `${count} followers`
 })
 
-const scoreLabel = (game) => {
-  if (game.team_score == null || game.opponent_score == null) return ''
-  return `${game.team_score}-${game.opponent_score}`
+const recentGameResultLabel = (game) => {
+  const opponentSide = game.game_id ? opponentSidesByGameId.value[game.game_id] : null
+  const opponentStatus = game.opponent_team_id ? opponentStatusById.value[game.opponent_team_id] : null
+  return formatRecentGameResult(resolveRecentGameResult(game, opponentSide, opponentStatus))
+}
+
+const loadOpponentResults = async (teamId, games) => {
+  opponentSidesByGameId.value = {}
+  opponentStatusById.value = {}
+  const gameIds = [...new Set((games || []).map(game => game.game_id).filter(Boolean))]
+  const opponentIds = [...new Set((games || []).map(game => game.opponent_team_id).filter(Boolean))]
+  if (!teamId) return
+
+  if (gameIds.length) {
+    const { data, error } = await supabase
+      .from('team_games')
+      .select('team_id, game_id, outcome, team_score, opponent_score')
+      .in('game_id', gameIds)
+      .neq('team_id', teamId)
+    if (error) {
+      console.error('Error loading opponent game results:', error)
+    } else {
+      const sides = {}
+      for (const side of data || []) {
+        if (side.game_id && !sides[side.game_id]) sides[side.game_id] = side
+      }
+      opponentSidesByGameId.value = sides
+    }
+  }
+
+  if (opponentIds.length) {
+    const { data, error } = await supabase
+      .from('teams')
+      .select('id, listing_status')
+      .in('id', opponentIds)
+    if (error) {
+      console.error('Error loading opponent listing status:', error)
+    } else {
+      const statuses = {}
+      for (const row of data || []) statuses[row.id] = row.listing_status
+      opponentStatusById.value = statuses
+    }
+  }
 }
 
 const canRemoveStaff = (person) => {
@@ -368,7 +410,7 @@ const reload = async () => {
   if (team.value?.id) {
     const teamId = team.value.id
     await Promise.all([
-      scheduleStore.loadTeamSchedule(teamId),
+      scheduleStore.loadTeamSchedule(teamId).then(() => loadOpponentResults(teamId, scheduleStore.games)),
       assignmentStore.loadStaffForTeam(teamId).finally(() => { staffReady.value = true }),
       assignmentStore.loadJoinRequests(teamId),
       followStore.loadFollowCounts('team', [teamId]),
