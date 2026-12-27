@@ -67,7 +67,11 @@ export const useFeedStore = defineStore('feeds', () => {
       forYou.value = []
       return
     }
-    forYou.value = data || []
+    forYou.value = (data || []).filter((item) => {
+      if (item.item_kind === 'score' || item.item_kind === 'availability') return true
+      if (item.item_kind !== 'post') return false
+      return item.payload?.is_public === true
+    })
   }
 
   const loadTeamFeed = async (teamId) => {
