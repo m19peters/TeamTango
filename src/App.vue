@@ -134,6 +134,7 @@ const syncSignedInShell = () => {
   const locked = authStore.isAuthenticated && !authStore.loading
   document.documentElement.classList.toggle('signed-in-shell', locked)
   document.body.classList.toggle('signed-in-shell', locked)
+  if (locked) window.scrollTo(0, 0)
 }
 
 watch([() => authStore.isAuthenticated, () => authStore.loading], syncSignedInShell, { immediate: true })
@@ -155,7 +156,7 @@ onUnmounted(() => {
   <div
     id="app"
     class="bg-gray-50 dark:bg-slate-900 transition-colors duration-300"
-    :class="authStore.isAuthenticated && !authStore.loading ? 'h-[100dvh] overflow-hidden flex flex-col' : 'min-h-screen'"
+    :class="authStore.isAuthenticated && !authStore.loading ? 'h-[100dvh] min-h-0 overflow-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]' : 'min-h-screen'"
   >
     <div v-if="authStore.loading" class="flex items-center justify-center min-h-screen">
       <div class="text-center space-y-4">
@@ -185,8 +186,8 @@ onUnmounted(() => {
         </div>
       </aside>
 
-      <div class="flex flex-col flex-1 min-w-0 min-h-0">
-        <header class="shrink-0 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 overflow-hidden">
+      <div class="grid flex-1 min-w-0 min-h-0 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+        <header class="shrink-0 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 overflow-hidden pt-[env(safe-area-inset-top,0px)]">
           <div class="flex items-center justify-between h-16 px-4 gap-3">
             <button type="button" class="p-2 md:hidden shrink-0" aria-label="Open menu" @click="menuOpen = true">
               <span class="block w-5 h-0.5 bg-gray-800 dark:bg-gray-100 mb-1"></span>
@@ -207,11 +208,11 @@ onUnmounted(() => {
           </div>
         </header>
 
-        <main class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        <main class="min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-3 md:pb-0">
           <router-view />
         </main>
 
-        <nav v-if="assignmentStore.assignmentOpen" class="shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 md:hidden">
+        <nav v-if="assignmentStore.assignmentOpen" class="relative z-10 shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
           <div class="grid h-16" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
             <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
               <span>{{ item.label }}</span>
