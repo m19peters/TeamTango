@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
-    <div class="max-w-3xl mx-auto px-4 py-3 space-y-3 md:py-6 md:space-y-6 overflow-x-hidden">
+    <div class="max-w-3xl mx-auto px-4 py-2 space-y-2 md:py-6 md:space-y-6 overflow-x-hidden">
       <div v-if="!assignmentStore.assignmentOpen" class="card text-center py-10">
         <p class="text-gray-700 dark:text-gray-200">Choose a team first.</p>
         <router-link to="/assignments" class="btn btn-primary mt-4 inline-flex">Open Teams</router-link>

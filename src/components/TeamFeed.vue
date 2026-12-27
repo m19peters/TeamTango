@@ -8,7 +8,7 @@
     <form class="space-y-2 md:space-y-3" data-testid="team-feed-composer" @submit.prevent="submit">
       <textarea
         v-model="draft"
-        class="input-field max-md:h-[4.5rem]"
+        class="input-field max-md:h-16"
         rows="3"
         maxlength="2000"
         placeholder="Write a post"
