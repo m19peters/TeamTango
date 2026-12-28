@@ -17,6 +17,8 @@
             </div>
             <p class="text-sm text-gray-600 dark:text-gray-300" data-testid="public-tournament-page-kind">{{ kindLabel }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.sport?.name || 'Sport not set' }}</p>
+            <p v-if="tournament.age_groups?.length" class="text-sm text-gray-600 dark:text-gray-300">Age groups: {{ tournament.age_groups.join(', ') }}</p>
+            <p v-if="tournament.skill_levels?.length" class="text-sm text-gray-600 dark:text-gray-300">Skill levels: {{ tournament.skill_levels.join(', ') }}</p>
           </div>
         </div>
         <p v-if="tournament.city || tournament.state" class="text-sm">{{ [tournament.city, tournament.state].filter(Boolean).join(', ') }}</p>
@@ -81,6 +83,8 @@ const PUBLIC_TOURNAMENT_SELECT = `
   venue,
   registration,
   details,
+  age_groups,
+  skill_levels,
   event_kind,
   join_code,
   sport:sports(*)

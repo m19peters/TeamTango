@@ -3,39 +3,21 @@
     <div class="card space-y-3">
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Divisions</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">
-        Create divisions closer to the tournament, after teams are registered by age group. A team's level is shown so it is not placed in the wrong division.
+        Create divisions closer to the tournament, after teams are registered by age group. Each division belongs to one age group and has its own name.
       </p>
       <p v-if="!manage.divisions.length" class="text-sm text-gray-600 dark:text-gray-300">No divisions yet.</p>
       <div v-for="division in manage.divisions" :key="division.id" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-gray-100 dark:border-slate-700 pt-2">
         <p class="text-sm text-gray-900 dark:text-gray-100">{{ divisionLabel(division) }}</p>
-        <div v-if="canManage" class="flex flex-wrap gap-2">
-          <button v-if="!division.division_name" type="button" class="btn btn-secondary text-xs" @click="startSplit(division)">Split</button>
-          <button type="button" class="btn text-xs bg-red-100 text-red-700" @click="removeDivision(division)">Remove</button>
-        </div>
+        <button v-if="canManage" type="button" class="btn text-xs bg-red-100 text-red-700" @click="removeDivision(division)">Remove</button>
       </div>
       <form v-if="canManage" class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2" @submit.prevent="addDivision">
         <select v-model="newDivision.ageGroup" class="input-field" required>
           <option value="">Age group</option>
-          <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
+          <option v-for="age in divisionAgeOptions" :key="age" :value="age">{{ age }}</option>
         </select>
-        <select v-model="newDivision.skillLevel" class="input-field" required>
-          <option value="">Level</option>
-          <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
-        </select>
+        <input v-model="newDivision.divisionName" class="input-field" maxlength="80" placeholder="Division name" required />
         <button type="submit" class="btn btn-primary text-sm">Add division</button>
       </form>
-    </div>
-
-    <div v-if="splitTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6 space-y-3">
-        <Breadcrumbs :parents="[{ label: tournamentName, onClick: () => { splitTarget = null } }]" current="Split division" testid="modal-breadcrumbs" />
-        <p class="text-sm">Split {{ divisionLabel(splitTarget) }} into named divisions.</p>
-        <input v-model="splitNames" class="input-field" placeholder="Blue, Red" />
-        <div class="flex gap-2">
-          <button type="button" class="btn btn-secondary flex-1" @click="splitTarget = null">Cancel</button>
-          <button type="button" class="btn btn-primary flex-1" @click="confirmSplit">Split</button>
-        </div>
-      </div>
     </div>
 
     <div class="card space-y-3" data-testid="tournament-registrations">
@@ -84,32 +66,37 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { useFeedStore } from '../stores/feeds.js'
-import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
-import Breadcrumbs from './Breadcrumbs.vue'
+import { getSportAgeGroups } from '../data/sportOptions.js'
 
 const props = defineProps({
   tournamentId: { type: String, required: true },
   tournamentName: { type: String, default: 'Tournament' },
   sportName: { type: String, default: '' },
+  ageGroups: { type: Array, default: () => [] },
   canManage: { type: Boolean, default: false }
 })
 
 const manage = useTournamentManageStore()
 const feedStore = useFeedStore()
-const newDivision = reactive({ ageGroup: '', skillLevel: '' })
-const splitTarget = ref(null)
-const splitNames = ref('Blue, Red')
+const newDivision = reactive({ ageGroup: '', divisionName: '' })
 const teamQuery = ref('')
 const lookupRows = ref([])
 const registerAge = reactive({})
 
 const ageOptions = computed(() => getSportAgeGroups(props.sportName))
-const levelOptions = computed(() => getSportLevels(props.sportName))
 const registeredTeams = computed(() => manage.registrations)
+const divisionAgeOptions = computed(() => {
+  const advertised = (props.ageGroups || []).filter(Boolean)
+  const registeredAges = manage.registrations.map(row => row.age_group).filter(Boolean)
+  const base = advertised.length ? advertised : ageOptions.value
+  return [...new Set([...base, ...registeredAges])]
+})
 
 const ageChoices = (row) => {
   const current = row.age_group || row.ageGroup
-  return [...new Set([current, ...ageOptions.value].filter(Boolean))]
+  const advertised = (props.ageGroups || []).filter(Boolean)
+  const base = advertised.length ? advertised : ageOptions.value
+  return [...new Set([current, ...base, ...ageOptions.value].filter(Boolean))]
 }
 
 const divisionsFor = (row) => manage.divisions.filter(division => division.age_group === row.age_group)
@@ -125,19 +112,8 @@ const addDivision = async () => {
   const result = await manage.addDivision(props.tournamentId, newDivision)
   if (!result.error) {
     newDivision.ageGroup = ''
-    newDivision.skillLevel = ''
+    newDivision.divisionName = ''
   }
-}
-
-const startSplit = (division) => {
-  splitTarget.value = division
-  splitNames.value = 'Blue, Red'
-}
-
-const confirmSplit = async () => {
-  const names = splitNames.value.split(',').map(part => part.trim()).filter(Boolean)
-  const result = await manage.splitDivision(props.tournamentId, splitTarget.value.id, names)
-  if (!result.error) splitTarget.value = null
 }
 
 const removeDivision = async (division) => {

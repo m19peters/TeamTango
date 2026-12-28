@@ -23,6 +23,8 @@
             <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
           </div>
           <p v-if="tournament.venue || tournament.city" class="text-sm">{{ [tournament.venue, tournament.city, tournament.state].filter(Boolean).join(', ') }}</p>
+          <p v-if="tournament.age_groups?.length" class="text-sm">Age groups: {{ tournament.age_groups.join(', ') }}</p>
+          <p v-if="tournament.skill_levels?.length" class="text-sm">Skill levels: {{ tournament.skill_levels.join(', ') }}</p>
           <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">{{ eventKindLabel(tournament) }} ID: {{ tournament.join_code }}</p>
@@ -71,7 +73,7 @@
           />
 
           <div v-if="homeTab === 'inquiries' && assignmentStore.isTournamentStaff" class="space-y-3" data-testid="tournament-inquiry-register">
-            <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into an age group. The team's level stays visible so it can be placed in the right division later.</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into an age group. The team's level stays visible when a division is assigned later.</p>
             <InquiryList kind="tournament" :owner-id="tournament.id" event-kind="tournament" pre-registration-only />
             <div v-for="post in inquiryTeams" :key="post.id" class="card flex flex-col sm:flex-row sm:items-center gap-2">
               <p class="text-sm flex-1">{{ post.teamName }} · {{ post.ageGroup || 'Age not set' }} {{ post.skillLevel || '' }}</p>
@@ -88,6 +90,7 @@
           :tournament-id="tournament.id"
           :tournament-name="tournament.name"
           :sport-name="tournament.sports?.name || ''"
+          :age-groups="tournament.age_groups || []"
           :can-manage="assignmentStore.isTournamentStaff"
         />
       </template>
@@ -417,7 +420,8 @@ const inquiryTeams = computed(() => {
 
 const inquiryAgeChoices = (post) => {
   const sportAges = getSportAgeGroups(tournament.value?.sports?.name || '')
-  return [...new Set([post.ageGroup, ...sportAges].filter(Boolean))]
+  const advertised = tournament.value?.age_groups || []
+  return [...new Set([post.ageGroup, ...advertised, ...sportAges].filter(Boolean))]
 }
 
 const loadInquiryTeamDetails = async () => {

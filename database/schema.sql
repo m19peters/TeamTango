@@ -10187,15 +10187,62 @@ WHERE games.event_type = 'game';
 -- Safe to re-run. Training stays on the current tournament shell.
 -- ---------------------------------------------------------------------------
 
+ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS age_groups TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS skill_levels TEXT[] NOT NULL DEFAULT '{}';
+
 CREATE TABLE IF NOT EXISTS public.tournament_divisions (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   tournament_id UUID REFERENCES public.tournaments(id) ON DELETE CASCADE NOT NULL,
   age_group VARCHAR(40) NOT NULL,
-  skill_level VARCHAR(40) NOT NULL,
-  division_name VARCHAR(40) NOT NULL DEFAULT '',
+  division_name VARCHAR(80) NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  CONSTRAINT tournament_divisions_unique UNIQUE (tournament_id, age_group, skill_level, division_name)
+  CONSTRAINT tournament_divisions_unique UNIQUE (tournament_id, age_group, division_name)
 );
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'tournament_divisions'
+      AND column_name = 'skill_level'
+  ) THEN
+    UPDATE public.tournament_divisions
+    SET division_name = btrim(skill_level)
+    WHERE btrim(COALESCE(division_name, '')) = ''
+      AND btrim(COALESCE(skill_level, '')) <> '';
+
+    UPDATE public.tournament_divisions
+    SET division_name = 'Division'
+    WHERE btrim(COALESCE(division_name, '')) = '';
+
+    UPDATE public.tournament_divisions AS division
+    SET division_name = left(division.division_name, 60) || ' ' || left(division.id::TEXT, 8)
+    WHERE EXISTS (
+      SELECT 1
+      FROM public.tournament_divisions AS other
+      WHERE other.tournament_id = division.tournament_id
+        AND other.age_group = division.age_group
+        AND other.division_name = division.division_name
+        AND other.id <> division.id
+        AND other.created_at < division.created_at
+    );
+
+    ALTER TABLE public.tournament_divisions DROP CONSTRAINT IF EXISTS tournament_divisions_unique;
+    DROP FUNCTION IF EXISTS public.division_label(public.tournament_divisions);
+    DROP FUNCTION IF EXISTS public.get_tournament_standings(UUID);
+    DROP FUNCTION IF EXISTS public.save_tournament_division(UUID, TEXT, TEXT, TEXT);
+    DROP FUNCTION IF EXISTS public.split_tournament_division(UUID, TEXT[]);
+    ALTER TABLE public.tournament_divisions DROP COLUMN skill_level;
+  END IF;
+END $$;
+
+ALTER TABLE public.tournament_divisions ALTER COLUMN division_name TYPE VARCHAR(80);
+ALTER TABLE public.tournament_divisions ALTER COLUMN division_name SET NOT NULL;
+ALTER TABLE public.tournament_divisions DROP CONSTRAINT IF EXISTS tournament_divisions_unique;
+ALTER TABLE public.tournament_divisions
+  ADD CONSTRAINT tournament_divisions_unique UNIQUE (tournament_id, age_group, division_name);
 
 CREATE TABLE IF NOT EXISTS public.tournament_registrations (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -10382,8 +10429,8 @@ LANGUAGE sql
 IMMUTABLE
 AS $$
   SELECT CASE
-    WHEN NULLIF(btrim(division.division_name), '') IS NULL THEN division.age_group || ' ' || division.skill_level
-    ELSE division.age_group || ' ' || division.skill_level || ' ' || division.division_name
+    WHEN NULLIF(btrim(division.division_name), '') IS NULL THEN division.age_group
+    ELSE division.age_group || ' · ' || division.division_name
   END;
 $$;
 
@@ -10456,8 +10503,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.save_tournament_division(
   p_tournament_id UUID,
   p_age_group TEXT,
-  p_skill_level TEXT,
-  p_division_name TEXT DEFAULT ''
+  p_division_name TEXT
 )
 RETURNS public.tournament_divisions
 LANGUAGE plpgsql
@@ -10468,7 +10514,6 @@ DECLARE
   event_row public.tournaments%ROWTYPE;
   saved public.tournament_divisions%ROWTYPE;
   age_text TEXT := btrim(COALESCE(p_age_group, ''));
-  level_text TEXT := btrim(COALESCE(p_skill_level, ''));
   name_text TEXT := btrim(COALESCE(p_division_name, ''));
 BEGIN
   IF NOT public.is_tournament_staff(p_tournament_id) THEN
@@ -10478,12 +10523,15 @@ BEGIN
   IF NOT FOUND OR event_row.event_kind <> 'tournament' THEN
     RAISE EXCEPTION 'Divisions belong to a tournament.';
   END IF;
-  IF age_text = '' OR level_text = '' THEN
-    RAISE EXCEPTION 'Choose an age group and a level.';
+  IF age_text = '' THEN
+    RAISE EXCEPTION 'Choose an age group.';
+  END IF;
+  IF name_text = '' THEN
+    RAISE EXCEPTION 'Enter a division name.';
   END IF;
 
-  INSERT INTO public.tournament_divisions (tournament_id, age_group, skill_level, division_name)
-  VALUES (p_tournament_id, age_text, level_text, name_text)
+  INSERT INTO public.tournament_divisions (tournament_id, age_group, division_name)
+  VALUES (p_tournament_id, age_text, name_text)
   RETURNING * INTO saved;
   RETURN saved;
 EXCEPTION
@@ -10533,8 +10581,8 @@ BEGIN
   DELETE FROM public.tournament_divisions WHERE id = source.id;
   FOREACH name_text IN ARRAY cleaned LOOP
     RETURN QUERY
-    INSERT INTO public.tournament_divisions (tournament_id, age_group, skill_level, division_name)
-    VALUES (source.tournament_id, source.age_group, source.skill_level, name_text)
+    INSERT INTO public.tournament_divisions (tournament_id, age_group, division_name)
+    VALUES (source.tournament_id, source.age_group, name_text)
     RETURNING *;
   END LOOP;
 END;
@@ -10570,6 +10618,8 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS public.register_tournament_team(UUID, UUID, UUID);
+DROP FUNCTION IF EXISTS public.save_tournament_division(UUID, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.get_tournament_standings(UUID);
 
 CREATE OR REPLACE FUNCTION public.follow_registered_tournament_team(
   p_tournament_id UUID,
@@ -11380,7 +11430,6 @@ RETURNS TABLE (
   registration_id UUID,
   division_id UUID,
   age_group TEXT,
-  skill_level TEXT,
   division_name TEXT,
   team_id UUID,
   team_name TEXT,
@@ -11401,7 +11450,6 @@ AS $$
     r.id,
     d.id,
     r.age_group::TEXT,
-    COALESCE(d.skill_level, t.skill_level)::TEXT,
     COALESCE(d.division_name, '')::TEXT,
     t.id,
     t.name::TEXT,
@@ -11439,7 +11487,7 @@ AS $$
     AND r.status = 'registered'
     AND public.can_open_tournament(p_tournament_id)
   GROUP BY r.id, d.id, t.id
-  ORDER BY r.age_group, COALESCE(d.skill_level, t.skill_level), COALESCE(d.division_name, ''), COALESCE(SUM(CASE
+  ORDER BY r.age_group, COALESCE(d.division_name, ''), COALESCE(SUM(CASE
       WHEN e.home_team_id = t.id AND e.home_score > e.away_score THEN 1
       WHEN e.away_team_id = t.id AND e.away_score > e.home_score THEN 1
       ELSE 0 END), 0) DESC,
@@ -11838,7 +11886,7 @@ REVOKE ALL ON FUNCTION public.user_team_ids_for_user(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.is_registered_tournament_member(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.registered_tournament_role(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.can_open_tournament(UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.save_tournament_division(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.save_tournament_division(UUID, TEXT, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.split_tournament_division(UUID, TEXT[]) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament_division(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.register_tournament_team(UUID, UUID, TEXT) FROM PUBLIC, anon;
@@ -11860,7 +11908,7 @@ REVOKE ALL ON FUNCTION public.sync_tournament_game_calendars(UUID) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION public.apply_tournament_official_result(UUID) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.can_open_tournament(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.save_tournament_division(UUID, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_tournament_division(UUID, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.split_tournament_division(UUID, TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament_division(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.register_tournament_team(UUID, UUID, TEXT) TO authenticated;
