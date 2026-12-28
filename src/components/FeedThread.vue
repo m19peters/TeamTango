@@ -9,6 +9,7 @@
     :testid="testid"
     :post="post"
     :compact="compact"
+    :highlighted="highlighted"
   >
     <template #menu>
       <div v-if="hasMenu" class="relative shrink-0" data-testid="feed-post-menu" @click.stop>
@@ -146,7 +147,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, useSlots, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, useSlots, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedPostCard from './FeedPostCard.vue'
@@ -176,6 +177,15 @@ const pickerOpen = ref(false)
 const menuOpen = ref(false)
 const draft = ref('')
 const saving = ref(false)
+
+const revealScope = inject('feedRevealScope', null)
+const reveal = computed(() => (revealScope && feedStore.reveal?.scope === revealScope ? feedStore.reveal : null))
+const highlighted = computed(() => Boolean(reveal.value?.highlighted
+  && (reveal.value.postId === props.post.id || reveal.value.replyId === props.post.id)))
+
+watch(() => reveal.value?.expandIds, (expandIds) => {
+  if (expandIds?.includes(props.post.id)) commentsOpen.value = true
+}, { immediate: true })
 
 const replies = computed(() => feedStore.repliesFor(props.post.id))
 const commentCount = computed(() => props.post.reply_count || replies.value.length || 0)

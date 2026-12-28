@@ -14,6 +14,74 @@ export const useFeedStore = defineStore('feeds', () => {
   const repliesByParent = ref({})
   const unread = ref({ forYou: 0, assignments: {} })
   const loading = ref(false)
+  const target = ref(null)
+  const reveal = ref(null)
+  let targetToken = 0
+  let highlightTimer = null
+  let pinnedForYou = null
+  const latestLoads = {}
+
+  const trackLoad = async (key, run) => {
+    const entry = {}
+    latestLoads[key] = entry
+    entry.promise = run(() => latestLoads[key] === entry)
+    await entry.promise
+    while (latestLoads[key] !== entry && latestLoads[key]) {
+      const next = latestLoads[key]
+      await next.promise
+      if (latestLoads[key] === next) break
+    }
+  }
+
+  const setTarget = (next) => {
+    targetToken += 1
+    target.value = next ? { ...next, token: targetToken } : null
+  }
+
+  const clearTarget = (token) => {
+    if (token === undefined || target.value?.token === token) target.value = null
+  }
+
+  const replyPath = (rootId, replyId) => {
+    if (!replyId) return []
+    const parents = {}
+    const walk = (parentId) => {
+      for (const reply of repliesFor(parentId)) {
+        parents[reply.id] = parentId
+        walk(reply.id)
+      }
+    }
+    walk(rootId)
+    if (!parents[replyId]) return []
+    const path = []
+    let current = parents[replyId]
+    while (current) {
+      path.unshift(current)
+      current = current === rootId ? null : parents[current]
+    }
+    return path
+  }
+
+  const showReveal = (scope, postId, replyId) => {
+    const expandIds = replyPath(postId, replyId)
+    const shownReplyId = expandIds.length ? replyId : null
+    clearTimeout(highlightTimer)
+    reveal.value = { scope, postId, replyId: shownReplyId, expandIds, highlighted: true }
+    highlightTimer = setTimeout(() => {
+      if (reveal.value) reveal.value = { ...reveal.value, highlighted: false }
+    }, 5000)
+    return shownReplyId
+  }
+
+  const finishExpand = (scope) => {
+    if (reveal.value?.scope === scope) reveal.value = { ...reveal.value, expandIds: [] }
+  }
+
+  const clearReveal = (scope) => {
+    if (scope && reveal.value?.scope !== scope) return
+    clearTimeout(highlightTimer)
+    reveal.value = null
+  }
 
   const authStore = useAuthStore()
   const notificationStore = useNotificationStore()
@@ -90,45 +158,98 @@ export const useFeedStore = defineStore('feeds', () => {
     else await loadUnread()
   }
 
+  const forYouItemFromPost = (post) => ({
+    item_kind: 'post',
+    item_id: post.id,
+    owner_kind: post.owner_kind,
+    owner_id: post.owner_id,
+    owner_name: post.owner_name,
+    author_name: post.author_name,
+    body: post.body,
+    created_at: post.created_at,
+    payload: { ...post, is_public: true }
+  })
+
+  const loadPinnedForYou = async () => {
+    if (!pinnedForYou) return null
+    const { kind, ownerId, postId } = pinnedForYou
+    const request = kind === 'tournament'
+      ? supabase.rpc('get_tournament_feed', { tournament_uuid: ownerId })
+      : supabase.rpc('get_public_team_posts', { team_uuid: ownerId })
+    const { data, error } = await request.eq('id', postId)
+    if (error) {
+      console.error('Error loading Feed post:', error)
+      return null
+    }
+    const post = data?.[0]
+    return post?.is_public ? forYouItemFromPost(post) : null
+  }
+
+  const withPinnedForYou = (items, pinned) => {
+    if (!pinned || items.some(item => item.item_kind === 'post' && item.item_id === pinned.item_id)) return items
+    const index = items.findIndex(item => new Date(item.created_at) < new Date(pinned.created_at))
+    if (index === -1) return [...items, pinned]
+    return [...items.slice(0, index), pinned, ...items.slice(index)]
+  }
+
+  const pinForYouPost = async (next) => {
+    pinnedForYou = next
+    if (!next || forYou.value.some(item => item.item_kind === 'post' && item.item_id === next.postId)) return
+    const pinned = await loadPinnedForYou()
+    if (!pinned || pinnedForYou !== next) return
+    await loadDescendants([pinned.item_id])
+    forYou.value = withPinnedForYou(forYou.value, pinned)
+  }
+
   const loadForYou = async () => {
     if (!authStore.user?.id) {
       forYou.value = []
       return
     }
-    loading.value = true
-    const { data, error } = await supabase.rpc('get_for_you_feed')
-    loading.value = false
-    if (error) {
-      console.error('Error loading Feed:', error)
-      forYou.value = []
-      return
-    }
-    forYou.value = (data || []).filter((item) => {
-      if (item.item_kind === 'score' || item.item_kind === 'availability') return true
-      if (item.item_kind !== 'post') return false
-      return item.payload?.is_public === true
+    await trackLoad('forYou', async (isLatest) => {
+      loading.value = true
+      const { data, error } = await supabase.rpc('get_for_you_feed')
+      if (!isLatest()) return
+      loading.value = false
+      if (error) {
+        console.error('Error loading Feed:', error)
+        forYou.value = []
+        return
+      }
+      const items = (data || []).filter((item) => {
+        if (item.item_kind === 'score' || item.item_kind === 'availability') return true
+        if (item.item_kind !== 'post') return false
+        return item.payload?.is_public === true
+      })
+      const needsPinned = pinnedForYou && !items.some(item => item.item_kind === 'post' && item.item_id === pinnedForYou.postId)
+      const pinned = needsPinned ? await loadPinnedForYou() : null
+      if (!isLatest()) return
+      forYou.value = withPinnedForYou(items, pinned)
+      await loadDescendants(forYou.value.filter(item => item.item_kind === 'post').map(item => item.item_id))
     })
-    await loadDescendants(forYou.value.filter(item => item.item_kind === 'post').map(item => item.item_id))
   }
 
   const loadTeamFeed = async (teamId) => {
-    if (!teamId) {
-      teamPosts.value = []
-      promotions.value = []
-      return
-    }
-    const [{ data, error }, promo] = await Promise.all([
-      supabase.rpc('get_team_feed', { team_uuid: teamId }),
-      supabase.rpc('get_team_promotions', { team_uuid: teamId })
-    ])
-    if (error) {
-      console.error('Error loading team feed:', error)
-      teamPosts.value = []
-    } else {
-      teamPosts.value = data || []
-    }
-    promotions.value = promo.error ? [] : (promo.data || [])
-    await loadDescendants(teamPosts.value.map(post => post.id))
+    await trackLoad('team', async (isLatest) => {
+      if (!teamId) {
+        teamPosts.value = []
+        promotions.value = []
+        return
+      }
+      const [{ data, error }, promo] = await Promise.all([
+        supabase.rpc('get_team_feed', { team_uuid: teamId }),
+        supabase.rpc('get_team_promotions', { team_uuid: teamId })
+      ])
+      if (!isLatest()) return
+      if (error) {
+        console.error('Error loading team feed:', error)
+        teamPosts.value = []
+      } else {
+        teamPosts.value = data || []
+      }
+      promotions.value = promo.error ? [] : (promo.data || [])
+      await loadDescendants(teamPosts.value.map(post => post.id))
+    })
   }
 
   const loadPublicPosts = async (teamId) => {
@@ -147,36 +268,42 @@ export const useFeedStore = defineStore('feeds', () => {
   }
 
   const loadTournamentFeed = async (tournamentId) => {
-    if (!tournamentId) {
-      tournamentPosts.value = []
-      return
-    }
-    const { data, error } = await supabase.rpc('get_tournament_feed', { tournament_uuid: tournamentId })
-    if (error) {
-      console.error('Error loading tournament feed:', error)
-      tournamentPosts.value = []
-      return
-    }
-    tournamentPosts.value = data || []
-    await loadDescendants(tournamentPosts.value.map(post => post.id))
+    await trackLoad('tournament', async (isLatest) => {
+      if (!tournamentId) {
+        tournamentPosts.value = []
+        return
+      }
+      const { data, error } = await supabase.rpc('get_tournament_feed', { tournament_uuid: tournamentId })
+      if (!isLatest()) return
+      if (error) {
+        console.error('Error loading tournament feed:', error)
+        tournamentPosts.value = []
+        return
+      }
+      tournamentPosts.value = data || []
+      await loadDescendants(tournamentPosts.value.map(post => post.id))
+    })
   }
 
   const loadInquiries = async (kind, id) => {
-    if (!kind || !id) {
-      inquiries.value = []
-      return
-    }
-    const { data, error } = await supabase.rpc('get_assignment_inquiries', {
-      p_owner_kind: kind,
-      p_owner_id: id
+    await trackLoad('inquiries', async (isLatest) => {
+      if (!kind || !id) {
+        inquiries.value = []
+        return
+      }
+      const { data, error } = await supabase.rpc('get_assignment_inquiries', {
+        p_owner_kind: kind,
+        p_owner_id: id
+      })
+      if (!isLatest()) return
+      if (error) {
+        console.error('Error loading inquiries:', error)
+        inquiries.value = []
+        return
+      }
+      inquiries.value = data || []
+      await loadDescendants(inquiries.value.map(post => post.id))
     })
-    if (error) {
-      console.error('Error loading inquiries:', error)
-      inquiries.value = []
-      return
-    }
-    inquiries.value = data || []
-    await loadDescendants(inquiries.value.map(post => post.id))
   }
 
   const createTeamPost = async (teamId, payload) => {
@@ -320,6 +447,9 @@ export const useFeedStore = defineStore('feeds', () => {
     promotions.value = []
     repliesByParent.value = {}
     unread.value = { forYou: 0, assignments: {} }
+    target.value = null
+    pinnedForYou = null
+    clearReveal()
   }
 
   return {
@@ -332,6 +462,14 @@ export const useFeedStore = defineStore('feeds', () => {
     repliesByParent,
     unread,
     loading,
+    target,
+    reveal,
+    setTarget,
+    clearTarget,
+    showReveal,
+    finishExpand,
+    clearReveal,
+    pinForYouPost,
     forYouUnread,
     assignmentUnread,
     repliesFor,

@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
-    <div class="max-w-3xl mx-auto px-4 py-6 space-y-4">
+    <div ref="feedRoot" class="max-w-3xl mx-auto px-4 py-6 space-y-4">
       <div>
         <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Feed</h1>
         <p class="text-sm text-gray-600 dark:text-gray-300">Public posts, scores, and availability from teams and tournaments you follow.</p>
@@ -31,7 +31,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedPostCard from '../components/FeedPostCard.vue'
 import FeedThread from '../components/FeedThread.vue'
@@ -75,8 +76,26 @@ const reload = async () => {
   await feedStore.loadForYou()
 }
 
+const feedRoot = ref(null)
+const { settle } = useFeedTarget({
+  root: feedRoot,
+  matches: target => target.surface === 'feed',
+  reload,
+  hasPost: async (target) => {
+    await feedStore.pinForYouPost({ kind: target.kind, ownerId: target.ownerId, postId: target.postId })
+    return publicItems.value.some(item => item.item_kind === 'post' && item.item_id === target.postId)
+  }
+})
+
+onUnmounted(() => {
+  feedStore.pinForYouPost(null)
+  if (feedStore.target?.surface === 'feed') feedStore.clearTarget()
+})
+
 onMounted(async () => {
+  const token = feedStore.target?.token
   await reload()
+  await settle(token)
   const posts = publicItems.value.filter(item => item.item_kind === 'post').map(item => item.item_id)
   const scores = publicItems.value.filter(item => item.item_kind === 'score').map(item => item.item_id)
   const availability = publicItems.value.filter(item => item.item_kind === 'availability').map(item => item.item_id)

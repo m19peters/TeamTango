@@ -1,5 +1,5 @@
 <template>
-  <div class="card space-y-3 md:space-y-4 max-md:!p-4" data-testid="team-feed">
+  <div ref="feedRoot" class="card space-y-3 md:space-y-4 max-md:!p-4" data-testid="team-feed">
     <div>
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Team feed</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">Text posts for the audiences you choose.</p>
@@ -127,6 +127,7 @@ import { useAssignmentStore } from '../stores/assignments.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
+import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { isOutcomePost, outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
 
 const props = defineProps({
@@ -230,9 +231,19 @@ const reloadPosts = async () => {
   await feedStore.loadTeamFeed(props.teamId)
 }
 
+const feedRoot = ref(null)
+const { settle } = useFeedTarget({
+  root: feedRoot,
+  matches: target => target.surface === 'home' && target.section === 'feed' && target.kind === 'team' && target.ownerId === props.teamId,
+  reload: reloadPosts,
+  hasPost: target => feedStore.teamPosts.some(post => post.id === target.postId)
+})
+
 const reload = async () => {
   resetAudience()
+  const token = feedStore.target?.token
   await feedStore.loadTeamFeed(props.teamId)
+  await settle(token)
   const ids = feedStore.teamPosts.map(post => post.id)
   await feedStore.markRead('post', [...ids, ...feedStore.descendantIds(ids)])
 }

@@ -3,9 +3,13 @@
     :class="[
       compact
         ? 'rounded-lg px-3 py-2 space-y-1.5 bg-black/[0.03] dark:bg-white/[0.04]'
-        : ['rounded-xl border border-gray-200 dark:border-slate-700 p-4 space-y-3', shadeClass]
+        : ['rounded-xl border border-gray-200 dark:border-slate-700 p-4 space-y-3', shadeClass],
+      'transition-shadow duration-500',
+      highlighted ? 'ring-2 ring-primary-500 dark:ring-primary-400' : ''
     ]"
     :data-testid="testid"
+    :data-feed-id="post?.id"
+    :data-feed-highlighted="highlighted ? 'true' : undefined"
     :data-audience-shade="compact ? undefined : shade"
   >
     <div class="flex items-start justify-between gap-3">
@@ -39,7 +43,8 @@ const props = defineProps({
   createdAt: { type: String, default: '' },
   testid: { type: String, default: 'feed-post' },
   post: { type: Object, default: null },
-  compact: { type: Boolean, default: false }
+  compact: { type: Boolean, default: false },
+  highlighted: { type: Boolean, default: false }
 })
 
 const shade = computed(() => audienceShade(props.post))

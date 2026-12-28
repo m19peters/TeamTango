@@ -1,5 +1,5 @@
 <template>
-  <div class="card space-y-4" data-testid="tournament-feed">
+  <div ref="feedRoot" class="card space-y-4" data-testid="tournament-feed">
     <div>
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ feedTitle }}</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">Public posts from {{ kindNoun }} staff.</p>
@@ -58,6 +58,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
+import { useFeedTarget } from '../composables/useFeedTarget.js'
 
 const props = defineProps({
   tournamentId: { type: String, required: true },
@@ -99,8 +100,18 @@ const reloadPosts = async () => {
   await feedStore.loadTournamentFeed(props.tournamentId)
 }
 
+const feedRoot = ref(null)
+const { settle } = useFeedTarget({
+  root: feedRoot,
+  matches: target => target.surface === 'home' && target.section === 'feed' && target.kind === 'tournament' && target.ownerId === props.tournamentId,
+  reload: reloadPosts,
+  hasPost: target => feedStore.tournamentPosts.some(post => post.id === target.postId)
+})
+
 const reload = async () => {
+  const token = feedStore.target?.token
   await feedStore.loadTournamentFeed(props.tournamentId)
+  await settle(token)
   const ids = feedStore.tournamentPosts.map(post => post.id)
   await feedStore.markRead('post', [...ids, ...feedStore.descendantIds(ids)])
 }

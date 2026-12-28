@@ -130,9 +130,16 @@
           <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
         </div>
 
-        <div v-if="homeTab === 'promotions' && assignmentStore.isStaff" class="card space-y-3" data-testid="promotion-queue">
+        <div v-if="homeTab === 'promotions' && assignmentStore.isStaff" ref="promotionRoot" class="card space-y-3" data-testid="promotion-queue">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Promotions</h2>
-          <div v-for="post in feedStore.promotions" :key="post.id" class="space-y-2 border-b border-gray-100 dark:border-slate-700 pb-3">
+          <div
+            v-for="post in feedStore.promotions"
+            :key="post.id"
+            class="space-y-2 border-b border-gray-100 dark:border-slate-700 pb-3"
+            :class="promotionHighlighted(post.id) ? 'outline outline-2 outline-offset-4 outline-primary-500 dark:outline-primary-400 rounded' : ''"
+            :data-feed-id="post.id"
+            :data-feed-highlighted="promotionHighlighted(post.id) ? 'true' : undefined"
+          >
             <p class="text-sm font-medium">{{ post.author_name }}</p>
             <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{{ post.body }}</p>
             <div class="flex gap-2">
@@ -252,6 +259,7 @@ import { useTournamentStore } from '../stores/tournaments.js'
 import { useFollowStore } from '../stores/follows.js'
 import { useRankingsStore } from '../stores/rankings.js'
 import { useFeedStore } from '../stores/feeds.js'
+import { useFeedTarget } from '../composables/useFeedTarget.js'
 import FollowCount from '../components/FollowCount.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
@@ -314,9 +322,42 @@ const scrollTabIntoView = async (tabId) => {
 }
 
 const selectHomeTab = async (tabId) => {
+  if (feedStore.target?.surface === 'home') feedStore.clearTarget()
   homeTab.value = tabId
   await scrollTabIntoView(tabId)
 }
+
+const homeTarget = () => {
+  const target = feedStore.target
+  if (target?.surface !== 'home' || target.kind !== assignmentStore.currentKind) return null
+  const ownerId = target.kind === 'tournament' ? viewingAsTeamStore.selectedTournamentId : viewingAsTeamStore.selectedTeamId
+  return target.ownerId === ownerId ? target : null
+}
+
+const targetTab = () => {
+  const target = homeTarget()
+  if (!target || target.kind !== 'team') return 'feed'
+  return homeTabs.value.some(tab => tab.id === target.section) ? target.section : 'feed'
+}
+
+const showTargetTab = async () => {
+  const tabId = targetTab()
+  homeTab.value = tabId
+  await nextTick()
+  const list = homeTabList.value
+  const tab = list?.querySelector(`[data-testid="team-home-tab-${tabId}"]`)
+  if (list && tab) list.scrollLeft = Math.max(0, tab.offsetLeft - list.offsetLeft - 4)
+}
+
+const promotionRoot = ref(null)
+const promotionTarget = useFeedTarget({
+  root: promotionRoot,
+  matches: target => target.surface === 'home' && target.section === 'promotions' && target.kind === 'team' && target.ownerId === team.value?.id,
+  reload: () => feedStore.loadTeamFeed(team.value?.id),
+  hasPost: target => feedStore.promotions.some(post => post.id === target.postId)
+})
+const promotionHighlighted = (postId) => feedStore.reveal?.scope === promotionTarget.scope
+  && feedStore.reveal.highlighted && feedStore.reveal.postId === postId
 
 const upcomingGames = computed(() => {
   const today = new Date().toISOString().slice(0, 10)
@@ -444,19 +485,21 @@ const loadTeamMessages = async (teamId) => {
 const reload = async () => {
   editTeam.value = false
   editTournament.value = false
-  homeTab.value = 'feed'
+  homeTab.value = targetTab()
   profileDetailsOpen.value = false
   rankingReady.value = false
   staffReady.value = false
   await assignmentStore.loadAll()
+  if (homeTarget()) await showTargetTab()
   if (team.value?.id) {
     const teamId = team.value.id
+    const token = feedStore.target?.token
     await Promise.all([
       scheduleStore.loadTeamSchedule(teamId).then(() => loadOpponentResults(teamId, scheduleStore.games)),
       assignmentStore.loadStaffForTeam(teamId).finally(() => { staffReady.value = true }),
       assignmentStore.loadJoinRequests(teamId),
       followStore.loadFollowCounts('team', [teamId]),
-      feedStore.loadTeamFeed(teamId),
+      feedStore.loadTeamFeed(teamId).then(() => promotionTarget.settle(token)),
       rankingsStore.loadOwnRanking(teamId).finally(() => { rankingReady.value = true }),
       loadTeamMessages(teamId)
     ])
@@ -475,7 +518,11 @@ onMounted(async () => {
   })
 })
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], reload)
+watch(() => feedStore.target?.token, () => {
+  if (homeTarget()?.kind === 'team') showTargetTab()
+})
 onUnmounted(() => {
+  if (feedStore.target?.surface === 'home') feedStore.clearTarget()
   rankingsStore.unsubscribeFromRankingUpdates()
 })
 </script>
