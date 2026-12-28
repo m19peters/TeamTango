@@ -76,7 +76,6 @@ const assignmentNav = computed(() => {
     }
     const items = [
       { to: '/home', label: 'Home', icon: 'home' },
-      { to: '/tournament-feed', label: 'Feed', icon: 'discover' },
       { to: '/standings', label: 'Standings', icon: 'roster' },
       { to: '/calendar', label: 'Calendar', icon: 'calendar' }
     ]

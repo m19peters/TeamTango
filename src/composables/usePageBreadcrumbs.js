@@ -12,7 +12,6 @@ const PAGE_LABELS = {
   '/discovery': 'Discover',
   '/roster': 'Roster',
   '/calendar': 'Calendar',
-  '/tournament-feed': 'Feed',
   '/standings': 'Standings'
 }
 

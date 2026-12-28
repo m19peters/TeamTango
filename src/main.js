@@ -10,7 +10,6 @@ import AssignmentsView from './views/AssignmentsView.vue'
 import AssignmentHomeView from './views/AssignmentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
 import CalendarGate from './views/CalendarGate.vue'
-import TournamentFeedView from './views/TournamentFeedView.vue'
 import StandingsView from './views/StandingsView.vue'
 import DiscoveryView from './views/DiscoveryView.vue'
 import RosterView from './views/RosterView.vue'
@@ -34,7 +33,7 @@ const router = createRouter({
     { path: '/profile', name: 'Profile', component: ProfileView, meta: { requiresAuth: true } },
     { path: '/teams', redirect: '/assignments' },
     { path: '/calendar', name: 'Calendar', component: CalendarGate, meta: { requiresAuth: true, needsAssignment: true } },
-    { path: '/tournament-feed', name: 'TournamentFeed', component: TournamentFeedView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/tournament-feed', redirect: '/home' },
     { path: '/standings', name: 'Standings', component: StandingsView, meta: { requiresAuth: true, needsAssignment: true } },
     { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
     { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true, needsAssignment: true } },
@@ -112,7 +111,7 @@ router.beforeEach(async (to, from, next) => {
       next('/home')
       return
     }
-    if ((to.name === 'Standings' || to.name === 'TournamentFeed') && assignmentStore.currentKind !== 'tournament') {
+    if (to.name === 'Standings' && assignmentStore.currentKind !== 'tournament') {
       next('/home')
       return
     }

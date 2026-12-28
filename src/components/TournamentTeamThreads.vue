@@ -20,7 +20,7 @@
     <div v-if="openTeam" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" data-testid="team-thread-modal">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-3">
         <Breadcrumbs
-          :parents="[{ label: 'Feed', onClick: closeThread }]"
+          :parents="[{ label: 'Home', onClick: closeThread }]"
           :current="openTeam.teams?.name || 'Team thread'"
           testid="modal-breadcrumbs"
         />
@@ -121,6 +121,21 @@ const removeReply = async (reply) => {
   await feedStore.deletePost(reply.id, reloadThread)
 }
 
-onMounted(reload)
+const openTargetThread = async () => {
+  const target = feedStore.target
+  if (target?.surface !== 'home' || target.kind !== 'tournament' || target.ownerId !== props.tournamentId) return
+  if (target.section !== 'inquiries' && target.section !== 'threads') return
+  const post = feedStore.inquiries.find(item => item.id === target.postId)
+    || feedStore.inquiries.find(item => feedStore.descendantIds([item.id]).includes(target.postId) || feedStore.descendantIds([item.id]).includes(target.replyId))
+  const teamId = post?.from_kind === 'team' ? post.from_id : (post?.owner_kind === 'team' ? post.owner_id : null)
+  const row = visibleTeams.value.find(item => item.team_id === teamId)
+  if (row) await openThread(row)
+}
+
+onMounted(async () => {
+  await reload()
+  await openTargetThread()
+})
 watch(() => props.tournamentId, reload)
+watch(() => feedStore.target?.token, openTargetThread)
 </script>

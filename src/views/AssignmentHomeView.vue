@@ -29,6 +29,60 @@
           <FollowCount kind="tournament" :target-id="tournament.id" />
           <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete {{ eventKindLabel(tournament).toLowerCase() }}</button>
         </div>
+        <TournamentFeed v-if="tournament.event_kind === 'training'" :tournament-id="tournament.id" :can-post="assignmentStore.isTournamentStaff" :event-kind="tournament.event_kind" />
+        <InquiryList v-if="assignmentStore.isTournamentStaff && tournament.event_kind === 'training'" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
+
+        <template v-if="tournament.event_kind !== 'training'">
+          <div
+            ref="homeTabList"
+            class="flex flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-b border-gray-200 dark:border-slate-700 -mx-1 px-1"
+            data-testid="tournament-home-tabs"
+            role="tablist"
+            aria-label="Tournament home"
+          >
+            <button
+              v-for="tab in homeTabs"
+              :key="tab.id"
+              type="button"
+              role="tab"
+              class="shrink-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
+              :class="homeTab === tab.id
+                ? 'border-primary-600 text-primary-700 dark:text-primary-300'
+                : 'border-transparent text-gray-600 dark:text-gray-300'"
+              :aria-selected="homeTab === tab.id"
+              :data-testid="`tournament-home-tab-${tab.id}`"
+              @click="selectHomeTab(tab.id)"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+
+          <div v-if="homeTab === 'feed'" data-testid="tournament-home-panel-feed">
+            <TournamentFeed
+              :tournament-id="tournament.id"
+              :can-post="assignmentStore.isTournamentStaff"
+              :event-kind="tournament.event_kind"
+            />
+          </div>
+
+          <TournamentTeamThreads
+            v-if="homeTab === 'threads' && assignmentStore.isStaff"
+            :tournament-id="tournament.id"
+          />
+
+          <div v-if="homeTab === 'inquiries' && assignmentStore.isTournamentStaff" class="space-y-3" data-testid="tournament-inquiry-register">
+            <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into one division.</p>
+            <InquiryList kind="tournament" :owner-id="tournament.id" event-kind="tournament" pre-registration-only />
+            <div v-for="post in inquiryTeams" :key="post.id" class="card flex flex-col sm:flex-row sm:items-center gap-2">
+              <p class="text-sm flex-1">{{ post.teamName }}</p>
+              <select v-model="registerDivision[post.teamId]" class="input-field sm:w-48">
+                <option value="">Division</option>
+                <option v-for="division in manage.divisions" :key="division.id" :value="division.id">{{ divisionLabel(division) }}</option>
+              </select>
+              <button type="button" class="btn btn-primary text-sm" :disabled="!registerDivision[post.teamId] || !manage.divisions.length" @click="registerInquiryTeam(post.teamId)">Register</button>
+            </div>
+          </div>
+        </template>
         <TournamentHomePanel
           v-if="tournament.event_kind !== 'training'"
           :tournament-id="tournament.id"
@@ -36,8 +90,6 @@
           :sport-name="tournament.sports?.name || ''"
           :can-manage="assignmentStore.isTournamentStaff"
         />
-        <TournamentFeed v-if="tournament.event_kind === 'training'" :tournament-id="tournament.id" :can-post="assignmentStore.isTournamentStaff" :event-kind="tournament.event_kind" />
-        <InquiryList v-if="assignmentStore.isTournamentStaff && tournament.event_kind === 'training'" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
       </template>
 
       <template v-else-if="team">
@@ -283,7 +335,9 @@ import TeamFeed from '../components/TeamFeed.vue'
 import TeamFollowers from '../components/TeamFollowers.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
 import TournamentHomePanel from '../components/TournamentHomePanel.vue'
+import TournamentTeamThreads from '../components/TournamentTeamThreads.vue'
 import InquiryList from '../components/InquiryList.vue'
+import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
@@ -299,6 +353,8 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const scheduleStore = useScheduleStore()
 const tournamentStore = useTournamentStore()
 const feedStore = useFeedStore()
+const manage = useTournamentManageStore()
+const registerDivision = reactive({})
 
 const editTeam = ref(false)
 const editTournament = ref(false)
@@ -319,6 +375,12 @@ const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
 const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])
 const homeTabs = computed(() => {
+  if (assignmentStore.currentKind === 'tournament') {
+    const tabs = [{ id: 'feed', label: 'Feed' }]
+    if (assignmentStore.isStaff) tabs.push({ id: 'threads', label: 'Team threads' })
+    if (assignmentStore.isTournamentStaff) tabs.push({ id: 'inquiries', label: 'Inquiries' })
+    return tabs
+  }
   const tabs = [{ id: 'feed', label: 'Feed' }]
   if (assignmentStore.isStaff) {
     tabs.push(
@@ -332,9 +394,27 @@ const homeTabs = computed(() => {
   return tabs
 })
 
+const inquiryTeams = computed(() => {
+  const seen = new Set(manage.registrations.filter(row => row.status === 'registered').map(row => row.team_id))
+  const rows = []
+  for (const post of feedStore.inquiries) {
+    const teamId = post.from_kind === 'team' ? post.from_id : (post.owner_kind === 'team' ? post.owner_id : null)
+    const teamName = post.from_kind === 'team' ? post.from_name : post.owner_name
+    if (!teamId || seen.has(teamId) || rows.some(row => row.teamId === teamId)) continue
+    rows.push({ id: post.id, teamId, teamName: teamName || 'Team' })
+  }
+  return rows
+})
+
+const inquiryTeamId = (post) => (post?.from_kind === 'team' ? post.from_id : (post?.owner_kind === 'team' ? post.owner_id : null))
+
+const registerInquiryTeam = async (teamId) => {
+  await manage.registerTeam(tournament.value.id, teamId, registerDivision[teamId])
+}
+
 const scrollTabIntoView = async (tabId) => {
   await nextTick()
-  const tab = homeTabList.value?.querySelector(`[data-testid="team-home-tab-${tabId}"]`)
+  const tab = homeTabList.value?.querySelector(`[data-testid="team-home-tab-${tabId}"], [data-testid="tournament-home-tab-${tabId}"]`)
   tab?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
 }
 
@@ -353,7 +433,19 @@ const homeTarget = () => {
 
 const targetTab = () => {
   const target = homeTarget()
-  if (!target || target.kind !== 'team') return 'feed'
+  if (!target) return 'feed'
+  if (target.kind === 'tournament') {
+    if (target.section === 'inquiries' || target.section === 'threads') {
+      const post = feedStore.inquiries.find(item => item.id === target.postId)
+      const teamId = inquiryTeamId(post)
+      const registered = teamId && manage.registrations.some(row => row.status === 'registered' && row.team_id === teamId)
+      if (registered && assignmentStore.isStaff) return 'threads'
+      if (assignmentStore.isTournamentStaff) return 'inquiries'
+      if (assignmentStore.isStaff) return 'threads'
+    }
+    return homeTabs.value.some(tab => tab.id === target.section) ? target.section : 'feed'
+  }
+  if (target.kind !== 'team') return 'feed'
   return homeTabs.value.some(tab => tab.id === target.section) ? target.section : 'feed'
 }
 
@@ -362,7 +454,7 @@ const showTargetTab = async () => {
   homeTab.value = tabId
   await nextTick()
   const list = homeTabList.value
-  const tab = list?.querySelector(`[data-testid="team-home-tab-${tabId}"]`)
+  const tab = list?.querySelector(`[data-testid="team-home-tab-${tabId}"], [data-testid="tournament-home-tab-${tabId}"]`)
   if (list && tab) list.scrollLeft = Math.max(0, tab.offsetLeft - list.offsetLeft - 4)
 }
 
@@ -526,6 +618,14 @@ const reload = async () => {
     await assignmentStore.loadStaffForTournament(tournament.value.id)
     staffReady.value = true
     await followStore.loadFollowCounts('tournament', [tournament.value.id])
+    if (tournament.value.event_kind !== 'training' && homeTarget()) {
+      await Promise.all([
+        manage.loadRegistrations(tournament.value.id),
+        assignmentStore.isStaff ? feedStore.loadInquiries('tournament', tournament.value.id) : Promise.resolve()
+      ])
+      homeTab.value = targetTab()
+      await showTargetTab()
+    }
   }
 }
 
@@ -536,8 +636,16 @@ onMounted(async () => {
   })
 })
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], reload)
-watch(() => feedStore.target?.token, () => {
-  if (homeTarget()?.kind === 'team') showTargetTab()
+watch(() => feedStore.target?.token, async () => {
+  const target = homeTarget()
+  if (!target) return
+  if (target.kind === 'tournament' && tournament.value?.id) {
+    await Promise.all([
+      manage.loadRegistrations(tournament.value.id),
+      assignmentStore.isStaff ? feedStore.loadInquiries('tournament', tournament.value.id) : Promise.resolve()
+    ])
+  }
+  await showTargetTab()
 })
 onUnmounted(() => {
   if (feedStore.target?.surface === 'home') feedStore.clearTarget()

@@ -67,28 +67,13 @@
       </form>
     </div>
 
-    <div v-if="canManage" class="card space-y-3" data-testid="tournament-inquiry-register">
-      <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Inquiries</h2>
-      <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into one division.</p>
-      <InquiryList kind="tournament" :owner-id="tournamentId" event-kind="tournament" pre-registration-only />
-      <div v-for="post in inquiryTeams" :key="post.id" class="flex flex-col sm:flex-row sm:items-center gap-2">
-        <p class="text-sm flex-1">{{ post.teamName }}</p>
-        <select v-model="registerDivision[post.teamId]" class="input-field sm:w-48">
-          <option value="">Division</option>
-          <option v-for="division in manage.divisions" :key="division.id" :value="division.id">{{ divisionLabel(division) }}</option>
-        </select>
-        <button type="button" class="btn btn-primary text-sm" :disabled="!registerDivision[post.teamId] || !manage.divisions.length" @click="register({ id: post.teamId })">Register</button>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useFeedStore } from '../stores/feeds.js'
 import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
-import InquiryList from './InquiryList.vue'
 import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
@@ -99,7 +84,6 @@ const props = defineProps({
 })
 
 const manage = useTournamentManageStore()
-const feedStore = useFeedStore()
 const newDivision = reactive({ ageGroup: '', skillLevel: '' })
 const splitTarget = ref(null)
 const splitNames = ref('Blue, Red')
@@ -111,23 +95,10 @@ const ageOptions = computed(() => getSportAgeGroups(props.sportName))
 const levelOptions = computed(() => getSportLevels(props.sportName))
 const registeredTeams = computed(() => manage.registrations)
 
-const inquiryTeams = computed(() => {
-  const seen = new Set(manage.registrations.filter(row => row.status === 'registered').map(row => row.team_id))
-  const rows = []
-  for (const post of feedStore.inquiries) {
-    const teamId = post.from_kind === 'team' ? post.from_id : (post.owner_kind === 'team' ? post.owner_id : null)
-    const teamName = post.from_kind === 'team' ? post.from_name : post.owner_name
-    if (!teamId || seen.has(teamId) || rows.some(row => row.teamId === teamId)) continue
-    rows.push({ id: post.id, teamId, teamName: teamName || 'Team' })
-  }
-  return rows
-})
-
 const reload = async () => {
   await Promise.all([
     manage.loadDivisions(props.tournamentId),
-    manage.loadRegistrations(props.tournamentId),
-    props.canManage ? feedStore.loadInquiries('tournament', props.tournamentId) : Promise.resolve()
+    manage.loadRegistrations(props.tournamentId)
   ])
 }
 
