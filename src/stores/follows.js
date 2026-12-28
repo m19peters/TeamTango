@@ -63,13 +63,13 @@ export const useFollowStore = defineStore('follows', () => {
     loading.value = true
     const { data, error } = await supabase
       .from('follows')
-      .select('id, target_kind, target_id, created_at')
+      .select('id, target_kind, target_id, created_at, is_assignment')
       .eq('user_id', authStore.user.id)
     loading.value = false
     if (error) {
       console.error('Error loading follows:', error)
       follows.value = []
-      return
+      return { error }
     }
     follows.value = data || []
   }
@@ -86,7 +86,7 @@ export const useFollowStore = defineStore('follows', () => {
     const { data, error } = await supabase
       .from('follows')
       .insert([{ user_id: authStore.user.id, target_kind: kind, target_id: id }])
-      .select('id, target_kind, target_id, created_at')
+      .select('id, target_kind, target_id, created_at, is_assignment')
       .single()
     if (error) {
       notificationStore.error('Could Not Follow', error.message)

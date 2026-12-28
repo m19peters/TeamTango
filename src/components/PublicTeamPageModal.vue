@@ -13,7 +13,7 @@
       >
         <div class="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
           <Breadcrumbs
-            :parents="[{ label: backLabel, onClick: close }]"
+            :parents="crumbs"
             :current="dialogLabel"
             testid="modal-breadcrumbs"
           />
@@ -45,7 +45,8 @@ import Breadcrumbs from './Breadcrumbs.vue'
 const props = defineProps({
   teamId: { type: String, required: true },
   teamName: { type: String, default: '' },
-  backLabel: { type: String, default: 'Rankings' }
+  backLabel: { type: String, default: 'Rankings' },
+  ancestors: { type: Array, default: () => [] }
 })
 
 const emit = defineEmits(['close'])
@@ -53,6 +54,17 @@ const emit = defineEmits(['close'])
 const dialogLabel = computed(() => props.teamName || 'Team page')
 
 const close = () => emit('close')
+
+const crumbs = computed(() => [
+  ...props.ancestors.map(ancestor => ({
+    label: ancestor.label,
+    onClick: () => {
+      close()
+      ancestor.onClick?.()
+    }
+  })),
+  { label: props.backLabel, onClick: close }
+])
 
 const onKeydown = (event) => {
   if (event.key === 'Escape') close()

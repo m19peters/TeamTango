@@ -1,9 +1,17 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div ref="feedRoot" class="max-w-3xl mx-auto px-4 py-6 space-y-4">
-      <div>
-        <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Feed</h1>
-        <p class="text-sm text-gray-600 dark:text-gray-300">Public posts, scores, and availability from teams and tournaments you follow.</p>
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Feed</h1>
+          <p class="text-sm text-gray-600 dark:text-gray-300">Public posts, scores, and availability from teams, tournaments, and trainings you follow.</p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-secondary text-sm shrink-0"
+          data-testid="feed-following"
+          @click="openFollowing"
+        >Following</button>
       </div>
       <p v-if="feedStore.loading" class="text-sm text-gray-600 dark:text-gray-300">Loading Feed...</p>
       <p v-else-if="!publicItems.length" class="text-sm text-gray-600 dark:text-gray-300" data-testid="feed-empty">Nothing new from the assignments you follow.</p>
@@ -27,6 +35,7 @@
         />
       </template>
     </div>
+    <FollowingModal v-if="followingOpen" back-label="Feed" @close="closeFollowing" />
   </div>
 </template>
 
@@ -36,6 +45,8 @@ import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedPostCard from '../components/FeedPostCard.vue'
 import FeedThread from '../components/FeedThread.vue'
+import FollowingModal from '../components/FollowingModal.vue'
+import { useFollowStore } from '../stores/follows.js'
 
 const feedStore = useFeedStore()
 
@@ -74,6 +85,21 @@ const postFromItem = (item) => ({
 
 const reload = async () => {
   await feedStore.loadForYou()
+}
+
+const followStore = useFollowStore()
+const followingOpen = ref(false)
+let followsAtOpen = ''
+const followSignature = () => followStore.follows.map(row => `${row.target_kind}:${row.target_id}`).sort().join(',')
+
+const openFollowing = () => {
+  followsAtOpen = followSignature()
+  followingOpen.value = true
+}
+
+const closeFollowing = () => {
+  followingOpen.value = false
+  if (followSignature() !== followsAtOpen) reload()
 }
 
 const feedRoot = ref(null)
