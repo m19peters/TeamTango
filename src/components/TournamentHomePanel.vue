@@ -70,7 +70,7 @@
     <div v-if="canManage" class="card space-y-3" data-testid="tournament-inquiry-register">
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Inquiries</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into one division.</p>
-      <InquiryList kind="tournament" :owner-id="tournamentId" event-kind="tournament" />
+      <InquiryList kind="tournament" :owner-id="tournamentId" event-kind="tournament" pre-registration-only />
       <div v-for="post in inquiryTeams" :key="post.id" class="flex flex-col sm:flex-row sm:items-center gap-2">
         <p class="text-sm flex-1">{{ post.teamName }}</p>
         <select v-model="registerDivision[post.teamId]" class="input-field sm:w-48">

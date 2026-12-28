@@ -8,13 +8,17 @@
         :can-post="assignmentStore.isTournamentStaff"
         :event-kind="tournament.event_kind"
       />
-      <div v-if="showThreads" class="space-y-3" data-testid="tournament-team-threads">
-        <div class="card">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Team threads</h2>
-          <p class="text-sm text-gray-600 dark:text-gray-300">Private staff posts with each team. Players and guardians see public posts only.</p>
-        </div>
-        <InquiryList kind="tournament" :owner-id="tournament.id" event-kind="tournament" />
-      </div>
+      <TournamentTeamThreads
+        v-if="showThreads && tournament"
+        :tournament-id="tournament.id"
+      />
+      <InquiryList
+        v-if="assignmentStore.isTournamentStaff && tournament"
+        kind="tournament"
+        :owner-id="tournament.id"
+        event-kind="tournament"
+        pre-registration-only
+      />
     </div>
   </div>
 </template>
@@ -26,6 +30,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
+import TournamentTeamThreads from '../components/TournamentTeamThreads.vue'
 import InquiryList from '../components/InquiryList.vue'
 
 const assignmentStore = useAssignmentStore()

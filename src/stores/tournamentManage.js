@@ -251,6 +251,18 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     return { error: null }
   }
 
+  const ensureTeamThread = async (tournamentId, teamId) => {
+    const { data, error } = await supabase.rpc('ensure_tournament_team_thread', {
+      tournament_uuid: tournamentId,
+      team_uuid: teamId
+    })
+    if (error) {
+      notificationStore.error('Could Not Open Thread', error.message)
+      return { data: null, error }
+    }
+    return { data, error: null }
+  }
+
   const checkConflicts = async (teamIds, date, time, ignoreEventId = null) => {
     const { data, error } = await supabase.rpc('tournament_game_conflicts', {
       p_team_ids: teamIds,
@@ -281,6 +293,7 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     removeEvent,
     recordOutcome,
     updatePoints,
-    checkConflicts
+    checkConflicts,
+    ensureTeamThread
   }
 })

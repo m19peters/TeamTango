@@ -10391,6 +10391,21 @@ DECLARE
   existing UUID;
   created UUID;
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to open a team thread.';
+  END IF;
+  IF NOT public.is_tournament_staff(tournament_uuid) AND NOT public.is_team_staff(team_uuid) THEN
+    RAISE EXCEPTION 'Only tournament staff and that team''s staff can open this thread.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tournament_registrations
+    WHERE tournament_id = tournament_uuid
+      AND team_id = team_uuid
+      AND status = 'registered'
+  ) THEN
+    RAISE EXCEPTION 'That team is not registered.';
+  END IF;
+
   SELECT id INTO existing
   FROM public.feed_posts
   WHERE post_kind = 'inquiry'
@@ -11653,3 +11668,4 @@ GRANT EXECUTE ON FUNCTION public.get_my_open_tournaments() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_assignment_roles() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.tournament_has_divisions(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) TO authenticated;
