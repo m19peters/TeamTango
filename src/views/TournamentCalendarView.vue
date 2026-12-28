@@ -150,21 +150,11 @@ const teamOptionLabel = (row) => {
 const teamOptions = computed(() => registered.value.map(row => ({ id: row.team_id, name: row.teams?.name })))
 const ages = computed(() => [...new Set(manage.divisions.map(row => row.age_group))])
 
-const myTeamIds = computed(() => {
-  if (assignmentStore.isTournamentStaff) return registered.value.map(row => row.team_id)
-  return registered.value
-    .filter(row => assignmentStore.roleForTeam(row.team_id))
-    .map(row => row.team_id)
-})
-
 const visibleEvents = computed(() => manage.events.filter(event => {
   const division = event.tournament_divisions
   if (filters.age && division?.age_group !== filters.age) return false
   if (filters.division && event.division_id !== filters.division) return false
   if (filters.team && event.home_team_id !== filters.team && event.away_team_id !== filters.team) return false
-  if (!assignmentStore.isTournamentStaff && event.event_type === 'game') {
-    if (!myTeamIds.value.includes(event.home_team_id) && !myTeamIds.value.includes(event.away_team_id)) return false
-  }
   return true
 }))
 

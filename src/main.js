@@ -21,6 +21,7 @@ import OpponentInviteView from './views/OpponentInviteView.vue'
 import { useAuthStore } from './stores/auth.js'
 import { useAssignmentStore } from './stores/assignments.js'
 import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
+import { useTournamentStore } from './stores/tournaments.js'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -43,6 +44,10 @@ const router = createRouter({
     { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
     { path: '/messages', redirect: '/feed', meta: { requiresAuth: true } },
     { path: '/tournaments', redirect: '/assignments', meta: { requiresAuth: true } },
+    { path: '/tournaments/:tournamentId', name: 'TournamentLink', component: AssignmentHomeView, meta: { requiresAuth: true } },
+    { path: '/tournaments/:tournamentId/home', name: 'TournamentHomeLink', component: AssignmentHomeView, meta: { requiresAuth: true } },
+    { path: '/tournaments/:tournamentId/standings', name: 'TournamentStandingsLink', component: StandingsView, meta: { requiresAuth: true } },
+    { path: '/tournaments/:tournamentId/calendar', name: 'TournamentCalendarLink', component: CalendarGate, meta: { requiresAuth: true } },
     { path: '/dashboard', redirect: '/assignments', meta: { requiresAuth: true } },
     { path: '/requests', redirect: '/feed', meta: { requiresAuth: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -85,15 +90,41 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
+  const tournamentLink = to.path.match(/^\/tournaments\/([0-9a-fA-F-]{36})(?:\/(home|standings|calendar))?$/)
+  if (tournamentLink) {
+    if (!authStore.isAuthenticated) {
+      next(`/login?redirect=${encodeURIComponent(to.fullPath)}`)
+      return
+    }
+    const viewingAsTeamStore = useViewingAsTeamStore()
+    const assignmentStore = useAssignmentStore()
+    const tournamentStore = useTournamentStore()
+    if (!assignmentStore.roles.length) await assignmentStore.loadAll()
+    const loaded = await tournamentStore.loadTournament(tournamentLink[1])
+    if (!loaded.data) {
+      next('/assignments')
+      return
+    }
+    viewingAsTeamStore.setViewingAsTeam(null)
+    viewingAsTeamStore.setViewingAsTournament(loaded.data.id)
+    const page = tournamentLink[2] || 'home'
+    next(page === 'standings' ? '/standings' : page === 'calendar' ? '/calendar' : '/home')
+    return
+  }
+
   if (to.meta.needsAssignment) {
     const viewingAsTeamStore = useViewingAsTeamStore()
     const assignmentStore = useAssignmentStore()
+    const tournamentStore = useTournamentStore()
     if (to.name === 'Discovery') {
       viewingAsTeamStore.restoreSavedSelection()
     }
     if (!assignmentStore.roles.length) await assignmentStore.loadAll()
     if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       viewingAsTeamStore.initializeViewingAsTeam()
+    }
+    if (viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTournament) {
+      await tournamentStore.loadTournament(viewingAsTeamStore.selectedTournamentId)
     }
     if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       next('/assignments')

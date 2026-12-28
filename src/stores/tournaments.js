@@ -44,14 +44,47 @@ const geocodeTournamentLocation = async (city, state) => {
 
 export const useTournamentStore = defineStore('tournaments', () => {
   const tournaments = ref([])
+  const viewedTournament = ref(null)
   const loading = ref(false)
   const authStore = useAuthStore()
   const notificationStore = useNotificationStore()
+
+  const attachSport = async (row) => {
+    if (!row) return null
+    if (!row.sport_id) return { ...row, sports: null }
+    const { data: sport } = await supabase.from('sports').select('id, name').eq('id', row.sport_id).maybeSingle()
+    return { ...row, sports: sport || null }
+  }
+
+  const loadTournament = async (tournamentId) => {
+    if (!tournamentId || !authStore.user?.id) {
+      viewedTournament.value = null
+      return { data: null, error: null }
+    }
+    const existing = tournaments.value.find(tournament => tournament.id === tournamentId)
+    if (existing) {
+      viewedTournament.value = existing
+      return { data: existing, error: null }
+    }
+    const { data, error } = await supabase
+      .from('tournaments')
+      .select('*')
+      .eq('id', tournamentId)
+      .maybeSingle()
+    if (error || !data) {
+      viewedTournament.value = null
+      return { data: null, error: error || new Error('Tournament not found') }
+    }
+    const row = await attachSport(data)
+    viewedTournament.value = row
+    return { data: row, error: null }
+  }
 
   const loadMyTournaments = async () => {
     const userId = authStore.user?.id
     if (!userId) {
       tournaments.value = []
+      viewedTournament.value = null
       return { error: null }
     }
 
@@ -225,6 +258,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
         ? 'Training'
         : 'Tournament'
       tournaments.value = tournaments.value.filter(tournament => tournament.id !== tournamentId)
+      if (viewedTournament.value?.id === tournamentId) viewedTournament.value = null
       notificationStore.success(`${kindLabel} Removed`, `The ${kindLabel.toLowerCase()} was removed from this account.`)
       return { error: null }
     } catch (error) {
@@ -236,8 +270,10 @@ export const useTournamentStore = defineStore('tournaments', () => {
 
   return {
     tournaments,
+    viewedTournament,
     loading,
     loadMyTournaments,
+    loadTournament,
     saveTournament,
     searchPublishedTournamentsForTeam,
     deleteTournament

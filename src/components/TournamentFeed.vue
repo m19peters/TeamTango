@@ -8,9 +8,9 @@
       <textarea v-model="draft" class="input-field" rows="3" maxlength="2000" placeholder="Write a public post"></textarea>
       <button type="submit" class="btn btn-primary text-sm" :disabled="saving">{{ saving ? 'Posting...' : 'Post' }}</button>
     </form>
-    <p v-if="!feedStore.tournamentPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
+    <p v-if="!visiblePosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
     <FeedThread
-      v-for="post in feedStore.tournamentPosts"
+      v-for="post in visiblePosts"
       :key="post.id"
       :post="post"
       :title="post.author_name"
@@ -74,6 +74,10 @@ const draft = ref('')
 const saving = ref(false)
 const editingId = ref(null)
 const editDraft = ref('')
+const visiblePosts = computed(() => {
+  if (props.canPost) return feedStore.tournamentPosts
+  return feedStore.tournamentPosts.filter(post => post.is_public === true)
+})
 
 const startEdit = (post) => {
   editingId.value = post.id
