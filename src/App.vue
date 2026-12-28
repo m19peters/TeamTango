@@ -67,10 +67,23 @@ const assignmentLogo = computed(() => viewingAsTeamStore.selectedTeam?.logo_url 
 const assignmentNav = computed(() => {
   if (!assignmentStore.assignmentOpen) return []
   if (assignmentStore.currentKind === 'tournament') {
-    return [
+    const training = viewingAsTeamStore.selectedTournament?.event_kind === 'training'
+    if (training) {
+      return [
+        { to: '/home', label: 'Home', icon: 'home' },
+        { to: '/discovery', label: 'Discover', icon: 'discover' }
+      ]
+    }
+    const items = [
       { to: '/home', label: 'Home', icon: 'home' },
-      { to: '/discovery', label: 'Discover', icon: 'discover' }
+      { to: '/tournament-feed', label: 'Feed', icon: 'discover' },
+      { to: '/standings', label: 'Standings', icon: 'roster' },
+      { to: '/calendar', label: 'Calendar', icon: 'calendar' }
     ]
+    if (assignmentStore.isTournamentStaff) {
+      items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
+    }
+    return items
   }
   const items = [{ to: '/home', label: 'Home', icon: 'home' }]
   if (assignmentStore.isStaff && viewingAsTeamStore.selectedTeam?.listing_status !== 'unofficial') {

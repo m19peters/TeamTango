@@ -20,17 +20,24 @@
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.sports?.name || 'Sport not set' }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.start_date }} to {{ tournament.end_date }}</p>
             </div>
-            <button v-if="assignmentStore.isStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
+            <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
           </div>
           <p v-if="tournament.venue || tournament.city" class="text-sm">{{ [tournament.venue, tournament.city, tournament.state].filter(Boolean).join(', ') }}</p>
           <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">{{ eventKindLabel(tournament) }} ID: {{ tournament.join_code }}</p>
           <FollowCount kind="tournament" :target-id="tournament.id" />
-          <button v-if="assignmentStore.isStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete {{ eventKindLabel(tournament).toLowerCase() }}</button>
+          <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete {{ eventKindLabel(tournament).toLowerCase() }}</button>
         </div>
-        <TournamentFeed :tournament-id="tournament.id" :can-post="assignmentStore.isStaff" :event-kind="tournament.event_kind" />
-        <InquiryList v-if="assignmentStore.isStaff" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
+        <TournamentHomePanel
+          v-if="tournament.event_kind !== 'training'"
+          :tournament-id="tournament.id"
+          :tournament-name="tournament.name"
+          :sport-name="tournament.sports?.name || ''"
+          :can-manage="assignmentStore.isTournamentStaff"
+        />
+        <TournamentFeed v-if="tournament.event_kind === 'training'" :tournament-id="tournament.id" :can-post="assignmentStore.isTournamentStaff" :event-kind="tournament.event_kind" />
+        <InquiryList v-if="assignmentStore.isTournamentStaff && tournament.event_kind === 'training'" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
       </template>
 
       <template v-else-if="team">
@@ -210,7 +217,7 @@
 
       </template>
 
-      <div v-if="assignmentStore.assignmentOpen && assignmentStore.currentKind === 'tournament'" class="card space-y-4">
+      <div v-if="assignmentStore.assignmentOpen && assignmentStore.currentKind === 'tournament' && assignmentStore.isTournamentStaff" class="card space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Staff</h2>
         </div>
@@ -235,7 +242,7 @@
           </div>
         </div>
 
-        <form v-if="assignmentStore.isStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
+        <form v-if="assignmentStore.isTournamentStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
           <label class="block text-sm font-medium" for="tournament-staff-email">Staff email</label>
           <input id="tournament-staff-email" v-model="staffInvite.email" type="email" required class="input-field" />
           <label class="block text-sm font-medium" for="tournament-staff-role">Role</label>
@@ -275,6 +282,7 @@ import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import TeamFeed from '../components/TeamFeed.vue'
 import TeamFollowers from '../components/TeamFollowers.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
+import TournamentHomePanel from '../components/TournamentHomePanel.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { eventKindLabel } from '../utils/eventKind.js'
@@ -438,6 +446,7 @@ const loadOpponentResults = async (teamId, games) => {
 }
 
 const canRemoveStaff = (person) => {
+  if (assignmentStore.currentKind === 'tournament' && !assignmentStore.isTournamentStaff) return false
   if (!assignmentStore.isStaff) return false
   if (assignmentStore.currentKind === 'team' && person.role === 'manager' && !assignmentStore.isManager) return false
   return true

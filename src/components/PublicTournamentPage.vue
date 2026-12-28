@@ -39,6 +39,8 @@
         </p>
       </div>
 
+      <TournamentInquire v-if="authStore.isAuthenticated && tournament.event_kind !== 'training'" :tournament-id="tournament.id" />
+
       <div class="card space-y-3" data-testid="public-tournament-page-posts">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Public posts</h2>
         <p v-if="!publicPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No public posts yet.</p>
@@ -66,6 +68,7 @@ import { useFeedStore } from '../stores/feeds.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
+import TournamentInquire from './TournamentInquire.vue'
 
 const PUBLIC_TOURNAMENT_SELECT = `
   id,

@@ -269,6 +269,7 @@
                   <span v-if="event.duration_minutes">{{ event.type === 'game' ? ', ' : '' }}{{ event.duration_minutes }} min</span>
                   <span v-if="event.location">, {{ event.location }}</span>
                 </p>
+                <p v-if="event.tournament_event_id" class="text-xs text-primary-700 dark:text-primary-300">Tournament game</p>
                 <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
                   {{ formatOutcome(event) }}
                 </p>
@@ -283,12 +284,14 @@
                   Record outcome
                 </button>
                 <button 
+                  v-if="!event.tournament_event_id"
                   @click="editEvent(event)"
                   class="btn btn-secondary text-xs px-2 py-1"
                 >
                   Edit
                 </button>
                 <button 
+                  v-if="!event.tournament_event_id"
                   @click="deleteEvent(event)"
                   class="btn text-xs px-2 py-1 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-200 dark:hover:bg-red-800"
                 >
@@ -349,6 +352,7 @@
                   <span v-if="event.duration_minutes">{{ event.type === 'game' ? ', ' : '' }}{{ event.duration_minutes }} min</span>
                   <span v-if="event.location">, {{ event.location }}</span>
                 </p>
+                <p v-if="event.tournament_event_id" class="text-xs text-primary-700 dark:text-primary-300">Tournament game</p>
                 <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
                   {{ formatOutcome(event) }}
                 </p>
@@ -363,12 +367,14 @@
                   Record outcome
                 </button>
                 <button 
+                  v-if="!event.tournament_event_id"
                   @click="editEvent(event)"
                   class="btn btn-secondary text-xs px-2 py-1"
                 >
                   Edit
                 </button>
                 <button 
+                  v-if="!event.tournament_event_id"
                   @click="deleteEvent(event)"
                   class="btn text-xs px-2 py-1 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-200 dark:hover:bg-red-800"
                 >
@@ -892,14 +898,14 @@
               Outcome
             </button>
             <button 
-              v-if="canEditCalendar"
+              v-if="canEditCalendar && !selectedEventForDetail.tournament_event_id"
               @click="openFromDetail(editEvent)"
               class="btn btn-primary flex-1"
             >
               Edit
             </button>
             <button 
-              v-if="canEditCalendar"
+              v-if="canEditCalendar && !selectedEventForDetail.tournament_event_id"
               @click="deleteEvent(selectedEventForDetail)"
               class="btn text-sm px-3 py-2 bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900 dark:text-red-200 dark:hover:bg-red-800 rounded-lg font-medium transition-colors"
             >
@@ -1489,7 +1495,7 @@ const editorCrumbs = (close) => {
 
 const handleEventClick = (event) => {
   // On mobile, open detail modal; on desktop, edit directly
-  if (window.innerWidth < 768) { // md breakpoint
+  if (window.innerWidth < 768 || event.tournament_event_id) { // md breakpoint
     openEventDetailModal(event)
   } else {
     editEvent(event)
@@ -1658,7 +1664,13 @@ const formatOutcome = (event) => {
   const result = labels[event.outcome] || ''
   const hasScore = event.team_score != null && event.opponent_score != null
   const score = hasScore ? `${event.team_score}-${event.opponent_score}` : ''
-  return [result, score].filter(Boolean).join(' ')
+  const teamResult = [result, score].filter(Boolean).join(' ')
+  if (event.tournament_event_id && event.director_team_score != null) {
+    const official = `Official ${event.director_team_score}-${event.director_opponent_score}`
+    if (event.result_disputed) return `${teamResult ? teamResult + ' · ' : ''}${official} · Disputed`
+    return teamResult ? `${teamResult} · ${official}` : official
+  }
+  return teamResult
 }
 
 const eventChipLabel = (event) => {

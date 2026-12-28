@@ -53,6 +53,29 @@
           <label class="block text-sm font-medium mb-1" for="tournament-details">Details</label>
           <textarea id="tournament-details" v-model="form.details" class="input-field" rows="3"></textarea>
         </div>
+        <div v-if="resolvedKind === 'tournament'" class="space-y-2" data-testid="tournament-editor-divisions">
+          <p class="text-sm font-medium">Divisions</p>
+          <p class="text-xs text-gray-500">Registration stays closed until at least one division exists. One age and level can be split into named divisions such as Blue and Red.</p>
+          <div v-for="division in divisions" :key="division.id || division.key" class="flex items-center justify-between gap-2 text-sm">
+            <span>{{ divisionLabel(division) }}</span>
+            <button type="button" class="text-xs text-red-700" @click="removeDraftDivision(division)">Remove</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <select v-model="divisionDraft.ageGroup" class="input-field" :disabled="!sportName">
+              <option value="">Age group</option>
+              <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
+            </select>
+            <select v-model="divisionDraft.skillLevel" class="input-field" :disabled="!sportName">
+              <option value="">Level</option>
+              <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-secondary text-sm" :disabled="!divisionDraft.ageGroup || !divisionDraft.skillLevel" @click="addDraftDivision">Add division</button>
+          <div class="flex gap-2">
+            <input v-model="splitDraft" class="input-field" placeholder="Split names, e.g. Blue, Red" />
+            <button type="button" class="btn btn-secondary text-sm" :disabled="!divisions.length" @click="splitLastDivision">Split last</button>
+          </div>
+        </div>
         <label class="flex items-center gap-2 text-sm"><input v-model="form.published" type="checkbox" /> Publish this {{ kindNoun }}</label>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
@@ -68,6 +91,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { isTraining } from '../utils/eventKind.js'
+import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
+import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
@@ -78,7 +103,11 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()
 const tournamentStore = useTournamentStore()
+const manage = useTournamentManageStore()
 const saving = ref(false)
+const divisions = ref([])
+const divisionDraft = reactive({ ageGroup: '', skillLevel: '' })
+const splitDraft = ref('Blue, Red')
 const resolvedKind = computed(() => (isTraining(props.tournament) || props.eventKind === 'training' ? 'training' : 'tournament'))
 const kindNoun = computed(() => resolvedKind.value)
 const heading = computed(() => (props.tournament ? `Edit ${kindNoun.value}` : `Add ${kindNoun.value}`))
@@ -96,11 +125,66 @@ const form = reactive({
   published: true,
   eventKind: 'tournament'
 })
+const sportName = computed(() => teamStore.sports.find(sport => sport.id === form.sportId)?.name || '')
+const ageOptions = computed(() => getSportAgeGroups(sportName.value))
+const levelOptions = computed(() => getSportLevels(sportName.value))
+
+const addDraftDivision = () => {
+  const exists = divisions.value.some(row => row.age_group === divisionDraft.ageGroup && row.skill_level === divisionDraft.skillLevel && !row.division_name)
+  if (exists) return
+  divisions.value.push({
+    key: `${divisionDraft.ageGroup}-${divisionDraft.skillLevel}-${Date.now()}`,
+    age_group: divisionDraft.ageGroup,
+    skill_level: divisionDraft.skillLevel,
+    division_name: ''
+  })
+}
+
+const removeDraftDivision = (division) => {
+  divisions.value = divisions.value.filter(row => row !== division)
+}
+
+const splitLastDivision = () => {
+  const names = splitDraft.value.split(',').map(part => part.trim()).filter(Boolean)
+  if (names.length < 2 || !divisions.value.length) return
+  const last = divisions.value[divisions.value.length - 1]
+  divisions.value = divisions.value.filter(row => row !== last)
+  for (const name of names) {
+    divisions.value.push({
+      key: `${last.age_group}-${last.skill_level}-${name}`,
+      age_group: last.age_group,
+      skill_level: last.skill_level,
+      division_name: name
+    })
+  }
+}
+
+const persistDivisions = async (tournamentId) => {
+  if (resolvedKind.value !== 'tournament' || !tournamentId) return
+  const existing = await manage.loadDivisions(tournamentId)
+  const existingKeys = new Set(existing.map(row => `${row.age_group}|${row.skill_level}|${row.division_name || ''}`))
+  const draftKeys = new Set(divisions.value.map(row => `${row.age_group}|${row.skill_level}|${row.division_name || ''}`))
+  for (const row of existing) {
+    const key = `${row.age_group}|${row.skill_level}|${row.division_name || ''}`
+    if (!draftKeys.has(key)) await manage.removeDivision(tournamentId, row.id)
+  }
+  for (const row of divisions.value) {
+    const key = `${row.age_group}|${row.skill_level}|${row.division_name || ''}`
+    if (!existingKeys.has(key)) {
+      await manage.addDivision(tournamentId, {
+        ageGroup: row.age_group,
+        skillLevel: row.skill_level,
+        divisionName: row.division_name || ''
+      })
+    }
+  }
+}
 
 const save = async () => {
   saving.value = true
   form.eventKind = resolvedKind.value
   const result = await tournamentStore.saveTournament(form, props.tournament?.id || null)
+  if (!result.error) await persistDivisions(result.data.id)
   saving.value = false
   if (!result.error) emit('saved', result.data)
 }
@@ -119,5 +203,8 @@ onMounted(async () => {
   form.registration = props.tournament.registration || ''
   form.details = props.tournament.details || ''
   form.published = props.tournament.published !== false
+  if (resolvedKind.value === 'tournament') {
+    divisions.value = await manage.loadDivisions(props.tournament.id)
+  }
 })
 </script>

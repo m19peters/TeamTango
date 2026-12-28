@@ -49,6 +49,7 @@ export const useAssignmentStore = defineStore('assignments', () => {
   })
 
   const isStaff = computed(() => STAFF_ROLES.has(currentRole.value))
+  const isTournamentStaff = computed(() => currentKind.value === 'tournament' && (currentRole.value === 'director' || currentRole.value === 'staff'))
   const isManager = computed(() => currentRole.value === 'manager')
   const isCoach = computed(() => currentRole.value === 'coach')
   const canCurateTeamMessages = computed(() => isManager.value || isCoach.value)
@@ -305,6 +306,7 @@ export const useAssignmentStore = defineStore('assignments', () => {
     currentKind,
     currentRole,
     isStaff,
+    isTournamentStaff,
     isManager,
     isCoach,
     canCurateTeamMessages,

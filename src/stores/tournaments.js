@@ -57,25 +57,16 @@ export const useTournamentStore = defineStore('tournaments', () => {
 
     loading.value = true
     try {
-      const { data: staffRows, error: staffError } = await supabase
-        .from('tournament_staff')
-        .select('tournament_id')
-        .eq('user_id', userId)
-      if (staffError) throw staffError
-      const tournamentIds = (staffRows || []).map(row => row.tournament_id)
-      if (!tournamentIds.length) {
-        tournaments.value = []
-        return { error: null }
-      }
-
-      const { data, error } = await supabase
-        .from('tournaments')
-        .select('*, sports(name)')
-        .in('id', tournamentIds)
-        .order('start_date', { ascending: true })
-
+      const { data, error } = await supabase.rpc('get_my_open_tournaments')
       if (error) throw error
-      tournaments.value = data || []
+      const rows = data || []
+      const sportIds = [...new Set(rows.map(row => row.sport_id).filter(Boolean))]
+      let sportsById = {}
+      if (sportIds.length) {
+        const { data: sports } = await supabase.from('sports').select('id, name').in('id', sportIds)
+        sportsById = Object.fromEntries((sports || []).map(sport => [sport.id, sport]))
+      }
+      tournaments.value = rows.map(row => ({ ...row, sports: sportsById[row.sport_id] || null }))
       return { error: null }
     } catch (error) {
       console.error('Error loading tournaments:', error)

@@ -160,6 +160,10 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   const deleteGame = async (teamId, gameId) => {
     try {
+      const existing = games.value.find(game => game.id === gameId)
+      if (existing?.tournament_event_id) {
+        throw new Error('A team cannot reschedule a tournament game.')
+      }
       const { error } = await supabase
         .from('team_games')
         .delete()

@@ -109,6 +109,22 @@
       "destination": "/index.html"
     },
     {
+      "source": "/standings",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/standings/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tournament-feed",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tournament-feed/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/invite/:path*",
       "destination": "/index.html"
     },

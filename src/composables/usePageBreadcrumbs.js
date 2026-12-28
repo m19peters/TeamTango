@@ -11,7 +11,9 @@ const PAGE_LABELS = {
   '/profile': 'Profile',
   '/discovery': 'Discover',
   '/roster': 'Roster',
-  '/calendar': 'Calendar'
+  '/calendar': 'Calendar',
+  '/tournament-feed': 'Feed',
+  '/standings': 'Standings'
 }
 
 export function usePageBreadcrumbs() {
