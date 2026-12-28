@@ -33,6 +33,7 @@
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ event.event_date }} {{ event.event_time ? String(event.event_time).slice(0, 5) : '' }}</p>
           <p v-if="event.tournament_divisions" class="text-xs text-gray-500">{{ divisionLabel(event.tournament_divisions) }}</p>
           <p v-if="event.home_score != null" class="text-sm font-medium">Official: {{ event.home_score }}-{{ event.away_score }}</p>
+          <p v-if="event.home_points != null" class="text-xs text-gray-500">Points: {{ event.home_team?.name || 'Home' }} {{ event.home_points }}, {{ event.away_team?.name || 'Away' }} {{ event.away_points }}</p>
           <div v-if="assignmentStore.isTournamentStaff" class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-secondary text-xs" @click="openEditor(event)">Edit</button>
             <button v-if="event.event_type === 'game'" type="button" class="btn btn-secondary text-xs" @click="openScore(event)">Record official score</button>
@@ -81,8 +82,18 @@
       <form class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6 space-y-3" @submit.prevent="saveScore">
         <Breadcrumbs :parents="[{ label: 'Calendar', onClick: () => { scoreEvent = null } }]" current="Official score" testid="modal-breadcrumbs" />
         <p class="text-sm">{{ eventTitle(scoreEvent) }}</p>
-        <input v-model="scoreHome" type="number" min="0" class="input-field" placeholder="Home score" required />
-        <input v-model="scoreAway" type="number" min="0" class="input-field" placeholder="Away score" required />
+        <label class="block text-sm">{{ scoreEvent.home_team?.name || 'Home' }} score
+          <input v-model="scoreHome" type="number" min="0" class="input-field mt-1" required />
+        </label>
+        <label class="block text-sm">{{ scoreEvent.away_team?.name || 'Away' }} score
+          <input v-model="scoreAway" type="number" min="0" class="input-field mt-1" required />
+        </label>
+        <label class="block text-sm">{{ scoreEvent.home_team?.name || 'Home' }} points
+          <input v-model="scoreHomePoints" type="number" min="0" class="input-field mt-1" required />
+        </label>
+        <label class="block text-sm">{{ scoreEvent.away_team?.name || 'Away' }} points
+          <input v-model="scoreAwayPoints" type="number" min="0" class="input-field mt-1" required />
+        </label>
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary flex-1" @click="scoreEvent = null">Cancel</button>
           <button type="submit" class="btn btn-primary flex-1">Save score</button>
@@ -110,6 +121,8 @@ const editingId = ref(null)
 const scoreEvent = ref(null)
 const scoreHome = ref('')
 const scoreAway = ref('')
+const scoreHomePoints = ref('')
+const scoreAwayPoints = ref('')
 const conflicts = ref([])
 const form = reactive({
   eventType: 'game',
@@ -196,6 +209,8 @@ const openScore = (event) => {
   scoreEvent.value = event
   scoreHome.value = event.home_score ?? ''
   scoreAway.value = event.away_score ?? ''
+  scoreHomePoints.value = event.home_points ?? ''
+  scoreAwayPoints.value = event.away_points ?? ''
 }
 
 const saveScore = async () => {
@@ -203,7 +218,9 @@ const saveScore = async () => {
     viewingAsTeamStore.selectedTournamentId,
     scoreEvent.value.id,
     Number(scoreHome.value),
-    Number(scoreAway.value)
+    Number(scoreAway.value),
+    Number(scoreHomePoints.value),
+    Number(scoreAwayPoints.value)
   )
   if (!result.error) scoreEvent.value = null
 }
