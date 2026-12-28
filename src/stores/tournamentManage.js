@@ -152,18 +152,48 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     }
   }
 
-  const registerTeam = async (tournamentId, teamId, divisionId) => {
+  const registerTeam = async (tournamentId, teamId, ageGroup) => {
     const { data, error } = await supabase.rpc('register_tournament_team', {
       p_tournament_id: tournamentId,
       p_team_id: teamId,
-      p_division_id: divisionId
+      p_age_group: ageGroup
     })
     if (error) {
       notificationStore.error('Could Not Register Team', error.message)
       return { error }
     }
     await loadRegistrations(tournamentId)
-    notificationStore.success('Team Registered', 'The team is in that division.')
+    notificationStore.success('Team Registered', 'The team is registered in that age group.')
+    return { data, error: null }
+  }
+
+  const setRegistrationAge = async (tournamentId, teamId, ageGroup) => {
+    const { data, error } = await supabase.rpc('set_tournament_registration_age', {
+      p_tournament_id: tournamentId,
+      p_team_id: teamId,
+      p_age_group: ageGroup
+    })
+    if (error) {
+      notificationStore.error('Could Not Change Age Group', error.message)
+      await loadRegistrations(tournamentId)
+      return { error }
+    }
+    await loadRegistrations(tournamentId)
+    return { data, error: null }
+  }
+
+  const assignDivision = async (tournamentId, teamId, divisionId) => {
+    const { data, error } = await supabase.rpc('assign_tournament_team_division', {
+      p_tournament_id: tournamentId,
+      p_team_id: teamId,
+      p_division_id: divisionId
+    })
+    if (error) {
+      notificationStore.error('Could Not Assign Division', error.message)
+      await loadRegistrations(tournamentId)
+      return { error }
+    }
+    await loadRegistrations(tournamentId)
     return { data, error: null }
   }
 
@@ -288,6 +318,8 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     removeDivision,
     lookupTeam,
     registerTeam,
+    setRegistrationAge,
+    assignDivision,
     withdrawTeam,
     saveEvent,
     removeEvent,

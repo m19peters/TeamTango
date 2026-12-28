@@ -119,7 +119,11 @@ const grouped = computed(() => {
     const key = row.division_id
     let group = groups.find(item => item.key === key)
     if (!group) {
-      group = { key, label: divisionLabel(row), rows: [] }
+      group = {
+        key,
+        label: row.division_id ? divisionLabel(row) : `${row.age_group} · Not assigned`,
+        rows: []
+      }
       groups.push(group)
     }
     group.rows.push(row)
