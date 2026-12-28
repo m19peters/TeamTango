@@ -77,6 +77,11 @@
       </div>
 
       <form v-if="showJoin" class="card space-y-3" @submit.prevent="submitJoin">
+        <Breadcrumbs
+          :parents="[{ label: 'Teams', onClick: () => { showJoin = false } }]"
+          current="Join a team"
+          testid="join-breadcrumbs"
+        />
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join a team</h2>
         <div>
           <label class="block text-sm font-medium mb-1" for="join-team-id">Team ID</label>
@@ -223,6 +228,12 @@
 
     <div v-if="itemToMarkInactive" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[{ label: 'Teams', onClick: () => { itemToMarkInactive = null } }]"
+          current="Mark inactive"
+          testid="modal-breadcrumbs"
+        />
         <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Mark team inactive?</h3>
         <p class="text-gray-600 dark:text-gray-300 mb-6">
           {{ itemToMarkInactive.name }} will leave Teams and search. You can reactivate it later from Teams with Show all.
@@ -251,6 +262,7 @@ import { useNotificationStore } from '../stores/notifications.js'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 

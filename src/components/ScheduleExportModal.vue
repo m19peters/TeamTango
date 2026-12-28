@@ -1,7 +1,10 @@
 <template>
   <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="close">
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
-      <div class="px-6 pt-6 pb-4 flex items-start justify-between gap-4">
+      <div class="shrink-0 px-6 pt-5">
+        <Breadcrumbs :parents="[{ label: 'Calendar', onClick: close }]" current="Export" testid="modal-breadcrumbs" />
+      </div>
+      <div class="px-6 pt-3 pb-4 flex items-start justify-between gap-4">
         <div>
           <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Export</h3>
           <p class="text-sm text-gray-600 dark:text-gray-400">
@@ -97,6 +100,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useScheduleStore } from '../stores/schedule.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import Breadcrumbs from './Breadcrumbs.vue'
 import {
   PLATFORM_EXPORTS,
   buildExport,

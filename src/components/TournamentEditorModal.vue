@@ -1,8 +1,14 @@
 <template>
   <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[85vh] overflow-y-auto shadow-2xl p-6">
+      <Breadcrumbs
+        class="mb-3"
+        :parents="[{ label: backLabel, onClick: () => $emit('close') }]"
+        :current="heading"
+        testid="modal-breadcrumbs"
+      />
       <div class="flex items-center justify-between mb-6">
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ tournament ? `Edit ${kindNoun}` : `Add ${kindNoun}` }}</h3>
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ heading }}</h3>
         <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
       </div>
       <form class="space-y-4" @submit.prevent="save">
@@ -62,10 +68,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { isTraining } from '../utils/eventKind.js'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
   tournament: { type: Object, default: null },
-  eventKind: { type: String, default: 'tournament' }
+  eventKind: { type: String, default: 'tournament' },
+  backLabel: { type: String, default: 'Teams' }
 })
 const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()
@@ -73,6 +81,7 @@ const tournamentStore = useTournamentStore()
 const saving = ref(false)
 const resolvedKind = computed(() => (isTraining(props.tournament) || props.eventKind === 'training' ? 'training' : 'tournament'))
 const kindNoun = computed(() => resolvedKind.value)
+const heading = computed(() => (props.tournament ? `Edit ${kindNoun.value}` : `Add ${kindNoun.value}`))
 const kindTitle = computed(() => (resolvedKind.value === 'training' ? 'Training' : 'Tournament'))
 const form = reactive({
   name: '',

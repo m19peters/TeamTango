@@ -2,8 +2,11 @@
   <div v-if="open" class="fixed inset-0 z-[80]">
     <div class="absolute inset-0 bg-black/40" @click="$emit('close')"></div>
     <aside class="absolute inset-y-0 right-0 w-full max-w-sm bg-white dark:bg-slate-800 shadow-xl flex flex-col">
-      <div class="h-16 px-4 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between">
-        <h2 class="font-semibold text-gray-900 dark:text-gray-100">Notifications</h2>
+      <div class="min-h-16 px-4 py-3 border-b border-gray-200 dark:border-slate-700 flex items-center justify-between gap-3">
+        <div class="flex-1 min-w-0 space-y-1">
+          <Breadcrumbs :parents="[pageCrumb]" current="Notifications" testid="notifications-breadcrumbs" />
+          <h2 class="font-semibold text-gray-900 dark:text-gray-100">Notifications</h2>
+        </div>
         <button type="button" class="text-sm text-gray-500" @click="$emit('close')">Close</button>
       </div>
       <div class="flex-1 overflow-y-auto">
@@ -28,12 +31,19 @@
       v-if="detail?.kind === 'follow'"
       :user-id="detail.payload?.follower_id || ''"
       :name="inbox.followerNames[detail.payload?.follower_id] || ''"
+      back-label="Notifications"
+      :ancestors="[pageCrumb]"
       @close="detail = null"
     />
 
     <div v-else-if="detail" class="absolute inset-0 z-[90] flex items-center justify-center p-4">
       <div class="absolute inset-0 bg-black/40" @click="detail = null"></div>
       <div class="relative bg-white dark:bg-slate-800 rounded-xl max-w-md w-full p-6 space-y-3">
+        <Breadcrumbs
+          :parents="[pageCrumb, { label: 'Notifications', onClick: () => { detail = null } }]"
+          :current="detail.title || 'Notification'"
+          testid="modal-breadcrumbs"
+        />
         <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ detail.title }}</h3>
         <p class="text-sm text-gray-700 dark:text-gray-200">{{ detail.body }}</p>
         <dl v-if="detail.kind === 'score'" class="text-sm space-y-1">
@@ -56,7 +66,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useInboxNotificationStore } from '../stores/inboxNotifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
@@ -65,6 +75,8 @@ import { useFeedStore } from '../stores/feeds.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { supabase } from '../config/supabase.js'
 import FollowerSummaryModal from './FollowerSummaryModal.vue'
+import Breadcrumbs from './Breadcrumbs.vue'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false }
@@ -162,6 +174,14 @@ const openFeedNotification = async (item) => {
   router.push(item.team_id || item.tournament_id ? '/home' : '/feed')
 }
 const detail = ref(null)
+const { currentPageLabel } = usePageBreadcrumbs()
+const pageCrumb = computed(() => ({
+  label: currentPageLabel.value,
+  onClick: () => {
+    detail.value = null
+    emit('close')
+  }
+}))
 
 watch(() => props.open, async (isOpen) => {
   if (!isOpen) return

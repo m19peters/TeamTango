@@ -19,6 +19,8 @@ import NotificationRail from './components/NotificationRail.vue'
 import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
 import BrandLogo from './components/BrandLogo.vue'
+import Breadcrumbs from './components/Breadcrumbs.vue'
+import { usePageBreadcrumbs } from './composables/usePageBreadcrumbs.js'
 import homeIconDark from './assets/bottom-nav-icons/home.png'
 import discoverIconDark from './assets/bottom-nav-icons/discover.png'
 import rosterIconDark from './assets/bottom-nav-icons/roster.png'
@@ -44,6 +46,7 @@ const inboxStore = useInboxNotificationStore()
 const feedStore = useFeedStore()
 const router = useRouter()
 const route = useRoute()
+const { currentPageLabel } = usePageBreadcrumbs()
 
 const menuOpen = ref(false)
 const railOpen = ref(false)
@@ -259,6 +262,15 @@ onUnmounted(() => {
 
     <div v-if="showLogoutConfirmation" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-sm w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[
+            { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false } },
+            { label: 'Menu', onClick: () => { showLogoutConfirmation = false; menuOpen = true } }
+          ]"
+          current="Sign out"
+          testid="modal-breadcrumbs"
+        />
         <h3 class="text-lg font-medium mb-4">Sign out?</h3>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="showLogoutConfirmation = false">Cancel</button>

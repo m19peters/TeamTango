@@ -12,18 +12,12 @@
         aria-labelledby="follower-summary-title"
       >
         <div class="shrink-0 px-6 pt-5 pb-3 space-y-3">
-          <nav v-if="backLabel" class="flex items-center gap-1 min-w-0 text-sm" aria-label="Breadcrumb" data-testid="follower-summary-breadcrumb">
-            <button
-              type="button"
-              class="shrink-0 text-primary-700 dark:text-primary-300 hover:underline"
-              data-testid="follower-summary-back"
-              @click="close"
-            >
-              {{ backLabel }}
-            </button>
-            <span class="text-gray-400" aria-hidden="true">/</span>
-            <span class="truncate text-gray-700 dark:text-gray-200" aria-current="page">{{ title }}</span>
-          </nav>
+          <Breadcrumbs
+            :parents="crumbs"
+            :current="title"
+            testid="follower-summary-breadcrumb"
+            back-testid="follower-summary-back"
+          />
           <h3 id="follower-summary-title" class="text-lg font-semibold text-gray-900 dark:text-gray-100 break-words">{{ title }}</h3>
           <div v-if="assignments.length" class="space-y-2">
             <label for="follower-summary-search" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Assignments</label>
@@ -69,11 +63,13 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
   userId: { type: String, default: '' },
   name: { type: String, default: '' },
-  backLabel: { type: String, default: '' }
+  backLabel: { type: String, default: '' },
+  ancestors: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['close'])
 
@@ -118,6 +114,18 @@ const load = async (userId) => {
 watch(() => props.userId, load, { immediate: true })
 
 const close = () => emit('close')
+
+const crumbs = computed(() => {
+  if (!props.backLabel) return []
+  const ancestors = props.ancestors.map(ancestor => ({
+    label: ancestor.label,
+    onClick: () => {
+      close()
+      ancestor.onClick?.()
+    }
+  }))
+  return [...ancestors, { label: props.backLabel, onClick: close }]
+})
 
 const onKeydown = (event) => {
   if (event.key === 'Escape') close()

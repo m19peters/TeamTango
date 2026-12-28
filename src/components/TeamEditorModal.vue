@@ -2,8 +2,9 @@
   <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
       <div class="p-6">
+        <Breadcrumbs class="mb-3" :parents="crumbs" :current="heading" testid="modal-breadcrumbs" />
         <div class="flex items-center justify-between mb-6">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ title || (team ? 'Edit team' : 'Create new team') }}</h3>
+          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ heading }}</h3>
           <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
         </div>
         <form class="space-y-4" @submit.prevent="save">
@@ -119,13 +120,27 @@ import { getSportDetailFields } from '../data/sportDetailFields.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
   team: { type: Object, default: null },
   deferSave: { type: Boolean, default: false },
-  title: { type: String, default: '' }
+  title: { type: String, default: '' },
+  backLabel: { type: String, default: 'Teams' },
+  ancestors: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['close', 'saved'])
+const heading = computed(() => props.title || (props.team ? 'Edit team' : 'Create new team'))
+const crumbs = computed(() => [
+  ...props.ancestors.map(ancestor => ({
+    label: ancestor.label,
+    onClick: () => {
+      emit('close')
+      ancestor.onClick?.()
+    }
+  })),
+  { label: props.backLabel, onClick: () => emit('close') }
+])
 const teamStore = useTeamStore()
 const notificationStore = useNotificationStore()
 const saving = ref(false)

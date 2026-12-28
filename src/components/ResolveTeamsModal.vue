@@ -2,6 +2,11 @@
   <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
       <div class="p-6 space-y-4">
+        <Breadcrumbs
+          :parents="current ? [teamsCrumb, listCrumb] : [teamsCrumb]"
+          :current="current ? current.name : 'Resolve teams'"
+          testid="modal-breadcrumbs"
+        />
         <div class="flex items-center justify-between">
           <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Resolve teams</h3>
           <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
@@ -83,6 +88,8 @@
       :team="survivingTeam"
       :defer-save="true"
       title="Resolve team"
+      :ancestors="[teamsCrumb, listCrumb]"
+      :back-label="current.name"
       @close="editing = false"
       @saved="finishResolve"
     />
@@ -97,6 +104,7 @@ import { useNotificationStore } from '../stores/notifications.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { normalizeSportDetails } from '../data/sportDetailFields.js'
 import TeamEditorModal from './TeamEditorModal.vue'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
   unofficialTeams: { type: Array, default: () => [] },
@@ -112,6 +120,8 @@ const targetId = ref('')
 const resolveMode = ref('promote')
 const editing = ref(false)
 const saving = ref(false)
+const teamsCrumb = { label: 'Teams', onClick: () => emit('close') }
+const listCrumb = { label: 'Resolve teams', onClick: () => { current.value = null } }
 
 const officialChoices = computed(() => {
   if (!current.value) return []
