@@ -7881,7 +7881,13 @@ BEGIN
   END IF;
 
   IF post.owner_kind = 'tournament' THEN
-    RETURN reader IS NOT NULL;
+    IF reader IS NULL THEN
+      RETURN FALSE;
+    END IF;
+    IF post.is_public THEN
+      RETURN TRUE;
+    END IF;
+    RETURN public.is_tournament_staff(post.owner_id);
   END IF;
 
   IF post.is_public AND public.team_is_publicly_listed(post.owner_id) THEN
@@ -8751,6 +8757,7 @@ AS $$
     AND post.owner_id = tournament_uuid
     AND post.post_kind = 'feed'
     AND post.parent_id IS NULL
+    AND public.can_select_feed_post(post.id)
   ORDER BY post.created_at DESC;
 $$;
 
@@ -10413,8 +10420,16 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-  SELECT public.is_tournament_staff(tournament_uuid)
-    OR public.is_registered_tournament_member(tournament_uuid);
+  SELECT auth.uid() IS NOT NULL AND (
+    public.is_tournament_staff(tournament_uuid)
+    OR public.is_registered_tournament_member(tournament_uuid)
+    OR EXISTS (
+      SELECT 1
+      FROM public.tournaments t
+      WHERE t.id = tournament_uuid
+        AND t.published = TRUE
+    )
+  );
 $$;
 
 CREATE OR REPLACE FUNCTION public.can_see_tournament_team_thread(tournament_uuid UUID, team_uuid UUID)
@@ -10741,7 +10756,8 @@ BEGIN
       audience_players, audience_guardians, audience_staff, is_public, promotion_status
     ) VALUES (
       'tournament', p_tournament_id, auth.uid(), 'staff', 'feed',
-      team_row.name || ' is registered for ' || age_text || '.',
+      team_row.name || ' is registered for ' || age_text || '.'
+        || E'\n[View tournament](/tournaments/' || p_tournament_id::TEXT || ')',
       FALSE, FALSE, TRUE, TRUE, 'approved'
     );
   END IF;
@@ -11366,6 +11382,37 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.delete_tournament(p_tournament_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to manage tournaments.';
+  END IF;
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can delete this tournament.';
+  END IF;
+
+  PERFORM set_config('teamtango.tournament_sync', 'on', TRUE);
+  DELETE FROM public.team_games
+  WHERE tournament_id = p_tournament_id
+     OR tournament_event_id IN (
+       SELECT id FROM public.tournament_events WHERE tournament_id = p_tournament_id
+     );
+  DELETE FROM public.feed_posts
+  WHERE (owner_kind = 'tournament' AND owner_id = p_tournament_id)
+     OR (from_kind = 'tournament' AND from_id = p_tournament_id);
+  DELETE FROM public.follows
+  WHERE target_kind = 'tournament' AND target_id = p_tournament_id;
+  DELETE FROM public.assignment_hides
+  WHERE assignment_kind = 'tournament' AND assignment_id = p_tournament_id;
+  DELETE FROM public.tournaments WHERE id = p_tournament_id;
+END;
+$$;
+
 DROP FUNCTION IF EXISTS public.record_tournament_outcome(UUID, INTEGER, INTEGER);
 DROP FUNCTION IF EXISTS public.get_tournament_standings(UUID);
 
@@ -11422,7 +11469,8 @@ BEGIN
     WHEN p_home_score < p_away_score THEN away_name || ' win vs ' || home_name
     ELSE home_name || ' tie vs ' || away_name
   END;
-  body := 'Unofficial: ' || result_word || '. ' || p_home_score::TEXT || '-' || p_away_score::TEXT;
+  body := 'Official: ' || result_word || '. ' || p_home_score::TEXT || '-' || p_away_score::TEXT
+    || E'\n[View standings](/tournaments/' || event_row.tournament_id::TEXT || '/standings)';
 
   IF event_row.outcome_post_id IS NULL THEN
     INSERT INTO public.feed_posts (
@@ -11623,7 +11671,14 @@ BEGIN
   END IF;
 
   IF post.owner_kind = 'tournament' THEN
-    RETURN reader IS NOT NULL;
+    IF reader IS NULL THEN
+      RETURN FALSE;
+    END IF;
+    IF post.is_public THEN
+      RETURN TRUE;
+    END IF;
+    RETURN public.is_tournament_staff(post.owner_id)
+      OR public.registered_tournament_role(post.owner_id, reader) IN ('manager', 'coach');
   END IF;
 
   IF post.is_public AND public.team_is_publicly_listed(post.owner_id) THEN
@@ -11920,6 +11975,7 @@ REVOKE ALL ON FUNCTION public.lookup_tournament_team(UUID, TEXT) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament_event(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_tournament(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_tournament_standings(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_my_open_tournaments() FROM PUBLIC, anon;
@@ -11940,6 +11996,7 @@ GRANT EXECUTE ON FUNCTION public.lookup_tournament_team(UUID, TEXT) TO authentic
 GRANT EXECUTE ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament_event(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_tournament(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_tournament_standings(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_open_tournaments() TO authenticated;
@@ -11947,6 +12004,89 @@ GRANT EXECUTE ON FUNCTION public.get_my_assignment_roles() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.tournament_has_divisions(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_tournament_feed(tournament_uuid UUID)
+RETURNS TABLE (
+  id UUID,
+  owner_kind TEXT,
+  owner_id UUID,
+  author_id UUID,
+  author_name TEXT,
+  author_role TEXT,
+  post_kind TEXT,
+  body TEXT,
+  audience_players BOOLEAN,
+  audience_guardians BOOLEAN,
+  audience_staff BOOLEAN,
+  is_public BOOLEAN,
+  promotion_status TEXT,
+  from_kind TEXT,
+  from_id UUID,
+  from_name TEXT,
+  owner_name TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT row.*
+  FROM public.feed_posts post
+  CROSS JOIN LATERAL public.feed_post_row(post) row
+  WHERE auth.uid() IS NOT NULL
+    AND public.can_open_tournament(tournament_uuid)
+    AND post.owner_kind = 'tournament'
+    AND post.owner_id = tournament_uuid
+    AND post.post_kind = 'feed'
+    AND post.parent_id IS NULL
+    AND public.can_select_feed_post(post.id)
+  ORDER BY post.created_at DESC;
+$$;
+
+-- Existing tournament outcome posts used unofficial wording. Rewrite them as official
+-- results and add the standings link when it is missing.
+UPDATE public.feed_posts post
+SET body = regexp_replace(post.body, '^Unofficial:', 'Official:')
+  || CASE
+    WHEN post.body LIKE '%[View standings](/tournaments/%' THEN ''
+    ELSE E'\n[View standings](/tournaments/' || event.tournament_id::TEXT || '/standings)'
+  END,
+    updated_at = NOW()
+FROM public.tournament_events event
+WHERE event.outcome_post_id = post.id
+  AND post.owner_kind = 'tournament';
+
+UPDATE public.feed_posts post
+SET body = post.body || E'\n[View tournament](/tournaments/' || post.owner_id::TEXT || ')',
+    updated_at = NOW()
+WHERE post.owner_kind = 'tournament'
+  AND post.post_kind = 'feed'
+  AND post.parent_id IS NULL
+  AND post.body LIKE '% is registered for %.'
+  AND post.body NOT LIKE '%[View tournament](/tournaments/%';
+
+UPDATE public.feed_posts post
+SET body = regexp_replace(post.body, '^Unofficial:', 'Official:')
+  || CASE
+    WHEN post.body LIKE '%[View standings](/tournaments/%' THEN ''
+    ELSE E'\n[View standings](/tournaments/' || post.owner_id::TEXT || '/standings)'
+  END,
+    updated_at = NOW()
+WHERE post.owner_kind = 'tournament'
+  AND post.post_kind = 'feed'
+  AND post.parent_id IS NULL
+  AND post.body LIKE 'Unofficial:%';
 
 CREATE OR REPLACE FUNCTION public.user_belongs_to_tournament(user_uuid UUID, tournament_uuid UUID)
 RETURNS BOOLEAN

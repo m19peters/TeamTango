@@ -201,6 +201,16 @@
             >
               Reactivate
             </button>
+            <button
+              v-if="item.canDelete"
+              type="button"
+              class="w-full text-left px-3 py-2 text-sm text-red-700 dark:text-red-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+              role="menuitem"
+              data-testid="assignment-delete"
+              @click="askDelete(item)"
+            >
+              Delete
+            </button>
           </div>
         </div>
       </div>
@@ -208,6 +218,27 @@
       <div v-if="!assignmentStore.loading && visibleAssignments.length === 0" class="text-center py-10">
         <p class="text-gray-700 dark:text-gray-200 font-medium">No teams yet</p>
         <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Use Add to create a team, tournament, or training, or to join with a team ID.</p>
+      </div>
+    </div>
+
+    <div v-if="itemToDelete" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[{ label: 'Teams', onClick: () => { itemToDelete = null } }]"
+          :current="`Delete ${eventKindLabel(itemToDelete).toLowerCase()}`"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Delete {{ eventKindLabel(itemToDelete).toLowerCase() }}?</h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ itemToDelete.name }} will be removed. This cannot be undone.
+        </p>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" @click="itemToDelete = null">Cancel</button>
+          <button type="button" class="btn flex-1 bg-red-600 text-white" :disabled="savingDelete" data-testid="confirm-delete-assignment" @click="confirmDelete">
+            {{ savingDelete ? 'Deleting...' : 'Delete' }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -289,6 +320,8 @@ const rosterCounts = ref({})
 const inactiveTeams = ref([])
 const itemToMarkInactive = ref(null)
 const savingInactive = ref(false)
+const itemToDelete = ref(null)
+const savingDelete = ref(false)
 const joinForm = reactive({
   code: '',
   role: 'guardian',
@@ -360,16 +393,19 @@ const assignments = computed(() => {
   }
 
   for (const tournament of tournamentStore.tournaments) {
+    const role = assignmentStore.roleForTournament(tournament.id)
     items.push({
       key: `tournament:${tournament.id}`,
       kind: 'tournament',
       id: tournament.id,
       name: tournament.name,
       logo: null,
+      event_kind: tournament.event_kind,
       code: tournament.join_code || tournament.id,
       inactive: false,
       canManageActive: false,
-      lines: [assignmentStore.roleForTournament(tournament.id) || 'staff', eventKindLabel(tournament)]
+      canDelete: role === 'director' || role === 'staff',
+      lines: [role || 'staff', eventKindLabel(tournament)]
     })
   }
 
@@ -454,6 +490,25 @@ const loadInactive = async () => {
 const askMarkInactive = (item) => {
   closeMenus()
   itemToMarkInactive.value = item
+}
+
+const askDelete = (item) => {
+  closeMenus()
+  itemToDelete.value = item
+}
+
+const confirmDelete = async () => {
+  if (!itemToDelete.value) return
+  savingDelete.value = true
+  const result = await tournamentStore.deleteTournament(itemToDelete.value.id)
+  savingDelete.value = false
+  if (!result.error) {
+    if (viewingAsTeamStore.selectedTournamentId === itemToDelete.value.id) {
+      viewingAsTeamStore.setViewingAsTournament(null)
+    }
+    itemToDelete.value = null
+    await assignmentStore.loadAll()
+  }
 }
 
 const confirmMarkInactive = async () => {

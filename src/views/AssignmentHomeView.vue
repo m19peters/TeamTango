@@ -29,7 +29,6 @@
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">{{ eventKindLabel(tournament) }} ID: {{ tournament.join_code }}</p>
           <FollowCount kind="tournament" :target-id="tournament.id" />
-          <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn text-sm bg-red-100 text-red-700" @click="removeTournament">Delete {{ eventKindLabel(tournament).toLowerCase() }}</button>
         </div>
         <TournamentFeed v-if="tournament.event_kind === 'training'" :tournament-id="tournament.id" :can-post="assignmentStore.isTournamentStaff" :event-kind="tournament.event_kind" />
         <InquiryList v-if="assignmentStore.isTournamentStaff && tournament.event_kind === 'training'" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
@@ -319,7 +318,6 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useScheduleStore } from '../stores/schedule.js'
@@ -348,7 +346,6 @@ import { sportDetailSummary } from '../data/sportDetailFields.js'
 import { supabase } from '../config/supabase.js'
 import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'
 
-const router = useRouter()
 const { teamsCrumb, assignmentLabel } = usePageBreadcrumbs()
 const assignmentStore = useAssignmentStore()
 const followStore = useFollowStore()
@@ -613,12 +610,6 @@ const review = async (id, approve) => {
   await assignmentStore.loadJoinRequests(team.value?.id)
 }
 
-const removeTournament = async () => {
-  if (!confirm(`Remove ${tournament.value.name}?`)) return
-  await tournamentStore.deleteTournament(tournament.value.id)
-  router.push('/assignments')
-}
-
 const loadTeamMessages = async (teamId) => {
   const { data, error } = await supabase.rpc('get_team_page_messages', { team_uuid: teamId })
   if (error) {
@@ -641,6 +632,9 @@ const reload = async () => {
   rankingReady.value = false
   staffReady.value = false
   await assignmentStore.loadAll()
+  if (viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTournament) {
+    await tournamentStore.loadTournament(viewingAsTeamStore.selectedTournamentId)
+  }
   if (homeTarget()) await showTargetTab()
   if (team.value?.id) {
     const teamId = team.value.id

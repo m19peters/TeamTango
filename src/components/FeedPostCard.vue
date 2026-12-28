@@ -22,7 +22,18 @@
     <p v-if="badge" class="inline-flex text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" data-testid="feed-post-badge">
       {{ badge }}
     </p>
-    <p class="text-gray-800 dark:text-gray-100 whitespace-pre-wrap" :class="compact ? 'text-sm' : 'text-sm'">{{ body }}</p>
+    <p class="text-gray-800 dark:text-gray-100 whitespace-pre-wrap" :class="compact ? 'text-sm' : 'text-sm'">
+      <template v-for="(part, index) in bodyParts" :key="index">
+        <router-link
+          v-if="part.to"
+          :to="part.to"
+          class="text-primary-700 dark:text-primary-300 underline"
+          data-testid="feed-post-link"
+          @click.stop
+        >{{ part.text }}</router-link>
+        <template v-else>{{ part.text }}</template>
+      </template>
+    </p>
     <p v-if="meta" class="text-xs text-gray-500">{{ meta }}</p>
     <slot name="summary" />
     <slot name="actions" />
@@ -33,6 +44,7 @@
 <script setup>
 import { computed } from 'vue'
 import { audienceShade, audienceShadeClass } from '../utils/feedAudience.js'
+import { parseFeedBody } from '../utils/feedBody.js'
 
 const props = defineProps({
   title: { type: String, default: '' },
@@ -49,6 +61,7 @@ const props = defineProps({
 
 const shade = computed(() => audienceShade(props.post))
 const shadeClass = computed(() => (props.post ? audienceShadeClass(props.post) : 'bg-white dark:bg-slate-800'))
+const bodyParts = computed(() => parseFeedBody(props.body))
 
 const timeLabel = computed(() => {
   if (!props.createdAt) return ''
