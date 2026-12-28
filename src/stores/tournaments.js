@@ -248,10 +248,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
     const userId = authStore.user?.id
     try {
       if (!userId) throw new Error('Sign in to manage tournaments')
-      const { error } = await supabase
-        .from('tournaments')
-        .delete()
-        .eq('id', tournamentId)
+      const { error } = await supabase.rpc('delete_tournament', { p_tournament_id: tournamentId })
 
       if (error) throw error
       const kindLabel = tournaments.value.find(tournament => tournament.id === tournamentId)?.event_kind === 'training'

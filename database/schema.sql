@@ -11382,6 +11382,37 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.delete_tournament(p_tournament_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to manage tournaments.';
+  END IF;
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can delete this tournament.';
+  END IF;
+
+  PERFORM set_config('teamtango.tournament_sync', 'on', TRUE);
+  DELETE FROM public.team_games
+  WHERE tournament_id = p_tournament_id
+     OR tournament_event_id IN (
+       SELECT id FROM public.tournament_events WHERE tournament_id = p_tournament_id
+     );
+  DELETE FROM public.feed_posts
+  WHERE (owner_kind = 'tournament' AND owner_id = p_tournament_id)
+     OR (from_kind = 'tournament' AND from_id = p_tournament_id);
+  DELETE FROM public.follows
+  WHERE target_kind = 'tournament' AND target_id = p_tournament_id;
+  DELETE FROM public.assignment_hides
+  WHERE assignment_kind = 'tournament' AND assignment_id = p_tournament_id;
+  DELETE FROM public.tournaments WHERE id = p_tournament_id;
+END;
+$$;
+
 DROP FUNCTION IF EXISTS public.record_tournament_outcome(UUID, INTEGER, INTEGER);
 DROP FUNCTION IF EXISTS public.get_tournament_standings(UUID);
 
@@ -11944,6 +11975,7 @@ REVOKE ALL ON FUNCTION public.lookup_tournament_team(UUID, TEXT) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament_event(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_tournament(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_tournament_standings(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_my_open_tournaments() FROM PUBLIC, anon;
@@ -11964,6 +11996,7 @@ GRANT EXECUTE ON FUNCTION public.lookup_tournament_team(UUID, TEXT) TO authentic
 GRANT EXECUTE ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament_event(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_tournament(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_tournament_standings(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_open_tournaments() TO authenticated;
