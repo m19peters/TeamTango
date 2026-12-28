@@ -2,6 +2,12 @@
   <div v-if="player" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
     <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
       <div class="p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[{ label: 'Roster', onClick: () => $emit('close') }]"
+          :current="detailsName || 'Player'"
+          testid="modal-breadcrumbs"
+        />
         <div class="flex items-start justify-between gap-4 mb-4">
           <div class="flex items-center gap-3">
             <UserAvatar :src="details?.avatar_url || player.avatar_url" :name="detailsName" size="lg" />
@@ -79,6 +85,7 @@ import { useAuthStore } from '../stores/auth.js'
 import { useRosterStore } from '../stores/roster.js'
 import { useProfileStore } from '../stores/profile.js'
 import UserAvatar from './UserAvatar.vue'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
   teamId: {

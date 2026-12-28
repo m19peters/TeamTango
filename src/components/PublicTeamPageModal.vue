@@ -12,7 +12,11 @@
         :aria-label="dialogLabel"
       >
         <div class="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-          <p class="text-sm font-medium text-gray-700 dark:text-gray-200 truncate">{{ dialogLabel }}</p>
+          <Breadcrumbs
+            :parents="[{ label: backLabel, onClick: close }]"
+            :current="dialogLabel"
+            testid="modal-breadcrumbs"
+          />
           <button
             type="button"
             class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
@@ -36,10 +40,12 @@
 <script setup>
 import { computed, onMounted, onUnmounted } from 'vue'
 import PublicTeamPage from './PublicTeamPage.vue'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
   teamId: { type: String, required: true },
-  teamName: { type: String, default: '' }
+  teamName: { type: String, default: '' },
+  backLabel: { type: String, default: 'Rankings' }
 })
 
 const emit = defineEmits(['close'])

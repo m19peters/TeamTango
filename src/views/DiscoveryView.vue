@@ -2,7 +2,8 @@
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
     <!-- Header -->
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 md:py-4">
+        <Breadcrumbs class="mb-1 md:mb-2" :parents="assignmentCrumbs" current="Discover" />
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover</h1>
@@ -203,6 +204,7 @@
               <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg md:max-w-xl w-full h-fit max-h-[95vh] flex flex-col shadow-2xl">
         <!-- Modal Header (Fixed) -->
         <div class="flex-shrink-0 p-4 md:p-6 border-b border-gray-200 dark:border-slate-600">
+          <Breadcrumbs class="mb-3" :parents="[{ label: 'Discover', onClick: closeMessageModal }]" :current="'Post to staff'" testid="modal-breadcrumbs" />
           <div class="text-center">
             <div class="w-16 h-16 bg-gradient-to-br from-green-500 to-blue-500 rounded-full flex items-center justify-center mx-auto mb-4">
               <svg class="w-8 h-8 text-white" fill="currentColor" viewBox="0 0 20 20">
@@ -253,6 +255,7 @@
             <!-- Availability Picker -->
             <div v-if="!viewingAsTeamStore.discoveringAsTournament && selectedTeam?.kind !== 'tournament' && viewingAsTeamStore.selectedTeam && selectedTeam">
               <AvailabilityPicker 
+                :parents="[{ label: 'Discover', onClick: closeMessageModal }, { label: 'Post to staff' }]"
                 :team-ids="[viewingAsTeamStore.selectedTeamId, selectedTeam.id]"
                 v-model="selectedDates"
               />
@@ -349,6 +352,10 @@ import FollowCount from '../components/FollowCount.vue'
 import { calculateDistance } from '../services/geocoding.js'
 import { supabase } from '../config/supabase.js'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
+
+const { assignmentCrumbs } = usePageBreadcrumbs()
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
 import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
 import { seasonLabel } from '../data/seasonOptions.js'

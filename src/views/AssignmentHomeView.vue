@@ -1,6 +1,12 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div class="max-w-3xl mx-auto px-4 py-2 space-y-2 md:py-6 md:space-y-6 overflow-x-hidden">
+      <Breadcrumbs
+        v-if="assignmentStore.assignmentOpen"
+        class="md:-mb-3"
+        :parents="[teamsCrumb]"
+        :current="assignmentLabel"
+      />
       <div v-if="!assignmentStore.assignmentOpen" class="card text-center py-10">
         <p class="text-gray-700 dark:text-gray-200">Choose a team first.</p>
         <router-link to="/assignments" class="btn btn-primary mt-4 inline-flex">Open Teams</router-link>
@@ -244,8 +250,8 @@
 
     </div>
 
-    <TeamEditorModal v-if="editTeam && team" :team="team" @close="editTeam = false" @saved="reload" />
-    <TournamentEditorModal v-if="editTournament && tournament" :tournament="tournament" @close="editTournament = false" @saved="reload" />
+    <TeamEditorModal v-if="editTeam && team" :team="team" :back-label="team.name" @close="editTeam = false" @saved="reload" />
+    <TournamentEditorModal v-if="editTournament && tournament" :tournament="tournament" :back-label="tournament.name" @close="editTournament = false" @saved="reload" />
   </div>
 </template>
 
@@ -261,6 +267,8 @@ import { useRankingsStore } from '../stores/rankings.js'
 import { useFeedStore } from '../stores/feeds.js'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import FollowCount from '../components/FollowCount.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
@@ -275,6 +283,7 @@ import { supabase } from '../config/supabase.js'
 import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'
 
 const router = useRouter()
+const { teamsCrumb, assignmentLabel } = usePageBreadcrumbs()
 const assignmentStore = useAssignmentStore()
 const followStore = useFollowStore()
 const rankingsStore = useRankingsStore()

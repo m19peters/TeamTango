@@ -17,6 +17,9 @@
     <div v-if="showPicker" class="fixed inset-0 bg-black bg-opacity-25 flex items-center justify-center z-[10001] p-4" @click="closePicker" @keydown.esc="closePicker" tabindex="-1">
       <!-- Availability Picker Modal -->
       <div @click.stop class="bg-white dark:bg-slate-800 rounded-lg shadow-xl border border-gray-200 dark:border-slate-600 w-full max-w-md max-h-[80vh] flex flex-col">
+      <div v-if="pickerParents.length" class="px-3 pt-3">
+        <Breadcrumbs :parents="pickerParents" current="Available dates" testid="modal-breadcrumbs" />
+      </div>
       <!-- Header -->
       <div class="flex items-center justify-between p-3 border-b border-gray-200 dark:border-slate-600">
         <div class="flex items-center space-x-2">
@@ -145,6 +148,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import Breadcrumbs from './Breadcrumbs.vue'
 
 // Props
 const props = defineProps({
@@ -154,6 +158,10 @@ const props = defineProps({
     validator: (value) => value.length === 2
   },
   modelValue: {
+    type: Array,
+    default: () => []
+  },
+  parents: {
     type: Array,
     default: () => []
   }
@@ -191,6 +199,14 @@ const closePicker = () => {
   showPicker.value = false
   loading.value = false
 }
+
+const pickerParents = computed(() => props.parents.map(parent => ({
+  label: parent.label,
+  onClick: () => {
+    closePicker()
+    parent.onClick?.()
+  }
+})))
 
 const loadAndShowAvailability = async () => {
   if (props.teamIds.length !== 2) {

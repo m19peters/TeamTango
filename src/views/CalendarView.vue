@@ -2,7 +2,8 @@
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
     <!-- Header -->
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 md:py-4">
+        <Breadcrumbs class="mb-1 md:mb-2" :parents="assignmentCrumbs" current="Calendar" />
         <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Calendar</h1>
@@ -385,10 +386,11 @@
     <!-- Add/Edit Game Modal -->
     <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md md:max-w-lg w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
-        <div class="px-6 pt-6">
+        <div class="px-6 pt-5">
+          <Breadcrumbs class="mb-3" :parents="editorCrumbs(closeGameModal)" :current="gameModalTitle" testid="modal-breadcrumbs" />
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
-              {{ editingGame ? (recordingOutcome ? 'Record outcome' : 'Edit event') : 'Add event' }}
+              {{ gameModalTitle }}
             </h3>
             <button @click="closeGameModal" class="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300">
               <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -498,6 +500,7 @@
     <div v-if="showAddAvailabilityModal || (editingEvent && editingEvent.kind !== 'game')" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
               <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
         <div class="p-6">
+          <Breadcrumbs class="mb-3" :parents="editorCrumbs(closeModal)" :current="editingEvent ? 'Edit event' : 'Add availability'" testid="modal-breadcrumbs" />
           <div class="flex items-center justify-between mb-6">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">
               {{ editingEvent ? 'Edit event' : 'Add availability' }}
@@ -777,6 +780,7 @@
     <div v-if="showEventDetailModal && selectedEventForDetail" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-sm w-full shadow-2xl">
         <div class="p-6">
+          <Breadcrumbs class="mb-3" :parents="[{ label: 'Calendar', onClick: closeEventDetailModal }]" current="Event details" testid="modal-breadcrumbs" />
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">Event details</h3>
             <button 
@@ -882,14 +886,14 @@
             </button>
             <button
               v-if="canEditCalendar && selectedEventForDetail.kind === 'game' && selectedEventForDetail.type === 'game'"
-              @click="recordOutcome(selectedEventForDetail); closeEventDetailModal()"
+              @click="openFromDetail(recordOutcome)"
               class="btn btn-secondary flex-1"
             >
               Outcome
             </button>
             <button 
               v-if="canEditCalendar"
-              @click="editEvent(selectedEventForDetail); closeEventDetailModal()"
+              @click="openFromDetail(editEvent)"
               class="btn btn-primary flex-1"
             >
               Edit
@@ -915,6 +919,8 @@ import { useScheduleStore } from '../stores/schedule.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ScheduleExportModal from '../components/ScheduleExportModal.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import LocationSearch from '../components/LocationSearch.vue'
 import OpponentLookup from '../components/OpponentLookup.vue'
 import { useProfileStore } from '../stores/profile.js'
@@ -1143,7 +1149,11 @@ const isLikelyWeekendSelection = (startDateStr, endDateStr) => {
   return daysDiff > 7 || startDate.getDay() === 5
 }
 
+const { assignmentCrumbs } = usePageBreadcrumbs()
+const detailReturnEvent = ref(null)
+
 const closeModal = () => {
+  detailReturnEvent.value = null
   showAddAvailabilityModal.value = false
   editingEvent.value = null
   resetForm()
@@ -1330,8 +1340,11 @@ const closeExportModal = () => {
   showExportModal.value = false
 }
 
+const gameModalTitle = computed(() => (editingGame.value ? (recordingOutcome.value ? 'Record outcome' : 'Edit event') : 'Add event'))
+
 const closeGameModal = async () => {
   const shouldReload = Boolean(inviteLink.value)
+  detailReturnEvent.value = null
   showGameModal.value = false
   editingGame.value = null
   recordingOutcome.value = false
@@ -1450,6 +1463,28 @@ const openEventDetailModal = (event) => {
 const closeEventDetailModal = () => {
   showEventDetailModal.value = false
   selectedEventForDetail.value = null
+}
+
+const openFromDetail = (open) => {
+  const event = selectedEventForDetail.value
+  open(event)
+  closeEventDetailModal()
+  detailReturnEvent.value = event
+}
+
+const editorCrumbs = (close) => {
+  const crumbs = [{ label: 'Calendar', onClick: close }]
+  const event = detailReturnEvent.value
+  if (event && !inviteLink.value) {
+    crumbs.push({
+      label: 'Event details',
+      onClick: () => {
+        close()
+        openEventDetailModal(event)
+      }
+    })
+  }
+  return crumbs
 }
 
 const handleEventClick = (event) => {

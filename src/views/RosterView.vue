@@ -1,7 +1,8 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900">
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 md:py-4">
+        <Breadcrumbs class="mb-1 md:mb-2" :parents="assignmentCrumbs" current="Roster" />
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Roster</h1>
@@ -163,11 +164,14 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useAssignmentStore } from '../stores/assignments.js'
 import ManagerRosterPanel from '../components/ManagerRosterPanel.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import PlayerRosterDetailsModal from '../components/PlayerRosterDetailsModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
 
 const authStore = useAuthStore()
+const { assignmentCrumbs } = usePageBreadcrumbs()
 const profileStore = useProfileStore()
 const rosterStore = useRosterStore()
 const teamStore = useTeamStore()

@@ -1,6 +1,7 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 flex items-center justify-center px-4 py-12">
     <div class="card max-w-lg w-full">
+      <Breadcrumbs class="mb-3" :parents="homeCrumbs" current="Join this player" />
       <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Join this player</h1>
       <p v-if="loading" class="text-gray-600 dark:text-gray-300">Loading invite...</p>
       <div v-else-if="errorMessage && !invite" class="space-y-3">
@@ -101,11 +102,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useRosterStore } from '../stores/roster.js'
 import { friendlyAuthError, readAuthLinkError } from '../utils/authMessages.js'
 
 const route = useRoute()
+const { homeCrumbs } = usePageBreadcrumbs()
 const router = useRouter()
 const authStore = useAuthStore()
 const profileStore = useProfileStore()

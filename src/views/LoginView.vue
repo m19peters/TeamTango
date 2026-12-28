@@ -15,6 +15,7 @@
 
     <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
       <div class="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
+        <Breadcrumbs v-if="mode !== 'reset'" class="mb-5" light :parents="crumbs" :current="crumbLabel" />
         <div v-if="errorMessage" class="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative">
           <span class="block sm:inline">{{ errorMessage }}</span>
         </div>
@@ -33,9 +34,6 @@
           </p>
           <button type="button" class="btn btn-primary w-full" :disabled="loading" @click="resendConfirmation">
             {{ loading ? 'Please wait...' : 'Resend confirmation email' }}
-          </button>
-          <button type="button" class="w-full text-center text-sm text-primary-600 hover:text-primary-500" @click="showSignIn">
-            Back to sign in
           </button>
         </div>
 
@@ -56,9 +54,6 @@
           </div>
           <button type="submit" class="btn btn-primary w-full" :disabled="loading">
             {{ loading ? 'Please wait...' : 'Send reset link' }}
-          </button>
-          <button type="button" class="w-full text-center text-sm text-primary-600 hover:text-primary-500" @click="showSignIn">
-            Back to sign in
           </button>
         </form>
 
@@ -185,11 +180,6 @@
           </div>
         </div>
 
-        <div class="mt-6">
-          <router-link to="/" class="block text-center text-sm text-gray-500 hover:text-gray-700">
-            ← Back to home
-          </router-link>
-        </div>
       </div>
     </div>
   </div>
@@ -202,6 +192,7 @@ import { useAuthStore } from '../stores/auth.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { friendlyAuthError, readAuthLinkError, safeRedirectPath } from '../utils/authMessages.js'
 import BrandLogo from '../components/BrandLogo.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 
 const PENDING_EMAIL_KEY = 'teamtango.pendingConfirmEmail'
 
@@ -258,6 +249,18 @@ const showSignIn = () => {
   form.password = ''
   form.confirmPassword = ''
 }
+
+const crumbs = computed(() => {
+  const home = { label: 'Home', to: '/' }
+  return mode.value === 'signin' ? [home] : [home, { label: 'Sign in', onClick: showSignIn }]
+})
+
+const crumbLabel = computed(() => ({
+  signin: 'Sign in',
+  signup: 'Create account',
+  forgot: 'Reset password',
+  'check-email': 'Check your email'
+})[mode.value] || 'Sign in')
 
 const showForgot = () => {
   mode.value = 'forgot'
