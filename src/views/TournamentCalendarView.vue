@@ -28,7 +28,10 @@
 
       <div class="space-y-2" data-testid="tournament-calendar-list">
         <div v-for="event in visibleEvents" :key="event.id" class="card space-y-2">
-          <p class="text-xs uppercase tracking-wide text-gray-500">{{ event.event_type }}</p>
+          <p class="text-xs uppercase tracking-wide text-gray-500">
+            {{ event.event_type }}
+            <span v-if="event.event_type === 'game'"> · {{ gameTypeLabel(event.game_type) }}</span>
+          </p>
           <p class="font-medium text-gray-900 dark:text-gray-100">{{ eventTitle(event) }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ event.event_date }} {{ event.event_time ? String(event.event_time).slice(0, 5) : '' }}</p>
           <p v-if="event.tournament_divisions" class="text-xs text-gray-500">{{ divisionLabel(event.tournament_divisions) }}</p>
@@ -58,6 +61,11 @@
           <option v-for="division in manage.divisions" :key="division.id" :value="division.id">{{ divisionLabel(division) }}</option>
         </select>
         <template v-if="form.eventType === 'game'">
+          <label class="block text-sm">Game type
+            <select v-model="form.gameType" class="input-field mt-1" required>
+              <option v-for="row in GAME_TYPES" :key="row.value" :value="row.value">{{ row.label }}</option>
+            </select>
+          </label>
           <select v-model="form.homeTeamId" class="input-field" required>
             <option value="">Home team</option>
             <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
@@ -82,6 +90,7 @@
       <form class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6 space-y-3" @submit.prevent="saveScore">
         <Breadcrumbs :parents="[{ label: 'Calendar', onClick: () => { scoreEvent = null } }]" current="Official score" testid="modal-breadcrumbs" />
         <p class="text-sm">{{ eventTitle(scoreEvent) }}</p>
+        <p v-if="scoreEvent.event_type === 'game'" class="text-xs text-gray-500">{{ gameTypeLabel(scoreEvent.game_type) }}</p>
         <label class="block text-sm">{{ scoreEvent.home_team?.name || 'Home' }} score
           <input v-model="scoreHome" type="number" min="0" class="input-field mt-1" required />
         </label>
@@ -107,7 +116,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
-import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
+import { divisionLabel, GAME_TYPES, gameTypeLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import LocationSearch from '../components/LocationSearch.vue'
@@ -131,6 +140,7 @@ const form = reactive({
   divisionId: '',
   homeTeamId: '',
   awayTeamId: '',
+  gameType: 'preliminary',
   date: '',
   time: '',
   location: '',
@@ -180,6 +190,7 @@ const openEditor = (event = null) => {
   form.divisionId = event?.division_id || ''
   form.homeTeamId = event?.home_team_id || ''
   form.awayTeamId = event?.away_team_id || ''
+  form.gameType = event?.game_type || 'preliminary'
   form.date = event?.event_date || viewingAsTeamStore.selectedTournament?.start_date || ''
   form.time = event?.event_time ? String(event.event_time).slice(0, 5) : ''
   form.location = event?.location || ''

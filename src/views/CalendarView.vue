@@ -269,7 +269,7 @@
                   <span v-if="event.duration_minutes">{{ event.type === 'game' ? ', ' : '' }}{{ event.duration_minutes }} min</span>
                   <span v-if="event.location">, {{ event.location }}</span>
                 </p>
-                <p v-if="event.tournament_event_id" class="text-xs text-primary-700 dark:text-primary-300">Tournament game</p>
+                <p v-if="event.tournament_event_id" class="text-xs text-primary-700 dark:text-primary-300">{{ tournamentGameLabel(event) }}</p>
                 <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
                   {{ formatOutcome(event) }}
                 </p>
@@ -352,7 +352,7 @@
                   <span v-if="event.duration_minutes">{{ event.type === 'game' ? ', ' : '' }}{{ event.duration_minutes }} min</span>
                   <span v-if="event.location">, {{ event.location }}</span>
                 </p>
-                <p v-if="event.tournament_event_id" class="text-xs text-primary-700 dark:text-primary-300">Tournament game</p>
+                <p v-if="event.tournament_event_id" class="text-xs text-primary-700 dark:text-primary-300">{{ tournamentGameLabel(event) }}</p>
                 <p v-if="formatOutcome(event)" class="text-sm font-medium text-gray-800 dark:text-gray-100 mt-1">
                   {{ formatOutcome(event) }}
                 </p>
@@ -813,6 +813,11 @@
               <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.opponent_name }}</p>
             </div>
 
+            <div v-if="selectedEventForDetail.tournament_event_id">
+              <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Tournament game</p>
+              <p class="text-lg text-gray-900 dark:text-gray-100">{{ gameTypeLabel(selectedEventForDetail.game_type) }}</p>
+            </div>
+
             <div v-if="selectedEventForDetail.kind === 'game' && selectedEventForDetail.type !== 'game'">
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Title</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">{{ selectedEventForDetail.title }}</p>
@@ -931,6 +936,7 @@ import LocationSearch from '../components/LocationSearch.vue'
 import OpponentLookup from '../components/OpponentLookup.vue'
 import { useProfileStore } from '../stores/profile.js'
 import { useAssignmentStore } from '../stores/assignments.js'
+import { gameTypeLabel } from '../stores/tournamentManage.js'
 import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
 import { directionsUrl } from '../utils/mapsNavigation.js'
 import { useRosterStore } from '../stores/roster.js'
@@ -1673,9 +1679,16 @@ const formatOutcome = (event) => {
   return teamResult
 }
 
+const tournamentGameLabel = (event) => {
+  if (!event?.tournament_event_id) return ''
+  return `Tournament game · ${gameTypeLabel(event.game_type)}`
+}
+
 const eventChipLabel = (event) => {
   const outcome = formatOutcome(event)
-  return outcome ? `${event.title || event.type}, ${outcome}` : (event.title || event.type)
+  const base = outcome ? `${event.title || event.type}, ${outcome}` : (event.title || event.type)
+  if (event.tournament_event_id) return `${base}, ${gameTypeLabel(event.game_type)}`
+  return base
 }
 
 const mapGameEvent = (game, teamName) => {

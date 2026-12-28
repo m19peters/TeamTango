@@ -10298,6 +10298,7 @@ CREATE TABLE IF NOT EXISTS public.tournament_events (
   away_score INTEGER CHECK (away_score IS NULL OR away_score >= 0),
   home_points INTEGER CHECK (home_points IS NULL OR home_points >= 0),
   away_points INTEGER CHECK (away_points IS NULL OR away_points >= 0),
+  game_type VARCHAR(20),
   outcome_post_id UUID,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -10309,6 +10310,21 @@ CREATE TABLE IF NOT EXISTS public.tournament_events (
 
 ALTER TABLE public.tournament_events ADD COLUMN IF NOT EXISTS home_points INTEGER CHECK (home_points IS NULL OR home_points >= 0);
 ALTER TABLE public.tournament_events ADD COLUMN IF NOT EXISTS away_points INTEGER CHECK (away_points IS NULL OR away_points >= 0);
+ALTER TABLE public.tournament_events ADD COLUMN IF NOT EXISTS game_type VARCHAR(20);
+
+UPDATE public.tournament_events
+SET game_type = 'preliminary'
+WHERE event_type = 'game' AND (game_type IS NULL OR btrim(game_type) = '');
+
+UPDATE public.tournament_events
+SET game_type = NULL
+WHERE event_type <> 'game';
+
+ALTER TABLE public.tournament_events DROP CONSTRAINT IF EXISTS tournament_events_game_type;
+ALTER TABLE public.tournament_events ADD CONSTRAINT tournament_events_game_type CHECK (
+  (event_type = 'game' AND game_type IN ('preliminary', 'quarterfinal', 'semifinal', 'final'))
+  OR (event_type <> 'game' AND game_type IS NULL)
+);
 
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS tournament_id UUID REFERENCES public.tournaments(id) ON DELETE SET NULL;
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS tournament_event_id UUID REFERENCES public.tournament_events(id) ON DELETE SET NULL;
@@ -10316,6 +10332,18 @@ ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS director_outcome VARCHAR(
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS director_team_score INTEGER CHECK (director_team_score IS NULL OR director_team_score >= 0);
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS director_opponent_score INTEGER CHECK (director_opponent_score IS NULL OR director_opponent_score >= 0);
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS result_disputed BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS game_type VARCHAR(20);
+
+ALTER TABLE public.team_games DROP CONSTRAINT IF EXISTS team_games_game_type;
+ALTER TABLE public.team_games ADD CONSTRAINT team_games_game_type CHECK (
+  game_type IS NULL OR game_type IN ('preliminary', 'quarterfinal', 'semifinal', 'final')
+);
+
+UPDATE public.team_games g
+SET game_type = e.game_type
+FROM public.tournament_events e
+WHERE g.tournament_event_id = e.id
+  AND g.game_type IS DISTINCT FROM e.game_type;
 
 CREATE INDEX IF NOT EXISTS idx_tournament_divisions_tournament ON public.tournament_divisions(tournament_id);
 CREATE INDEX IF NOT EXISTS idx_tournament_registrations_tournament ON public.tournament_registrations(tournament_id);
@@ -11046,11 +11074,11 @@ BEGIN
   IF home_game_id IS NULL THEN
     INSERT INTO public.team_games (
       team_id, date, time, event_type, opponent_name, opponent_team_id,
-      location, notes, home_or_away, duration_minutes, tournament_id, tournament_event_id
+      location, notes, home_or_away, duration_minutes, tournament_id, tournament_event_id, game_type
     ) VALUES (
       home_team.id, event_row.event_date, event_row.event_time, 'game', away_team.name, away_team.id,
       event_row.location, event_row.notes, 'home', COALESCE(event_row.duration_minutes, 60),
-      event_row.tournament_id, event_row.id
+      event_row.tournament_id, event_row.id, event_row.game_type
     )
     RETURNING id INTO home_game_id;
   ELSE
@@ -11064,6 +11092,7 @@ BEGIN
         home_or_away = 'home',
         duration_minutes = COALESCE(event_row.duration_minutes, 60),
         tournament_id = event_row.tournament_id,
+        game_type = event_row.game_type,
         updated_at = NOW()
     WHERE id = home_game_id;
   END IF;
@@ -11071,11 +11100,11 @@ BEGIN
   IF away_game_id IS NULL THEN
     INSERT INTO public.team_games (
       team_id, date, time, event_type, opponent_name, opponent_team_id,
-      location, notes, home_or_away, duration_minutes, tournament_id, tournament_event_id
+      location, notes, home_or_away, duration_minutes, tournament_id, tournament_event_id, game_type
     ) VALUES (
       away_team.id, event_row.event_date, event_row.event_time, 'game', home_team.name, home_team.id,
       event_row.location, event_row.notes, 'away', COALESCE(event_row.duration_minutes, 60),
-      event_row.tournament_id, event_row.id
+      event_row.tournament_id, event_row.id, event_row.game_type
     )
     RETURNING id INTO away_game_id;
   ELSE
@@ -11089,6 +11118,7 @@ BEGIN
         home_or_away = 'away',
         duration_minutes = COALESCE(event_row.duration_minutes, 60),
         tournament_id = event_row.tournament_id,
+        game_type = event_row.game_type,
         updated_at = NOW()
     WHERE id = away_game_id;
   END IF;
@@ -11232,6 +11262,7 @@ BEGIN
     NEW.duration_minutes := OLD.duration_minutes;
     NEW.location := OLD.location;
     NEW.opponent_name := OLD.opponent_name;
+    NEW.game_type := OLD.game_type;
   END IF;
   RETURN NEW;
 END;
@@ -11242,6 +11273,8 @@ CREATE TRIGGER team_games_protect_tournament
 BEFORE UPDATE OR DELETE ON public.team_games
 FOR EACH ROW
 EXECUTE FUNCTION public.protect_tournament_team_game();
+
+DROP FUNCTION IF EXISTS public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID);
 
 CREATE OR REPLACE FUNCTION public.save_tournament_event(
   p_tournament_id UUID,
@@ -11255,7 +11288,8 @@ CREATE OR REPLACE FUNCTION public.save_tournament_event(
   p_location TEXT DEFAULT NULL,
   p_notes TEXT DEFAULT NULL,
   p_home_team_id UUID DEFAULT NULL,
-  p_away_team_id UUID DEFAULT NULL
+  p_away_team_id UUID DEFAULT NULL,
+  p_game_type TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -11265,6 +11299,7 @@ AS $$
 DECLARE
   saved public.tournament_events%ROWTYPE;
   type_text TEXT := COALESCE(NULLIF(btrim(p_event_type), ''), 'game');
+  game_type_text TEXT;
   home_reg public.tournament_registrations%ROWTYPE;
   away_reg public.tournament_registrations%ROWTYPE;
   conflicts JSONB;
@@ -11280,6 +11315,10 @@ BEGIN
   END IF;
 
   IF type_text = 'game' THEN
+    game_type_text := COALESCE(NULLIF(btrim(COALESCE(p_game_type, '')), ''), 'preliminary');
+    IF game_type_text NOT IN ('preliminary', 'quarterfinal', 'semifinal', 'final') THEN
+      RAISE EXCEPTION 'Choose Preliminary, Quarterfinal, Semifinal, or Final.';
+    END IF;
     SELECT * INTO home_reg FROM public.tournament_registrations
     WHERE tournament_id = p_tournament_id AND team_id = p_home_team_id AND status = 'registered';
     SELECT * INTO away_reg FROM public.tournament_registrations
@@ -11294,10 +11333,13 @@ BEGIN
       RAISE EXCEPTION 'Both teams must be in the same division.';
     END IF;
     p_division_id := home_reg.division_id;
-  ELSIF NULLIF(btrim(COALESCE(p_title, '')), '') IS NULL THEN
-    p_title := CASE WHEN type_text = 'practice' THEN 'Practice' ELSE NULL END;
-    IF p_title IS NULL THEN
-      RAISE EXCEPTION 'Title is required.';
+  ELSE
+    game_type_text := NULL;
+    IF NULLIF(btrim(COALESCE(p_title, '')), '') IS NULL THEN
+      p_title := CASE WHEN type_text = 'practice' THEN 'Practice' ELSE NULL END;
+      IF p_title IS NULL THEN
+        RAISE EXCEPTION 'Title is required.';
+      END IF;
     END IF;
   END IF;
 
@@ -11306,14 +11348,15 @@ BEGIN
   IF p_event_id IS NULL THEN
     INSERT INTO public.tournament_events (
       tournament_id, division_id, event_type, title, event_date, event_time,
-      duration_minutes, location, notes, home_team_id, away_team_id
+      duration_minutes, location, notes, home_team_id, away_team_id, game_type
     ) VALUES (
       p_tournament_id, p_division_id, type_text, NULLIF(btrim(COALESCE(p_title, '')), ''),
       p_date, p_time, COALESCE(p_duration_minutes, 60),
       NULLIF(btrim(COALESCE(p_location, '')), ''),
       NULLIF(btrim(COALESCE(p_notes, '')), ''),
       CASE WHEN type_text = 'game' THEN p_home_team_id ELSE NULL END,
-      CASE WHEN type_text = 'game' THEN p_away_team_id ELSE NULL END
+      CASE WHEN type_text = 'game' THEN p_away_team_id ELSE NULL END,
+      game_type_text
     )
     RETURNING * INTO saved;
   ELSE
@@ -11328,6 +11371,7 @@ BEGIN
         notes = NULLIF(btrim(COALESCE(p_notes, '')), ''),
         home_team_id = CASE WHEN type_text = 'game' THEN p_home_team_id ELSE NULL END,
         away_team_id = CASE WHEN type_text = 'game' THEN p_away_team_id ELSE NULL END,
+        game_type = game_type_text,
         updated_at = NOW()
     WHERE id = p_event_id AND tournament_id = p_tournament_id
     RETURNING * INTO saved;
@@ -11973,7 +12017,7 @@ REVOKE ALL ON FUNCTION public.withdraw_tournament_team(UUID, UUID) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION public.update_tournament_points(UUID, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.lookup_tournament_team(UUID, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament_event(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) FROM PUBLIC, anon;
@@ -11994,7 +12038,7 @@ GRANT EXECUTE ON FUNCTION public.withdraw_tournament_team(UUID, UUID) TO authent
 GRANT EXECUTE ON FUNCTION public.update_tournament_points(UUID, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.lookup_tournament_team(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament_event(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) TO authenticated;
