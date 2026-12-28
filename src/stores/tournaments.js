@@ -116,6 +116,8 @@ export const useTournamentStore = defineStore('tournaments', () => {
         registration: form.registration?.trim() || null,
         details: form.details?.trim() || null,
         published: form.published !== false,
+        age_groups: Array.isArray(form.ageGroups) ? form.ageGroups : [],
+        skill_levels: Array.isArray(form.skillLevels) ? form.skillLevels : [],
         latitude: geocodeResult.latitude,
         longitude: geocodeResult.longitude,
         geocoded_at: geocodeResult.geocoded_at,

@@ -5,14 +5,10 @@
       <div class="card space-y-3">
         <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Standings</h1>
         <p class="text-sm text-gray-600 dark:text-gray-300">Order is wins, then ties. Tournament staff can edit points by hand.</p>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <select v-model="filters.age" class="input-field">
             <option value="">All ages</option>
             <option v-for="age in ages" :key="age" :value="age">{{ age }}</option>
-          </select>
-          <select v-model="filters.level" class="input-field">
-            <option value="">All levels</option>
-            <option v-for="level in levels" :key="level" :value="level">{{ level }}</option>
           </select>
           <select v-model="filters.division" class="input-field">
             <option value="">All divisions</option>
@@ -97,18 +93,16 @@ const assignmentStore = useAssignmentStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const manage = useTournamentManageStore()
 const { assignmentCrumbs } = usePageBreadcrumbs()
-const filters = reactive({ age: '', level: '', division: '' })
+const filters = reactive({ age: '', division: '' })
 const openTeamId = ref(null)
 const openTeamName = ref('')
 
 const rows = computed(() => manage.standings.filter(row => row.status === 'registered'))
 const ages = computed(() => [...new Set(rows.value.map(row => row.age_group))])
-const levels = computed(() => [...new Set(rows.value.map(row => row.skill_level))])
 const divisionNames = computed(() => [...new Set(rows.value.map(row => row.division_name).filter(Boolean))])
 
 const filtered = computed(() => rows.value.filter(row => {
   if (filters.age && row.age_group !== filters.age) return false
-  if (filters.level && row.skill_level !== filters.level) return false
   if (filters.division && row.division_name !== filters.division) return false
   return true
 }))

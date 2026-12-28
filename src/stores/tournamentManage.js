@@ -5,8 +5,9 @@ import { useNotificationStore } from './notifications.js'
 
 export const divisionLabel = (division) => {
   if (!division) return ''
-  const base = `${division.age_group} ${division.skill_level}`.trim()
-  return division.division_name ? `${base} ${division.division_name}` : base
+  const age = division.age_group || ''
+  const name = (division.division_name || '').trim()
+  return name ? `${age} · ${name}` : age
 }
 
 export const useTournamentManageStore = defineStore('tournamentManage', () => {
@@ -26,7 +27,6 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
       .select('*')
       .eq('tournament_id', tournamentId)
       .order('age_group')
-      .order('skill_level')
       .order('division_name')
     if (error) {
       console.error('Error loading divisions:', error)
@@ -91,11 +91,10 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     return standings.value
   }
 
-  const addDivision = async (tournamentId, { ageGroup, skillLevel, divisionName = '' }) => {
+  const addDivision = async (tournamentId, { ageGroup, divisionName }) => {
     const { data, error } = await supabase.rpc('save_tournament_division', {
       p_tournament_id: tournamentId,
       p_age_group: ageGroup,
-      p_skill_level: skillLevel,
       p_division_name: divisionName
     })
     if (error) {

@@ -23,6 +23,28 @@
             <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.id">{{ sport.name }}</option>
           </select>
         </div>
+        <div v-if="resolvedKind === 'tournament'" class="space-y-3">
+          <div>
+            <p class="block text-sm font-medium mb-1">Age groups</p>
+            <p class="text-xs text-gray-500 mb-2">Choose the age groups this tournament wants to attract. Divisions are created later.</p>
+            <div class="max-h-36 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-600 p-2 grid grid-cols-2 gap-1" data-testid="tournament-age-groups">
+              <label v-for="age in ageOptions" :key="age" class="flex items-center gap-2 text-sm">
+                <input v-model="form.ageGroups" type="checkbox" :value="age" />
+                {{ age }}
+              </label>
+            </div>
+          </div>
+          <div>
+            <p class="block text-sm font-medium mb-1">Skill levels</p>
+            <p class="text-xs text-gray-500 mb-2">Choose the skill levels this tournament wants to attract.</p>
+            <div class="max-h-36 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-600 p-2 grid grid-cols-2 gap-1" data-testid="tournament-skill-levels">
+              <label v-for="level in levelOptions" :key="level" class="flex items-center gap-2 text-sm">
+                <input v-model="form.skillLevels" type="checkbox" :value="level" />
+                {{ level }}
+              </label>
+            </div>
+          </div>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-sm font-medium mb-1" for="tournament-start">Start date</label>
@@ -64,9 +86,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
+import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 import { isTraining } from '../utils/eventKind.js'
 import Breadcrumbs from './Breadcrumbs.vue'
 
@@ -94,8 +117,13 @@ const form = reactive({
   registration: '',
   details: '',
   published: true,
-  eventKind: 'tournament'
+  eventKind: 'tournament',
+  ageGroups: [],
+  skillLevels: []
 })
+const sportName = computed(() => teamStore.sports.find(sport => sport.id === form.sportId)?.name || '')
+const ageOptions = computed(() => form.ageGroups.reduce((options, age) => withCurrentValue(options, age), getSportAgeGroups(sportName.value)))
+const levelOptions = computed(() => form.skillLevels.reduce((options, level) => withCurrentValue(options, level), getSportLevels(sportName.value)))
 const save = async () => {
   saving.value = true
   form.eventKind = resolvedKind.value
@@ -118,5 +146,15 @@ onMounted(async () => {
   form.registration = props.tournament.registration || ''
   form.details = props.tournament.details || ''
   form.published = props.tournament.published !== false
+  form.ageGroups = [...(props.tournament.age_groups || [])]
+  form.skillLevels = [...(props.tournament.skill_levels || [])]
+})
+
+watch(() => form.sportId, (next, previous) => {
+  if (!previous || next === previous) return
+  const ages = getSportAgeGroups(sportName.value)
+  const levels = getSportLevels(sportName.value)
+  form.ageGroups = form.ageGroups.filter(age => ages.includes(age))
+  form.skillLevels = form.skillLevels.filter(level => levels.includes(level))
 })
 </script>

@@ -10,14 +10,10 @@
           </div>
           <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn btn-primary text-sm" @click="openEditor()">+ Add</button>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <select v-model="filters.age" class="input-field">
             <option value="">All ages</option>
             <option v-for="age in ages" :key="age" :value="age">{{ age }}</option>
-          </select>
-          <select v-model="filters.level" class="input-field">
-            <option value="">All levels</option>
-            <option v-for="level in levels" :key="level" :value="level">{{ level }}</option>
           </select>
           <select v-model="filters.division" class="input-field">
             <option value="">All divisions</option>
@@ -108,7 +104,7 @@ const assignmentStore = useAssignmentStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const manage = useTournamentManageStore()
 const { assignmentCrumbs } = usePageBreadcrumbs()
-const filters = reactive({ age: '', level: '', division: '', team: '' })
+const filters = reactive({ age: '', division: '', team: '' })
 const editorOpen = ref(false)
 const editingId = ref(null)
 const scoreEvent = ref(null)
@@ -132,7 +128,6 @@ const registered = computed(() => manage.registrations.filter(row => row.status 
 const assignedTeams = computed(() => registered.value.filter(row => row.division_id))
 const teamOptions = computed(() => registered.value.map(row => ({ id: row.team_id, name: row.teams?.name })))
 const ages = computed(() => [...new Set(manage.divisions.map(row => row.age_group))])
-const levels = computed(() => [...new Set(manage.divisions.map(row => row.skill_level))])
 
 const myTeamIds = computed(() => {
   if (assignmentStore.isTournamentStaff) return registered.value.map(row => row.team_id)
@@ -144,7 +139,6 @@ const myTeamIds = computed(() => {
 const visibleEvents = computed(() => manage.events.filter(event => {
   const division = event.tournament_divisions
   if (filters.age && division?.age_group !== filters.age) return false
-  if (filters.level && division?.skill_level !== filters.level) return false
   if (filters.division && event.division_id !== filters.division) return false
   if (filters.team && event.home_team_id !== filters.team && event.away_team_id !== filters.team) return false
   if (!assignmentStore.isTournamentStaff && event.event_type === 'game') {
