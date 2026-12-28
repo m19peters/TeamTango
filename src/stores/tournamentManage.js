@@ -1,0 +1,299 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import { supabase } from '../config/supabase.js'
+import { useNotificationStore } from './notifications.js'
+
+export const divisionLabel = (division) => {
+  if (!division) return ''
+  const base = `${division.age_group} ${division.skill_level}`.trim()
+  return division.division_name ? `${base} ${division.division_name}` : base
+}
+
+export const useTournamentManageStore = defineStore('tournamentManage', () => {
+  const divisions = ref([])
+  const registrations = ref([])
+  const events = ref([])
+  const standings = ref([])
+  const notificationStore = useNotificationStore()
+
+  const loadDivisions = async (tournamentId) => {
+    if (!tournamentId) {
+      divisions.value = []
+      return []
+    }
+    const { data, error } = await supabase
+      .from('tournament_divisions')
+      .select('*')
+      .eq('tournament_id', tournamentId)
+      .order('age_group')
+      .order('skill_level')
+      .order('division_name')
+    if (error) {
+      console.error('Error loading divisions:', error)
+      divisions.value = []
+      return []
+    }
+    divisions.value = data || []
+    return divisions.value
+  }
+
+  const loadRegistrations = async (tournamentId) => {
+    if (!tournamentId) {
+      registrations.value = []
+      return []
+    }
+    const { data, error } = await supabase
+      .from('tournament_registrations')
+      .select('*, teams(id, name, join_code, age_group, skill_level, city, state), tournament_divisions(*)')
+      .eq('tournament_id', tournamentId)
+      .order('created_at')
+    if (error) {
+      console.error('Error loading registrations:', error)
+      registrations.value = []
+      return []
+    }
+    registrations.value = data || []
+    return registrations.value
+  }
+
+  const loadEvents = async (tournamentId) => {
+    if (!tournamentId) {
+      events.value = []
+      return []
+    }
+    const { data, error } = await supabase
+      .from('tournament_events')
+      .select('*, tournament_divisions(*), home_team:teams!tournament_events_home_team_id_fkey(id, name), away_team:teams!tournament_events_away_team_id_fkey(id, name)')
+      .eq('tournament_id', tournamentId)
+      .order('event_date')
+      .order('event_time')
+    if (error) {
+      console.error('Error loading tournament events:', error)
+      events.value = []
+      return []
+    }
+    events.value = data || []
+    return events.value
+  }
+
+  const loadStandings = async (tournamentId) => {
+    if (!tournamentId) {
+      standings.value = []
+      return []
+    }
+    const { data, error } = await supabase.rpc('get_tournament_standings', { p_tournament_id: tournamentId })
+    if (error) {
+      console.error('Error loading standings:', error)
+      standings.value = []
+      return []
+    }
+    standings.value = data || []
+    return standings.value
+  }
+
+  const addDivision = async (tournamentId, { ageGroup, skillLevel, divisionName = '' }) => {
+    const { data, error } = await supabase.rpc('save_tournament_division', {
+      p_tournament_id: tournamentId,
+      p_age_group: ageGroup,
+      p_skill_level: skillLevel,
+      p_division_name: divisionName
+    })
+    if (error) {
+      notificationStore.error('Could Not Add Division', error.message)
+      return { error }
+    }
+    await loadDivisions(tournamentId)
+    return { data, error: null }
+  }
+
+  const splitDivision = async (tournamentId, divisionId, names) => {
+    const { error } = await supabase.rpc('split_tournament_division', {
+      p_division_id: divisionId,
+      p_names: names
+    })
+    if (error) {
+      notificationStore.error('Could Not Split Division', error.message)
+      return { error }
+    }
+    await loadDivisions(tournamentId)
+    return { error: null }
+  }
+
+  const removeDivision = async (tournamentId, divisionId) => {
+    const { error } = await supabase.rpc('delete_tournament_division', { p_division_id: divisionId })
+    if (error) {
+      notificationStore.error('Could Not Remove Division', error.message)
+      return { error }
+    }
+    await loadDivisions(tournamentId)
+    return { error: null }
+  }
+
+  const lookupTeam = async (tournamentId, query) => {
+    const { data, error } = await supabase.rpc('lookup_tournament_team', {
+      p_tournament_id: tournamentId,
+      p_query: query
+    })
+    if (error) {
+      notificationStore.error('Team Lookup Failed', error.message)
+      return { data: [], error }
+    }
+    return {
+      data: (data || []).map(row => ({
+        id: row.team_id,
+        name: row.team_name,
+        join_code: row.team_join_code,
+        age_group: row.team_age_group,
+        skill_level: row.team_skill_level,
+        city: row.team_city,
+        state: row.team_state
+      })),
+      error: null
+    }
+  }
+
+  const registerTeam = async (tournamentId, teamId, divisionId) => {
+    const { data, error } = await supabase.rpc('register_tournament_team', {
+      p_tournament_id: tournamentId,
+      p_team_id: teamId,
+      p_division_id: divisionId
+    })
+    if (error) {
+      notificationStore.error('Could Not Register Team', error.message)
+      return { error }
+    }
+    await loadRegistrations(tournamentId)
+    notificationStore.success('Team Registered', 'The team is in that division.')
+    return { data, error: null }
+  }
+
+  const withdrawTeam = async (tournamentId, teamId) => {
+    const { error } = await supabase.rpc('withdraw_tournament_team', {
+      p_tournament_id: tournamentId,
+      p_team_id: teamId
+    })
+    if (error) {
+      notificationStore.error('Could Not Withdraw Team', error.message)
+      return { error }
+    }
+    await Promise.all([loadRegistrations(tournamentId), loadEvents(tournamentId)])
+    notificationStore.success('Team Withdrawn', 'Future games for that team were removed.')
+    return { error: null }
+  }
+
+  const saveEvent = async (tournamentId, form, eventId = null) => {
+    const { data, error } = await supabase.rpc('save_tournament_event', {
+      p_tournament_id: tournamentId,
+      p_event_id: eventId,
+      p_event_type: form.eventType,
+      p_division_id: form.divisionId || null,
+      p_title: form.title || null,
+      p_date: form.date,
+      p_time: form.time || null,
+      p_duration_minutes: Number(form.durationMinutes) || 60,
+      p_location: form.location || null,
+      p_notes: form.notes || null,
+      p_home_team_id: form.homeTeamId || null,
+      p_away_team_id: form.awayTeamId || null
+    })
+    if (error) {
+      notificationStore.error('Could Not Save Event', error.message)
+      return { error }
+    }
+    await loadEvents(tournamentId)
+    const conflicts = data?.conflicts || []
+    if (conflicts.length) {
+      notificationStore.info(
+        'Schedule Conflict',
+        conflicts.map(row => `${row.team_name}: ${row.event_label}`).join('; ')
+      )
+    } else {
+      notificationStore.success('Event Saved', 'The tournament calendar is updated.')
+    }
+    return { data, error: null }
+  }
+
+  const removeEvent = async (tournamentId, eventId) => {
+    const { error } = await supabase.rpc('delete_tournament_event', { p_event_id: eventId })
+    if (error) {
+      notificationStore.error('Could Not Remove Event', error.message)
+      return { error }
+    }
+    await loadEvents(tournamentId)
+    return { error: null }
+  }
+
+  const recordOutcome = async (tournamentId, eventId, homeScore, awayScore) => {
+    const { error } = await supabase.rpc('record_tournament_outcome', {
+      p_event_id: eventId,
+      p_home_score: homeScore,
+      p_away_score: awayScore
+    })
+    if (error) {
+      notificationStore.error('Could Not Record Score', error.message)
+      return { error }
+    }
+    await Promise.all([loadEvents(tournamentId), loadStandings(tournamentId)])
+    notificationStore.success('Official Score Saved', 'Standings now use this score.')
+    return { error: null }
+  }
+
+  const updatePoints = async (tournamentId, registrationId, points) => {
+    const { error } = await supabase.rpc('update_tournament_points', {
+      p_registration_id: registrationId,
+      p_points: points
+    })
+    if (error) {
+      notificationStore.error('Could Not Update Points', error.message)
+      return { error }
+    }
+    await loadStandings(tournamentId)
+    return { error: null }
+  }
+
+  const ensureTeamThread = async (tournamentId, teamId) => {
+    const { data, error } = await supabase.rpc('ensure_tournament_team_thread', {
+      tournament_uuid: tournamentId,
+      team_uuid: teamId
+    })
+    if (error) {
+      notificationStore.error('Could Not Open Thread', error.message)
+      return { data: null, error }
+    }
+    return { data, error: null }
+  }
+
+  const checkConflicts = async (teamIds, date, time, ignoreEventId = null) => {
+    const { data, error } = await supabase.rpc('tournament_game_conflicts', {
+      p_team_ids: teamIds,
+      p_date: date,
+      p_time: time || null,
+      p_ignore_event_id: ignoreEventId
+    })
+    if (error) return []
+    return data || []
+  }
+
+  return {
+    divisions,
+    registrations,
+    events,
+    standings,
+    loadDivisions,
+    loadRegistrations,
+    loadEvents,
+    loadStandings,
+    addDivision,
+    splitDivision,
+    removeDivision,
+    lookupTeam,
+    registerTeam,
+    withdrawTeam,
+    saveEvent,
+    removeEvent,
+    recordOutcome,
+    updatePoints,
+    checkConflicts,
+    ensureTeamThread
+  }
+})

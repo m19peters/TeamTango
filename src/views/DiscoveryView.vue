@@ -162,7 +162,7 @@
                 class="btn btn-secondary text-sm"
                 @click="handleMessageButton(team)"
               >
-                Post to staff
+                {{ team.kind === 'tournament' ? 'Inquire' : 'Post to staff' }}
               </button>
             </div>
           </div>
@@ -191,7 +191,7 @@
                 class="btn btn-secondary text-sm"
                 @click="handleMessageButton(team)"
               >
-                Post to staff
+                {{ team.kind === 'tournament' ? 'Inquire' : 'Post to staff' }}
               </button>
             </div>
           </div>
