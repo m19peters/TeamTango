@@ -10,6 +10,18 @@ export const divisionLabel = (division) => {
   return name ? `${age} · ${name}` : age
 }
 
+export const GAME_TYPES = [
+  { value: 'preliminary', label: 'Preliminary' },
+  { value: 'quarterfinal', label: 'Quarterfinal' },
+  { value: 'semifinal', label: 'Semifinal' },
+  { value: 'final', label: 'Final' }
+]
+
+export const gameTypeLabel = (value) => {
+  const match = GAME_TYPES.find(row => row.value === value)
+  return match ? match.label : 'Preliminary'
+}
+
 export const useTournamentManageStore = defineStore('tournamentManage', () => {
   const divisions = ref([])
   const registrations = ref([])
@@ -223,7 +235,8 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
       p_location: form.location || null,
       p_notes: form.notes || null,
       p_home_team_id: form.homeTeamId || null,
-      p_away_team_id: form.awayTeamId || null
+      p_away_team_id: form.awayTeamId || null,
+      p_game_type: form.eventType === 'game' ? (form.gameType || 'preliminary') : null
     })
     if (error) {
       notificationStore.error('Could Not Save Event', error.message)
