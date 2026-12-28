@@ -1,6 +1,7 @@
 <template>
   <div class="relative">
     <input
+      ref="input"
       :value="modelValue"
       type="text"
       maxlength="200"
@@ -9,22 +10,30 @@
       :disabled="disabled"
       autocomplete="off"
       @input="onInput"
-      @focus="open = suggestions.length > 0"
+      @focus="onFocus"
+      @keydown.escape="closeList"
     />
     <p v-if="status" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ status }}</p>
-    <ul v-if="open && suggestions.length" class="absolute z-20 mt-1 w-full rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg max-h-56 overflow-y-auto">
-      <li v-for="suggestion in suggestions" :key="suggestion.placeId || suggestion.label">
-        <button type="button" class="w-full text-left px-3 py-2 hover:bg-gray-50 dark:hover:bg-slate-700" @click="choose(suggestion)">
-          <span class="block text-sm font-medium text-gray-900 dark:text-gray-100">{{ suggestion.name }}</span>
-          <span v-if="suggestion.detail" class="block text-xs text-gray-500 dark:text-gray-400">{{ suggestion.detail }}</span>
-        </button>
-      </li>
-    </ul>
+    <Teleport to="body">
+      <ul
+        v-if="open && suggestions.length"
+        ref="list"
+        class="fixed z-[10050] rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg max-h-56 overflow-y-auto"
+        :style="listStyle"
+      >
+        <li v-for="suggestion in suggestions" :key="suggestion.placeId || suggestion.label">
+          <button type="button" class="w-full text-left px-3 py-2 hover:bg-gray-50 dark:hover:bg-slate-700" @mousedown.prevent="choose(suggestion)">
+            <span class="block text-sm font-medium text-gray-900 dark:text-gray-100">{{ suggestion.name }}</span>
+            <span v-if="suggestion.detail" class="block text-xs text-gray-500 dark:text-gray-400">{{ suggestion.detail }}</span>
+          </button>
+        </li>
+      </ul>
+    </Teleport>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 
 const props = defineProps({
@@ -33,11 +42,43 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue'])
 
+const input = ref(null)
+const list = ref(null)
 const suggestions = ref([])
 const open = ref(false)
 const status = ref('')
+const listStyle = ref({})
 let timer = null
 let requestId = 0
+
+const closeList = () => {
+  open.value = false
+}
+
+const updateListPosition = () => {
+  const el = input.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const listHeight = list.value?.offsetHeight || 224
+  const spaceBelow = window.innerHeight - rect.bottom
+  const openUp = spaceBelow < listHeight + 8 && rect.top > spaceBelow
+  listStyle.value = {
+    top: openUp ? `${Math.round(rect.top - listHeight - 4)}px` : `${Math.round(rect.bottom + 4)}px`,
+    left: `${Math.round(rect.left)}px`,
+    width: `${Math.round(rect.width)}px`
+  }
+}
+
+const onFocus = () => {
+  if (!suggestions.value.length) return
+  open.value = true
+}
+
+const onDocumentPointerDown = (event) => {
+  if (!open.value) return
+  if (input.value?.contains(event.target) || list.value?.contains(event.target)) return
+  closeList()
+}
 
 const onInput = (event) => {
   const value = event.target.value
@@ -91,4 +132,25 @@ const choose = (suggestion) => {
   open.value = false
   status.value = ''
 }
+
+const onViewportChange = () => {
+  if (open.value) updateListPosition()
+}
+
+watch(open, async (isOpen) => {
+  if (!isOpen) return
+  await nextTick()
+  updateListPosition()
+})
+
+window.addEventListener('resize', onViewportChange)
+window.addEventListener('scroll', onViewportChange, true)
+document.addEventListener('pointerdown', onDocumentPointerDown)
+
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  window.removeEventListener('resize', onViewportChange)
+  window.removeEventListener('scroll', onViewportChange, true)
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+})
 </script>

@@ -60,16 +60,16 @@
         <template v-if="form.eventType === 'game'">
           <select v-model="form.homeTeamId" class="input-field" required>
             <option value="">Home team</option>
-            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ row.teams?.name }}</option>
+            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
           </select>
           <select v-model="form.awayTeamId" class="input-field" required>
             <option value="">Away team</option>
-            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ row.teams?.name }}</option>
+            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
           </select>
         </template>
         <input v-model="form.date" type="date" required class="input-field" />
         <input v-model="form.time" type="time" class="input-field" />
-        <input v-model="form.location" class="input-field" placeholder="Location" />
+        <LocationSearch v-model="form.location" />
         <p v-if="conflicts.length" class="text-sm text-amber-700">Conflict: {{ conflicts.map(row => `${row.team_name} already has ${row.event_label}`).join('; ') }}</p>
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary flex-1" @click="closeEditor">Cancel</button>
@@ -110,6 +110,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import LocationSearch from '../components/LocationSearch.vue'
 
 const assignmentStore = useAssignmentStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
@@ -139,6 +140,13 @@ const form = reactive({
 
 const registered = computed(() => manage.registrations.filter(row => row.status === 'registered'))
 const assignedTeams = computed(() => registered.value.filter(row => row.division_id))
+const teamOptionLabel = (row) => {
+  const name = row.teams?.name || 'Team'
+  const placement = row.tournament_divisions
+    ? divisionLabel(row.tournament_divisions)
+    : (row.age_group || '')
+  return placement ? `${name} · ${placement}` : name
+}
 const teamOptions = computed(() => registered.value.map(row => ({ id: row.team_id, name: row.teams?.name })))
 const ages = computed(() => [...new Set(manage.divisions.map(row => row.age_group))])
 
