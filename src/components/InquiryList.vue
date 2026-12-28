@@ -1,5 +1,5 @@
 <template>
-  <div class="card space-y-4" data-testid="inquiry-list">
+  <div ref="feedRoot" class="card space-y-4" data-testid="inquiry-list">
     <div>
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Inquiries</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">Staff-only posts about games and {{ inquiryNoun }}.</p>
@@ -21,7 +21,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
 
@@ -53,8 +54,18 @@ const removeReply = async (reply) => {
   await feedStore.deletePost(reply.id, reloadPosts)
 }
 
+const feedRoot = ref(null)
+const { settle } = useFeedTarget({
+  root: feedRoot,
+  matches: target => target.surface === 'home' && target.section === 'inquiries' && target.kind === props.kind && target.ownerId === props.ownerId,
+  reload: reloadPosts,
+  hasPost: target => feedStore.inquiries.some(post => post.id === target.postId)
+})
+
 const reload = async () => {
+  const token = feedStore.target?.token
   await feedStore.loadInquiries(props.kind, props.ownerId)
+  await settle(token)
   const ids = feedStore.inquiries.map(post => post.id)
   await feedStore.markRead('inquiry', [...ids, ...feedStore.descendantIds(ids)])
 }

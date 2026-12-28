@@ -60,6 +60,10 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useInboxNotificationStore } from '../stores/inboxNotifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
+import { useAssignmentStore } from '../stores/assignments.js'
+import { useFeedStore } from '../stores/feeds.js'
+import { useNotificationStore } from '../stores/notifications.js'
+import { supabase } from '../config/supabase.js'
 import FollowerSummaryModal from './FollowerSummaryModal.vue'
 
 const props = defineProps({
@@ -70,6 +74,72 @@ const emit = defineEmits(['close'])
 const router = useRouter()
 const inbox = useInboxNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
+const assignmentStore = useAssignmentStore()
+const feedStore = useFeedStore()
+const toastStore = useNotificationStore()
+let openRequest = 0
+
+const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff'])
+
+const assignmentRole = (kind, id) => {
+  if (kind === 'tournament') {
+    return viewingAsTeamStore.availableTournaments.some(item => item.id === id) ? assignmentStore.roleForTournament(id) : null
+  }
+  return viewingAsTeamStore.contextTeams.some(item => item.id === id) ? assignmentStore.roleForTeam(id) : null
+}
+
+const openPostNotification = async (item) => {
+  const request = ++openRequest
+  const payload = item.payload
+  const kind = payload.owner_kind || (item.tournament_id ? 'tournament' : 'team')
+  const ownerId = (kind === 'tournament' ? item.tournament_id : item.team_id) || payload.owner_id
+
+  const knownRole = kind === 'tournament' ? assignmentStore.roleForTournament(ownerId) : assignmentStore.roleForTeam(ownerId)
+  const needsAssignments = !assignmentStore.roles.length || (knownRole && !assignmentRole(kind, ownerId))
+  const [{ data: post, error }] = await Promise.all([
+    supabase.from('feed_posts').select('id, is_public, promotion_status').eq('id', payload.post_id).maybeSingle(),
+    needsAssignments ? assignmentStore.loadAll() : null
+  ])
+  if (request !== openRequest) return
+  if (!error && !post) {
+    toastStore.info('Post unavailable', 'That post is no longer available.')
+    return
+  }
+
+  const role = assignmentRole(kind, ownerId)
+  const staff = STAFF_ROLES.has(role)
+  const target = { kind, ownerId, postId: payload.post_id, replyId: payload.reply_id || null }
+
+  if (role && (item.kind !== 'inquiry' || staff)) {
+    let section = 'feed'
+    if (item.kind === 'inquiry') section = 'inquiries'
+    if (item.kind === 'promotion_request' && staff && post?.promotion_status === 'pending') section = 'promotions'
+    if (kind === 'tournament') {
+      viewingAsTeamStore.setViewingAsTeam(null)
+      viewingAsTeamStore.setViewingAsTournament(ownerId)
+    } else {
+      viewingAsTeamStore.setViewingAsTeam(ownerId)
+    }
+    feedStore.setTarget({ ...target, surface: 'home', section })
+    await router.push('/home')
+    if (router.currentRoute.value.path !== '/home') feedStore.clearTarget()
+    return
+  }
+
+  if (item.kind !== 'feed') {
+    await openFeedNotification(item)
+    return
+  }
+  if (post && !post.is_public) {
+    toastStore.info('Post unavailable', 'That post is no longer available.')
+    return
+  }
+  viewingAsTeamStore.setViewingAsTeam(null)
+  viewingAsTeamStore.setViewingAsTournament(null)
+  feedStore.setTarget({ ...target, surface: 'feed', section: 'feed' })
+  await router.push('/feed')
+  if (router.currentRoute.value.path !== '/feed') feedStore.clearTarget()
+}
 
 const openFeedNotification = async (item) => {
   if (item.kind === 'inquiry' || item.kind === 'promotion_request' || item.kind === 'promotion_result') {
@@ -113,6 +183,12 @@ const notificationTitle = (item) => {
 }
 
 const openItem = async (item) => {
+  if (['feed', 'inquiry', 'promotion_request', 'promotion_result'].includes(item.kind) && item.payload?.post_id) {
+    emit('close')
+    inbox.markRead(item.id)
+    await openPostNotification(item)
+    return
+  }
   await inbox.markRead(item.id)
   if (item.kind === 'message' || item.kind === 'feed' || item.kind === 'inquiry' || item.kind === 'promotion_request' || item.kind === 'promotion_result') {
     emit('close')
