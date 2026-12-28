@@ -10289,6 +10289,8 @@ CREATE TABLE IF NOT EXISTS public.tournament_events (
   away_team_id UUID REFERENCES public.teams(id) ON DELETE RESTRICT,
   home_score INTEGER CHECK (home_score IS NULL OR home_score >= 0),
   away_score INTEGER CHECK (away_score IS NULL OR away_score >= 0),
+  home_points INTEGER CHECK (home_points IS NULL OR home_points >= 0),
+  away_points INTEGER CHECK (away_points IS NULL OR away_points >= 0),
   outcome_post_id UUID,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -10297,6 +10299,9 @@ CREATE TABLE IF NOT EXISTS public.tournament_events (
     OR (event_type <> 'game' AND title IS NOT NULL AND length(btrim(title)) > 0 AND home_score IS NULL AND away_score IS NULL)
   )
 );
+
+ALTER TABLE public.tournament_events ADD COLUMN IF NOT EXISTS home_points INTEGER CHECK (home_points IS NULL OR home_points >= 0);
+ALTER TABLE public.tournament_events ADD COLUMN IF NOT EXISTS away_points INTEGER CHECK (away_points IS NULL OR away_points >= 0);
 
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS tournament_id UUID REFERENCES public.tournaments(id) ON DELETE SET NULL;
 ALTER TABLE public.team_games ADD COLUMN IF NOT EXISTS tournament_event_id UUID REFERENCES public.tournament_events(id) ON DELETE SET NULL;
@@ -11361,10 +11366,15 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.record_tournament_outcome(UUID, INTEGER, INTEGER);
+DROP FUNCTION IF EXISTS public.get_tournament_standings(UUID);
+
 CREATE OR REPLACE FUNCTION public.record_tournament_outcome(
   p_event_id UUID,
   p_home_score INTEGER,
-  p_away_score INTEGER
+  p_away_score INTEGER,
+  p_home_points INTEGER,
+  p_away_points INTEGER
 )
 RETURNS public.tournament_events
 LANGUAGE plpgsql
@@ -11389,9 +11399,16 @@ BEGIN
   IF p_home_score IS NULL OR p_away_score IS NULL OR p_home_score < 0 OR p_away_score < 0 THEN
     RAISE EXCEPTION 'Enter both scores.';
   END IF;
+  IF p_home_points IS NULL OR p_away_points IS NULL OR p_home_points < 0 OR p_away_points < 0 THEN
+    RAISE EXCEPTION 'Assign points for both teams.';
+  END IF;
 
   UPDATE public.tournament_events
-  SET home_score = p_home_score, away_score = p_away_score, updated_at = NOW()
+  SET home_score = p_home_score,
+      away_score = p_away_score,
+      home_points = p_home_points,
+      away_points = p_away_points,
+      updated_at = NOW()
   WHERE id = event_row.id
   RETURNING * INTO event_row;
 
@@ -11437,8 +11454,8 @@ RETURNS TABLE (
   wins INTEGER,
   losses INTEGER,
   ties INTEGER,
-  goals_for INTEGER,
-  goals_against INTEGER,
+  points_for INTEGER,
+  points_against INTEGER,
   points INTEGER
 )
 LANGUAGE sql
@@ -11473,7 +11490,10 @@ AS $$
       WHEN e.home_team_id = t.id THEN e.away_score
       WHEN e.away_team_id = t.id THEN e.home_score
       ELSE 0 END), 0)::INTEGER,
-    r.points
+    COALESCE(SUM(CASE
+      WHEN e.home_team_id = t.id THEN COALESCE(e.home_points, 0)
+      WHEN e.away_team_id = t.id THEN COALESCE(e.away_points, 0)
+      ELSE 0 END), 0)::INTEGER
   FROM public.tournament_registrations r
   LEFT JOIN public.tournament_divisions d ON d.id = r.division_id
   JOIN public.teams t ON t.id = r.team_id
@@ -11900,7 +11920,7 @@ REVOKE ALL ON FUNCTION public.lookup_tournament_team(UUID, TEXT) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament_event(UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_tournament_standings(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_my_open_tournaments() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) FROM PUBLIC, anon;
@@ -11920,7 +11940,7 @@ GRANT EXECUTE ON FUNCTION public.lookup_tournament_team(UUID, TEXT) TO authentic
 GRANT EXECUTE ON FUNCTION public.tournament_game_conflicts(UUID[], DATE, TIME, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_tournament_event(UUID, UUID, TEXT, UUID, TEXT, DATE, TIME, INTEGER, TEXT, TEXT, UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament_event(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_tournament_standings(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_open_tournaments() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_assignment_roles() TO authenticated;

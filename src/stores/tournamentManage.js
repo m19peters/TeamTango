@@ -252,11 +252,13 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     return { error: null }
   }
 
-  const recordOutcome = async (tournamentId, eventId, homeScore, awayScore) => {
+  const recordOutcome = async (tournamentId, eventId, homeScore, awayScore, homePoints, awayPoints) => {
     const { error } = await supabase.rpc('record_tournament_outcome', {
       p_event_id: eventId,
       p_home_score: homeScore,
-      p_away_score: awayScore
+      p_away_score: awayScore,
+      p_home_points: homePoints,
+      p_away_points: awayPoints
     })
     if (error) {
       notificationStore.error('Could Not Record Score', error.message)
@@ -264,19 +266,6 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     }
     await Promise.all([loadEvents(tournamentId), loadStandings(tournamentId)])
     notificationStore.success('Official Score Saved', 'Standings now use this score.')
-    return { error: null }
-  }
-
-  const updatePoints = async (tournamentId, registrationId, points) => {
-    const { error } = await supabase.rpc('update_tournament_points', {
-      p_registration_id: registrationId,
-      p_points: points
-    })
-    if (error) {
-      notificationStore.error('Could Not Update Points', error.message)
-      return { error }
-    }
-    await loadStandings(tournamentId)
     return { error: null }
   }
 
@@ -323,7 +312,6 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     saveEvent,
     removeEvent,
     recordOutcome,
-    updatePoints,
     checkConflicts,
     ensureTeamThread
   }

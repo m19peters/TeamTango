@@ -4,7 +4,7 @@
       <Breadcrumbs :parents="assignmentCrumbs" current="Standings" />
       <div class="card space-y-3">
         <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Standings</h1>
-        <p class="text-sm text-gray-600 dark:text-gray-300">Order is wins, then ties. Tournament staff can edit points by hand.</p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">Wins, losses, and ties come from recorded outcomes. Points are assigned when the score is recorded.</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <select v-model="filters.age" class="input-field">
             <option value="">All ages</option>
@@ -19,52 +19,35 @@
 
       <div v-for="group in grouped" :key="group.key" class="card space-y-3" data-testid="standings-division">
         <h2 class="font-semibold text-gray-900 dark:text-gray-100">{{ group.label }}</h2>
-        <div class="hidden md:block overflow-x-auto">
-          <table class="min-w-full text-sm">
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-sm" data-testid="standings-table">
             <thead>
-              <tr class="text-left text-gray-500">
-                <th class="py-2 pr-3">Team</th>
-                <th class="py-2 pr-3">W</th>
-                <th class="py-2 pr-3">L</th>
-                <th class="py-2 pr-3">T</th>
-                <th class="py-2 pr-3">GF</th>
-                <th class="py-2 pr-3">GA</th>
-                <th class="py-2 pr-3">Pts</th>
+              <tr class="text-left text-xs uppercase tracking-wide text-gray-500">
+                <th class="py-2 pr-3 font-medium">Team</th>
+                <th class="py-2 px-2 font-medium text-right">W</th>
+                <th class="py-2 px-2 font-medium text-right">L</th>
+                <th class="py-2 px-2 font-medium text-right">T</th>
+                <th class="py-2 px-2 font-medium text-right">PCT</th>
+                <th class="py-2 px-2 font-medium text-right">Pts</th>
+                <th class="py-2 px-2 font-medium text-right">PF</th>
+                <th class="py-2 pl-2 font-medium text-right">PA</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in group.rows" :key="row.registration_id" class="border-t border-gray-100 dark:border-slate-700">
                 <td class="py-2 pr-3">
-                  <button type="button" class="text-primary-700 dark:text-primary-300" @click="openTeam(row)">{{ row.team_name }}</button>
+                  <button type="button" class="text-left font-medium text-gray-900 dark:text-gray-100" @click="openTeam(row)">{{ row.team_name }}</button>
                 </td>
-                <td class="py-2 pr-3">{{ row.wins }}</td>
-                <td class="py-2 pr-3">{{ row.losses }}</td>
-                <td class="py-2 pr-3">{{ row.ties }}</td>
-                <td class="py-2 pr-3">{{ row.goals_for }}</td>
-                <td class="py-2 pr-3">{{ row.goals_against }}</td>
-                <td class="py-2 pr-3">
-                  <input
-                    v-if="assignmentStore.isTournamentStaff"
-                    class="input-field w-20"
-                    type="number"
-                    :value="row.points ?? ''"
-                    @change="savePoints(row, $event.target.value)"
-                  />
-                  <span v-else>{{ row.points ?? '—' }}</span>
-                </td>
+                <td class="py-2 px-2 text-right tabular-nums">{{ row.wins }}</td>
+                <td class="py-2 px-2 text-right tabular-nums">{{ row.losses }}</td>
+                <td class="py-2 px-2 text-right tabular-nums">{{ row.ties }}</td>
+                <td class="py-2 px-2 text-right tabular-nums">{{ pctLabel(row) }}</td>
+                <td class="py-2 px-2 text-right tabular-nums">{{ row.points ?? 0 }}</td>
+                <td class="py-2 px-2 text-right tabular-nums">{{ row.points_for }}</td>
+                <td class="py-2 pl-2 text-right tabular-nums">{{ row.points_against }}</td>
               </tr>
             </tbody>
           </table>
-        </div>
-        <div class="md:hidden space-y-2">
-          <div v-for="row in group.rows" :key="row.registration_id" class="rounded-lg bg-gray-50 dark:bg-slate-700 p-3">
-            <button type="button" class="font-medium text-primary-700 dark:text-primary-300" @click="openTeam(row)">{{ row.team_name }}</button>
-            <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.wins }}-{{ row.losses }}-{{ row.ties }} · GF {{ row.goals_for }} · GA {{ row.goals_against }}</p>
-            <label v-if="assignmentStore.isTournamentStaff" class="text-xs text-gray-500">Points
-              <input class="input-field mt-1" type="number" :value="row.points ?? ''" @change="savePoints(row, $event.target.value)" />
-            </label>
-            <p v-else class="text-sm">Points {{ row.points ?? '—' }}</p>
-          </div>
         </div>
       </div>
       <p v-if="!grouped.length" class="card text-sm text-gray-600 dark:text-gray-300">No registered teams in these filters.</p>
@@ -82,14 +65,12 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useAssignmentStore } from '../stores/assignments.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentManageStore, divisionLabel } from '../stores/tournamentManage.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import PublicTeamPageModal from '../components/PublicTeamPageModal.vue'
 
-const assignmentStore = useAssignmentStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const manage = useTournamentManageStore()
 const { assignmentCrumbs } = usePageBreadcrumbs()
@@ -107,6 +88,19 @@ const filtered = computed(() => rows.value.filter(row => {
   return true
 }))
 
+const gamesPlayed = (row) => Number(row.wins || 0) + Number(row.losses || 0) + Number(row.ties || 0)
+
+const pctValue = (row) => {
+  const games = gamesPlayed(row)
+  if (!games) return -1
+  return (Number(row.wins || 0) + Number(row.ties || 0) * 0.5) / games
+}
+
+const pctLabel = (row) => {
+  const value = pctValue(row)
+  return value < 0 ? '—' : value.toFixed(3)
+}
+
 const grouped = computed(() => {
   const groups = []
   for (const row of filtered.value) {
@@ -122,17 +116,23 @@ const grouped = computed(() => {
     }
     group.rows.push(row)
   }
+  for (const group of groups) {
+    group.rows.sort((left, right) => {
+      const pctDiff = pctValue(right) - pctValue(left)
+      if (pctDiff) return pctDiff
+      if (right.wins !== left.wins) return right.wins - left.wins
+      const leftDiff = Number(left.points_for || 0) - Number(left.points_against || 0)
+      const rightDiff = Number(right.points_for || 0) - Number(right.points_against || 0)
+      if (rightDiff !== leftDiff) return rightDiff - leftDiff
+      return String(left.team_name || '').localeCompare(String(right.team_name || ''))
+    })
+  }
   return groups
 })
 
 const reload = async () => {
   const id = viewingAsTeamStore.selectedTournamentId
   if (id) await manage.loadStandings(id)
-}
-
-const savePoints = async (row, value) => {
-  const points = value === '' ? null : Number(value)
-  await manage.updatePoints(viewingAsTeamStore.selectedTournamentId, row.registration_id, Number.isFinite(points) ? points : null)
 }
 
 const openTeam = (row) => {
