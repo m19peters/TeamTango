@@ -63,11 +63,11 @@
         <template v-if="form.eventType === 'game'">
           <select v-model="form.homeTeamId" class="input-field" required>
             <option value="">Home team</option>
-            <option v-for="row in registered" :key="row.team_id" :value="row.team_id">{{ row.teams?.name }}</option>
+            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ row.teams?.name }}</option>
           </select>
           <select v-model="form.awayTeamId" class="input-field" required>
             <option value="">Away team</option>
-            <option v-for="row in registered" :key="row.team_id" :value="row.team_id">{{ row.teams?.name }}</option>
+            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ row.teams?.name }}</option>
           </select>
         </template>
         <input v-model="form.date" type="date" required class="input-field" />
@@ -129,6 +129,7 @@ const form = reactive({
 })
 
 const registered = computed(() => manage.registrations.filter(row => row.status === 'registered'))
+const assignedTeams = computed(() => registered.value.filter(row => row.division_id))
 const teamOptions = computed(() => registered.value.map(row => ({ id: row.team_id, name: row.teams?.name })))
 const ages = computed(() => [...new Set(manage.divisions.map(row => row.age_group))])
 const levels = computed(() => [...new Set(manage.divisions.map(row => row.skill_level))])

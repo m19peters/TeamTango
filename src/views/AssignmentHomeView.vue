@@ -71,15 +71,15 @@
           />
 
           <div v-if="homeTab === 'inquiries' && assignmentStore.isTournamentStaff" class="space-y-3" data-testid="tournament-inquiry-register">
-            <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into one division.</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into an age group. The team's level stays visible so it can be placed in the right division later.</p>
             <InquiryList kind="tournament" :owner-id="tournament.id" event-kind="tournament" pre-registration-only />
             <div v-for="post in inquiryTeams" :key="post.id" class="card flex flex-col sm:flex-row sm:items-center gap-2">
-              <p class="text-sm flex-1">{{ post.teamName }}</p>
-              <select v-model="registerDivision[post.teamId]" class="input-field sm:w-48">
-                <option value="">Division</option>
-                <option v-for="division in manage.divisions" :key="division.id" :value="division.id">{{ divisionLabel(division) }}</option>
+              <p class="text-sm flex-1">{{ post.teamName }} · {{ post.ageGroup || 'Age not set' }} {{ post.skillLevel || '' }}</p>
+              <select v-model="registerAge[post.teamId]" class="input-field sm:w-40">
+                <option value="">Age group</option>
+                <option v-for="age in inquiryAgeChoices(post)" :key="age" :value="age">{{ age }}</option>
               </select>
-              <button type="button" class="btn btn-primary text-sm" :disabled="!registerDivision[post.teamId] || !manage.divisions.length" @click="registerInquiryTeam(post.teamId)">Register</button>
+              <button type="button" class="btn btn-primary text-sm" :disabled="!registerAge[post.teamId]" @click="registerInquiryTeam(post.teamId)">Register</button>
             </div>
           </div>
         </template>
@@ -337,7 +337,8 @@ import TournamentFeed from '../components/TournamentFeed.vue'
 import TournamentHomePanel from '../components/TournamentHomePanel.vue'
 import TournamentTeamThreads from '../components/TournamentTeamThreads.vue'
 import InquiryList from '../components/InquiryList.vue'
-import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
+import { useTournamentManageStore } from '../stores/tournamentManage.js'
+import { getSportAgeGroups } from '../data/sportOptions.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
@@ -354,7 +355,8 @@ const scheduleStore = useScheduleStore()
 const tournamentStore = useTournamentStore()
 const feedStore = useFeedStore()
 const manage = useTournamentManageStore()
-const registerDivision = reactive({})
+const registerAge = reactive({})
+const inquiryTeamDetails = ref({})
 
 const editTeam = ref(false)
 const editTournament = ref(false)
@@ -401,15 +403,50 @@ const inquiryTeams = computed(() => {
     const teamId = post.from_kind === 'team' ? post.from_id : (post.owner_kind === 'team' ? post.owner_id : null)
     const teamName = post.from_kind === 'team' ? post.from_name : post.owner_name
     if (!teamId || seen.has(teamId) || rows.some(row => row.teamId === teamId)) continue
-    rows.push({ id: post.id, teamId, teamName: teamName || 'Team' })
+    const details = inquiryTeamDetails.value[teamId] || {}
+    rows.push({
+      id: post.id,
+      teamId,
+      teamName: teamName || 'Team',
+      ageGroup: details.age_group || '',
+      skillLevel: details.skill_level || ''
+    })
   }
   return rows
 })
 
+const inquiryAgeChoices = (post) => {
+  const sportAges = getSportAgeGroups(tournament.value?.sports?.name || '')
+  return [...new Set([post.ageGroup, ...sportAges].filter(Boolean))]
+}
+
+const loadInquiryTeamDetails = async () => {
+  const ids = [...new Set(inquiryTeams.value.map(row => row.teamId))]
+  if (!ids.length) {
+    inquiryTeamDetails.value = {}
+    return
+  }
+  const { data, error } = await supabase
+    .from('teams')
+    .select('id, age_group, skill_level')
+    .in('id', ids)
+  if (error) {
+    console.error('Error loading inquiry teams:', error)
+    return
+  }
+  const next = {}
+  for (const row of data || []) next[row.id] = row
+  inquiryTeamDetails.value = next
+  for (const row of inquiryTeams.value) {
+    if (!registerAge[row.teamId]) registerAge[row.teamId] = row.ageGroup || next[row.teamId]?.age_group || ''
+  }
+}
+
 const inquiryTeamId = (post) => (post?.from_kind === 'team' ? post.from_id : (post?.owner_kind === 'team' ? post.owner_id : null))
 
 const registerInquiryTeam = async (teamId) => {
-  await manage.registerTeam(tournament.value.id, teamId, registerDivision[teamId])
+  const result = await manage.registerTeam(tournament.value.id, teamId, registerAge[teamId])
+  if (!result.error) await feedStore.loadTournamentFeed(tournament.value.id)
 }
 
 const scrollTabIntoView = async (tabId) => {
@@ -636,6 +673,9 @@ onMounted(async () => {
   })
 })
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], reload)
+watch(() => feedStore.inquiries.map(post => post.id).join(','), () => {
+  if (assignmentStore.currentKind === 'tournament') loadInquiryTeamDetails()
+})
 watch(() => feedStore.target?.token, async () => {
   const target = homeTarget()
   if (!target) return

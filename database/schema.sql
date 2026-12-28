@@ -10201,13 +10201,31 @@ CREATE TABLE IF NOT EXISTS public.tournament_registrations (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   tournament_id UUID REFERENCES public.tournaments(id) ON DELETE CASCADE NOT NULL,
   team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
-  division_id UUID REFERENCES public.tournament_divisions(id) ON DELETE RESTRICT NOT NULL,
+  age_group VARCHAR(40) NOT NULL,
+  division_id UUID REFERENCES public.tournament_divisions(id) ON DELETE RESTRICT,
   status VARCHAR(20) NOT NULL DEFAULT 'registered' CHECK (status IN ('registered', 'withdrawn')),
   points INTEGER,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   CONSTRAINT tournament_registrations_one_team UNIQUE (tournament_id, team_id)
 );
+
+ALTER TABLE public.tournament_registrations ADD COLUMN IF NOT EXISTS age_group VARCHAR(40);
+ALTER TABLE public.tournament_registrations ALTER COLUMN division_id DROP NOT NULL;
+
+UPDATE public.tournament_registrations r
+SET age_group = d.age_group
+FROM public.tournament_divisions d
+WHERE r.division_id = d.id
+  AND (r.age_group IS NULL OR btrim(r.age_group) = '');
+
+UPDATE public.tournament_registrations r
+SET age_group = t.age_group
+FROM public.teams t
+WHERE r.team_id = t.id
+  AND (r.age_group IS NULL OR btrim(r.age_group) = '');
+
+ALTER TABLE public.tournament_registrations ALTER COLUMN age_group SET NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.tournament_events (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -10551,7 +10569,184 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.register_tournament_team(UUID, UUID, UUID);
+
+CREATE OR REPLACE FUNCTION public.follow_registered_tournament_team(
+  p_tournament_id UUID,
+  p_team_id UUID
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  member_id UUID;
+BEGIN
+  FOR member_id IN
+    SELECT staff.user_id FROM public.team_staff staff WHERE staff.team_id = p_team_id
+    UNION
+    SELECT teams.user_id FROM public.teams WHERE teams.id = p_team_id AND teams.user_id IS NOT NULL
+    UNION
+    SELECT pu.user_id
+    FROM public.team_roster tr
+    JOIN public.player_users pu ON pu.player_id = tr.player_id
+    WHERE tr.team_id = p_team_id
+  LOOP
+    PERFORM public.ensure_assignment_follow(member_id, 'tournament', p_tournament_id);
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.unfollow_registered_tournament_team(
+  p_tournament_id UUID,
+  p_team_id UUID
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  member_id UUID;
+BEGIN
+  FOR member_id IN
+    SELECT staff.user_id FROM public.team_staff staff WHERE staff.team_id = p_team_id
+    UNION
+    SELECT teams.user_id FROM public.teams WHERE teams.id = p_team_id AND teams.user_id IS NOT NULL
+    UNION
+    SELECT pu.user_id
+    FROM public.team_roster tr
+    JOIN public.player_users pu ON pu.player_id = tr.player_id
+    WHERE tr.team_id = p_team_id
+  LOOP
+    PERFORM public.drop_assignment_follow_if_unassigned(member_id, 'tournament', p_tournament_id);
+  END LOOP;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.register_tournament_team(
+  p_tournament_id UUID,
+  p_team_id UUID,
+  p_age_group TEXT
+)
+RETURNS public.tournament_registrations
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  event_row public.tournaments%ROWTYPE;
+  team_row public.teams%ROWTYPE;
+  saved public.tournament_registrations%ROWTYPE;
+  age_text TEXT := btrim(COALESCE(p_age_group, ''));
+  was_registered BOOLEAN := FALSE;
+BEGIN
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can register a team.';
+  END IF;
+  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND OR event_row.event_kind <> 'tournament' THEN
+    RAISE EXCEPTION 'Teams register for a tournament.';
+  END IF;
+  IF age_text = '' THEN
+    RAISE EXCEPTION 'Choose an age group.';
+  END IF;
+  SELECT * INTO team_row FROM public.teams WHERE id = p_team_id AND active = TRUE AND listing_status = 'official';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Choose an official team.';
+  END IF;
+  IF event_row.sport_id IS NOT NULL AND team_row.sport_id IS DISTINCT FROM event_row.sport_id THEN
+    RAISE EXCEPTION 'That team plays a different sport.';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.tournament_registrations
+    WHERE tournament_id = p_tournament_id AND team_id = p_team_id AND status = 'registered'
+  ) INTO was_registered;
+
+  INSERT INTO public.tournament_registrations (tournament_id, team_id, age_group, division_id, status, updated_at)
+  VALUES (p_tournament_id, p_team_id, age_text, NULL, 'registered', NOW())
+  ON CONFLICT (tournament_id, team_id) DO UPDATE
+    SET age_group = EXCLUDED.age_group,
+        division_id = CASE
+          WHEN public.tournament_registrations.status = 'withdrawn' THEN NULL
+          ELSE public.tournament_registrations.division_id
+        END,
+        status = 'registered',
+        updated_at = NOW()
+  RETURNING * INTO saved;
+
+  PERFORM public.ensure_tournament_team_thread(p_tournament_id, p_team_id);
+  PERFORM public.follow_registered_tournament_team(p_tournament_id, p_team_id);
+
+  IF NOT was_registered THEN
+    INSERT INTO public.feed_posts (
+      owner_kind, owner_id, author_id, author_role, post_kind, body,
+      audience_players, audience_guardians, audience_staff, is_public, promotion_status
+    ) VALUES (
+      'tournament', p_tournament_id, auth.uid(), 'staff', 'feed',
+      team_row.name || ' is registered for ' || age_text || '.',
+      FALSE, FALSE, TRUE, TRUE, 'approved'
+    );
+  END IF;
+
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.set_tournament_registration_age(
+  p_tournament_id UUID,
+  p_team_id UUID,
+  p_age_group TEXT
+)
+RETURNS public.tournament_registrations
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.tournament_registrations%ROWTYPE;
+  division_row public.tournament_divisions%ROWTYPE;
+  age_text TEXT := btrim(COALESCE(p_age_group, ''));
+BEGIN
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can change a registration.';
+  END IF;
+  IF age_text = '' THEN
+    RAISE EXCEPTION 'Choose an age group.';
+  END IF;
+  SELECT * INTO saved FROM public.tournament_registrations
+  WHERE tournament_id = p_tournament_id AND team_id = p_team_id AND status = 'registered';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That team is not registered.';
+  END IF;
+  IF saved.division_id IS NOT NULL THEN
+    SELECT * INTO division_row FROM public.tournament_divisions WHERE id = saved.division_id;
+    IF division_row.age_group IS DISTINCT FROM age_text THEN
+      IF EXISTS (
+        SELECT 1 FROM public.tournament_events
+        WHERE tournament_id = p_tournament_id
+          AND event_type = 'game'
+          AND (home_team_id = p_team_id OR away_team_id = p_team_id)
+      ) THEN
+        RAISE EXCEPTION 'Move this team after its games are cleared, or keep the current age group.';
+      END IF;
+      saved.division_id := NULL;
+    END IF;
+  END IF;
+
+  UPDATE public.tournament_registrations
+  SET age_group = age_text,
+      division_id = saved.division_id,
+      updated_at = NOW()
+  WHERE id = saved.id
+  RETURNING * INTO saved;
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.assign_tournament_team_division(
   p_tournament_id UUID,
   p_team_id UUID,
   p_division_id UUID
@@ -10562,43 +10757,47 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
-  event_row public.tournaments%ROWTYPE;
-  division_row public.tournament_divisions%ROWTYPE;
-  team_row public.teams%ROWTYPE;
   saved public.tournament_registrations%ROWTYPE;
+  division_row public.tournament_divisions%ROWTYPE;
 BEGIN
   IF NOT public.is_tournament_staff(p_tournament_id) THEN
-    RAISE EXCEPTION 'Only tournament staff can register a team.';
+    RAISE EXCEPTION 'Only tournament staff can assign a division.';
   END IF;
-  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
-  IF NOT FOUND OR event_row.event_kind <> 'tournament' THEN
-    RAISE EXCEPTION 'Teams register for a tournament.';
+  SELECT * INTO saved FROM public.tournament_registrations
+  WHERE tournament_id = p_tournament_id AND team_id = p_team_id AND status = 'registered';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That team is not registered.';
   END IF;
-  IF NOT public.tournament_has_divisions(p_tournament_id) THEN
-    RAISE EXCEPTION 'Add a division before registering a team.';
+  IF EXISTS (
+    SELECT 1 FROM public.tournament_events
+    WHERE tournament_id = p_tournament_id
+      AND event_type = 'game'
+      AND (home_team_id = p_team_id OR away_team_id = p_team_id)
+  ) THEN
+    RAISE EXCEPTION 'This team already has a tournament game. Clear that game before moving the team.';
   END IF;
+
+  IF p_division_id IS NULL THEN
+    UPDATE public.tournament_registrations
+    SET division_id = NULL, updated_at = NOW()
+    WHERE id = saved.id
+    RETURNING * INTO saved;
+    RETURN saved;
+  END IF;
+
   SELECT * INTO division_row FROM public.tournament_divisions
   WHERE id = p_division_id AND tournament_id = p_tournament_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Choose a division on this tournament.';
   END IF;
-  SELECT * INTO team_row FROM public.teams WHERE id = p_team_id AND active = TRUE AND listing_status = 'official';
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Choose an official team.';
-  END IF;
-  IF event_row.sport_id IS NOT NULL AND team_row.sport_id IS DISTINCT FROM event_row.sport_id THEN
-    RAISE EXCEPTION 'That team plays a different sport.';
+  IF division_row.age_group IS DISTINCT FROM saved.age_group THEN
+    RAISE EXCEPTION 'Choose a division in this team''s age group.';
   END IF;
 
-  INSERT INTO public.tournament_registrations (tournament_id, team_id, division_id, status, updated_at)
-  VALUES (p_tournament_id, p_team_id, p_division_id, 'registered', NOW())
-  ON CONFLICT (tournament_id, team_id) DO UPDATE
-    SET division_id = EXCLUDED.division_id,
-        status = 'registered',
-        updated_at = NOW()
+  UPDATE public.tournament_registrations
+  SET division_id = p_division_id, updated_at = NOW()
+  WHERE id = saved.id
   RETURNING * INTO saved;
-
-  PERFORM public.ensure_tournament_team_thread(p_tournament_id, p_team_id);
   RETURN saved;
 END;
 $$;
@@ -10620,8 +10819,10 @@ BEGIN
   END IF;
 
   UPDATE public.tournament_registrations
-  SET status = 'withdrawn', updated_at = NOW()
+  SET status = 'withdrawn', division_id = NULL, updated_at = NOW()
   WHERE tournament_id = p_tournament_id AND team_id = p_team_id;
+
+  PERFORM public.unfollow_registered_tournament_team(p_tournament_id, p_team_id);
 
   FOR event_row IN
     SELECT * FROM public.tournament_events
@@ -11015,6 +11216,9 @@ BEGIN
     IF home_reg.id IS NULL OR away_reg.id IS NULL THEN
       RAISE EXCEPTION 'A tournament game needs two registered teams.';
     END IF;
+    IF home_reg.division_id IS NULL OR away_reg.division_id IS NULL THEN
+      RAISE EXCEPTION 'Assign both teams to a division before scheduling a game.';
+    END IF;
     IF home_reg.division_id IS DISTINCT FROM away_reg.division_id THEN
       RAISE EXCEPTION 'Both teams must be in the same division.';
     END IF;
@@ -11196,9 +11400,9 @@ AS $$
   SELECT
     r.id,
     d.id,
-    d.age_group::TEXT,
-    d.skill_level::TEXT,
-    d.division_name::TEXT,
+    r.age_group::TEXT,
+    COALESCE(d.skill_level, t.skill_level)::TEXT,
+    COALESCE(d.division_name, '')::TEXT,
     t.id,
     t.name::TEXT,
     r.status::TEXT,
@@ -11223,7 +11427,7 @@ AS $$
       ELSE 0 END), 0)::INTEGER,
     r.points
   FROM public.tournament_registrations r
-  JOIN public.tournament_divisions d ON d.id = r.division_id
+  LEFT JOIN public.tournament_divisions d ON d.id = r.division_id
   JOIN public.teams t ON t.id = r.team_id
   LEFT JOIN public.tournament_events e
     ON e.tournament_id = r.tournament_id
@@ -11235,7 +11439,7 @@ AS $$
     AND r.status = 'registered'
     AND public.can_open_tournament(p_tournament_id)
   GROUP BY r.id, d.id, t.id
-  ORDER BY d.age_group, d.skill_level, d.division_name, COALESCE(SUM(CASE
+  ORDER BY r.age_group, COALESCE(d.skill_level, t.skill_level), COALESCE(d.division_name, ''), COALESCE(SUM(CASE
       WHEN e.home_team_id = t.id AND e.home_score > e.away_score THEN 1
       WHEN e.away_team_id = t.id AND e.away_score > e.home_score THEN 1
       ELSE 0 END), 0) DESC,
@@ -11637,7 +11841,11 @@ REVOKE ALL ON FUNCTION public.can_open_tournament(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.save_tournament_division(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.split_tournament_division(UUID, TEXT[]) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_tournament_division(UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.register_tournament_team(UUID, UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.register_tournament_team(UUID, UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.set_tournament_registration_age(UUID, UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.assign_tournament_team_division(UUID, UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.follow_registered_tournament_team(UUID, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfollow_registered_tournament_team(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.withdraw_tournament_team(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.update_tournament_points(UUID, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.lookup_tournament_team(UUID, TEXT) FROM PUBLIC, anon;
@@ -11655,7 +11863,9 @@ GRANT EXECUTE ON FUNCTION public.can_open_tournament(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_tournament_division(UUID, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.split_tournament_division(UUID, TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_tournament_division(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.register_tournament_team(UUID, UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.register_tournament_team(UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_tournament_registration_age(UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.assign_tournament_team_division(UUID, UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.withdraw_tournament_team(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.update_tournament_points(UUID, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.lookup_tournament_team(UUID, TEXT) TO authenticated;
@@ -11669,3 +11879,145 @@ GRANT EXECUTE ON FUNCTION public.get_my_assignment_roles() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.tournament_has_divisions(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.user_belongs_to_tournament(user_uuid UUID, tournament_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.tournament_staff
+    WHERE tournament_id = tournament_uuid AND user_id = user_uuid
+  ) OR EXISTS (
+    SELECT 1 FROM public.tournaments
+    WHERE id = tournament_uuid AND user_id = user_uuid
+  ) OR public.is_registered_tournament_member(tournament_uuid, user_uuid);
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_team_staff_assignment_follow()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  tournament_row RECORD;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    PERFORM public.ensure_assignment_follow(NEW.user_id, 'team', NEW.team_id);
+    FOR tournament_row IN
+      SELECT tournament_id FROM public.tournament_registrations
+      WHERE team_id = NEW.team_id AND status = 'registered'
+    LOOP
+      PERFORM public.ensure_assignment_follow(NEW.user_id, 'tournament', tournament_row.tournament_id);
+    END LOOP;
+    RETURN NEW;
+  END IF;
+  PERFORM public.drop_assignment_follow_if_unassigned(OLD.user_id, 'team', OLD.team_id);
+  FOR tournament_row IN
+    SELECT tournament_id FROM public.tournament_registrations
+    WHERE team_id = OLD.team_id AND status = 'registered'
+  LOOP
+    PERFORM public.drop_assignment_follow_if_unassigned(OLD.user_id, 'tournament', tournament_row.tournament_id);
+  END LOOP;
+  RETURN OLD;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_player_link_assignment_follow()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  team_row RECORD;
+  tournament_row RECORD;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    FOR team_row IN
+      SELECT team_id FROM public.team_roster WHERE player_id = NEW.player_id
+    LOOP
+      PERFORM public.ensure_assignment_follow(NEW.user_id, 'team', team_row.team_id);
+      FOR tournament_row IN
+        SELECT tournament_id FROM public.tournament_registrations
+        WHERE team_id = team_row.team_id AND status = 'registered'
+      LOOP
+        PERFORM public.ensure_assignment_follow(NEW.user_id, 'tournament', tournament_row.tournament_id);
+      END LOOP;
+    END LOOP;
+    RETURN NEW;
+  END IF;
+
+  FOR team_row IN
+    SELECT team_id FROM public.team_roster WHERE player_id = OLD.player_id
+  LOOP
+    PERFORM public.drop_assignment_follow_if_unassigned(OLD.user_id, 'team', team_row.team_id);
+    FOR tournament_row IN
+      SELECT tournament_id FROM public.tournament_registrations
+      WHERE team_id = team_row.team_id AND status = 'registered'
+    LOOP
+      PERFORM public.drop_assignment_follow_if_unassigned(OLD.user_id, 'tournament', tournament_row.tournament_id);
+    END LOOP;
+  END LOOP;
+  RETURN OLD;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_roster_assignment_follow()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  link_row RECORD;
+  tournament_row RECORD;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    FOR link_row IN
+      SELECT user_id FROM public.player_users WHERE player_id = NEW.player_id
+    LOOP
+      PERFORM public.ensure_assignment_follow(link_row.user_id, 'team', NEW.team_id);
+      FOR tournament_row IN
+        SELECT tournament_id FROM public.tournament_registrations
+        WHERE team_id = NEW.team_id AND status = 'registered'
+      LOOP
+        PERFORM public.ensure_assignment_follow(link_row.user_id, 'tournament', tournament_row.tournament_id);
+      END LOOP;
+    END LOOP;
+    RETURN NEW;
+  END IF;
+
+  FOR link_row IN
+    SELECT user_id FROM public.player_users WHERE player_id = OLD.player_id
+  LOOP
+    PERFORM public.drop_assignment_follow_if_unassigned(link_row.user_id, 'team', OLD.team_id);
+    FOR tournament_row IN
+      SELECT tournament_id FROM public.tournament_registrations
+      WHERE team_id = OLD.team_id AND status = 'registered'
+    LOOP
+      PERFORM public.drop_assignment_follow_if_unassigned(link_row.user_id, 'tournament', tournament_row.tournament_id);
+    END LOOP;
+  END LOOP;
+  RETURN OLD;
+END;
+$$;
+
+INSERT INTO public.follows (user_id, target_kind, target_id, is_assignment)
+SELECT DISTINCT members.user_id, 'tournament', r.tournament_id, TRUE
+FROM public.tournament_registrations r
+JOIN (
+  SELECT team_id, user_id FROM public.team_staff
+  UNION
+  SELECT id, user_id FROM public.teams WHERE user_id IS NOT NULL
+  UNION
+  SELECT tr.team_id, pu.user_id
+  FROM public.team_roster tr
+  JOIN public.player_users pu ON pu.player_id = tr.player_id
+) members ON members.team_id = r.team_id
+WHERE r.status = 'registered'
+ON CONFLICT (user_id, target_kind, target_id)
+DO UPDATE SET is_assignment = TRUE;
