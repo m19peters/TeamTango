@@ -24,6 +24,17 @@
           </select>
         </div>
         <div v-if="resolvedKind === 'tournament'" class="space-y-3">
+          <div v-if="genderChoices.length === 1">
+            <p class="block text-sm font-medium mb-1">Gender</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="tournament-gender-fixed">{{ genderLabel(genderChoices[0]) }}</p>
+          </div>
+          <div v-else>
+            <label class="block text-sm font-medium mb-1" for="tournament-gender">Gender</label>
+            <select id="tournament-gender" v-model="form.gender" class="input-field" required data-testid="tournament-gender">
+              <option value="">Choose a gender</option>
+              <option v-for="gender in genderChoices" :key="gender" :value="gender">{{ genderLabel(gender) }}</option>
+            </select>
+          </div>
           <div>
             <p class="block text-sm font-medium mb-1">Age groups</p>
             <p class="text-xs text-gray-500 mb-2">Choose the age groups this tournament wants to attract. Divisions are created later.</p>
@@ -91,6 +102,7 @@ import { useTeamStore } from '../stores/teams.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 import { isTraining } from '../utils/eventKind.js'
+import { defaultTournamentGender, genderLabel, tournamentGenderChoices } from '../data/teamGender.js'
 import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
@@ -119,14 +131,17 @@ const form = reactive({
   published: true,
   eventKind: 'tournament',
   ageGroups: [],
-  skillLevels: []
+  skillLevels: [],
+  gender: ''
 })
 const sportName = computed(() => teamStore.sports.find(sport => sport.id === form.sportId)?.name || '')
 const ageOptions = computed(() => form.ageGroups.reduce((options, age) => withCurrentValue(options, age), getSportAgeGroups(sportName.value)))
 const levelOptions = computed(() => form.skillLevels.reduce((options, level) => withCurrentValue(options, level), getSportLevels(sportName.value)))
+const genderChoices = computed(() => tournamentGenderChoices(sportName.value))
 const save = async () => {
   saving.value = true
   form.eventKind = resolvedKind.value
+  if (resolvedKind.value === 'tournament' && genderChoices.value.length === 1) form.gender = genderChoices.value[0]
   const result = await tournamentStore.saveTournament(form, props.tournament?.id || null)
   saving.value = false
   if (!result.error) emit('saved', result.data)
@@ -148,6 +163,7 @@ onMounted(async () => {
   form.published = props.tournament.published !== false
   form.ageGroups = [...(props.tournament.age_groups || [])]
   form.skillLevels = [...(props.tournament.skill_levels || [])]
+  form.gender = props.tournament.gender || ''
 })
 
 watch(() => form.sportId, (next, previous) => {
@@ -156,5 +172,8 @@ watch(() => form.sportId, (next, previous) => {
   const levels = getSportLevels(sportName.value)
   form.ageGroups = form.ageGroups.filter(age => ages.includes(age))
   form.skillLevels = form.skillLevels.filter(level => levels.includes(level))
+  const choices = tournamentGenderChoices(sportName.value)
+  if (choices.length === 1) form.gender = choices[0]
+  else if (!choices.includes(form.gender)) form.gender = defaultTournamentGender(sportName.value)
 })
 </script>

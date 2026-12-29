@@ -4,7 +4,7 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 
-const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url, rankings_sport_id, rankings_age_group, rankings_skill_level, rankings_team_name'
+const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url, rankings_sport_id, rankings_age_group, rankings_gender, rankings_skill_level, rankings_team_name'
 
 export const useProfileStore = defineStore('profile', () => {
   const profile = ref(null)
@@ -109,13 +109,14 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
-  const saveRankingsDefault = async ({ sportId, ageGroup, skillLevel, teamName }) => {
+  const saveRankingsDefault = async ({ sportId, ageGroup, gender, skillLevel, teamName }) => {
     if (!authStore.user?.id) return { error: null }
     const { error } = await supabase
       .from('user_profiles')
       .update({
         rankings_sport_id: sportId || null,
         rankings_age_group: ageGroup || null,
+        rankings_gender: gender || null,
         rankings_skill_level: skillLevel || null,
         rankings_team_name: teamName || null
       })
@@ -129,6 +130,7 @@ export const useProfileStore = defineStore('profile', () => {
         ...profile.value,
         rankings_sport_id: sportId || null,
         rankings_age_group: ageGroup || null,
+        rankings_gender: gender || null,
         rankings_skill_level: skillLevel || null,
         rankings_team_name: teamName || null
       }

@@ -116,6 +116,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
       if (!userId) throw new Error('Sign in to manage tournaments')
       if (!form.name?.trim()) throw new Error(`${form.eventKind === 'training' ? 'Training' : 'Tournament'} name is required`)
       if (!form.startDate || !form.endDate) throw new Error('Start and end dates are required')
+      if (form.eventKind !== 'training' && !form.gender) throw new Error('Choose a tournament gender')
       if (form.endDate < form.startDate) throw new Error('End date must be on or after the start date')
 
       const city = form.city?.trim() || null
@@ -151,6 +152,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
         published: form.published !== false,
         age_groups: Array.isArray(form.ageGroups) ? form.ageGroups : [],
         skill_levels: Array.isArray(form.skillLevels) ? form.skillLevels : [],
+        gender: form.eventKind === 'training' ? null : (form.gender || null),
         latitude: geocodeResult.latitude,
         longitude: geocodeResult.longitude,
         geocoded_at: geocodeResult.geocoded_at,

@@ -24,7 +24,7 @@
             @click="startResolve(team)"
           >
             <span class="block font-medium text-gray-900 dark:text-gray-100">{{ team.name }}</span>
-            <span class="block text-xs text-gray-500">{{ [team.sport?.name, team.age_group, seasonLabel(team), 'Unofficial'].filter(Boolean).join(' · ') }}</span>
+            <span class="block text-xs text-gray-500">{{ [team.sport?.name, team.age_group, genderLabel(team.gender), seasonLabel(team), 'Unofficial'].filter(Boolean).join(' · ') }}</span>
           </button>
         </div>
 
@@ -64,7 +64,7 @@
             <label class="block text-sm font-medium mb-2" for="resolve-target">Existing official team</label>
             <select id="resolve-target" v-model="targetId" class="input-field" data-testid="resolve-target">
               <option disabled value="">Choose an official team</option>
-              <option v-for="team in officialChoices" :key="team.id" :value="team.id">{{ team.name }} · {{ team.age_group }} · {{ seasonLabel(team) }}</option>
+              <option v-for="team in officialChoices" :key="team.id" :value="team.id">{{ team.name }} · {{ team.age_group }} · {{ genderLabel(team.gender) }} · {{ seasonLabel(team) }}</option>
             </select>
             <p class="mt-2 text-xs text-gray-500">Games move onto the chosen team, and this unofficial team is retired.</p>
           </div>
@@ -102,6 +102,7 @@ import { supabase } from '../config/supabase.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { genderLabel, resolvedTeamGender } from '../data/teamGender.js'
 import { normalizeSportDetails } from '../data/sportDetailFields.js'
 import TeamEditorModal from './TeamEditorModal.vue'
 import Breadcrumbs from './Breadcrumbs.vue'
@@ -194,7 +195,8 @@ const finishResolve = async (payload) => {
     p_season: payload.season,
     p_season_year: Number(payload.seasonYear),
     p_sport_details: normalizeSportDetails(sportName, payload.sportDetails),
-    p_requires_guardian: payload.requiresGuardian !== false
+    p_requires_guardian: payload.requiresGuardian !== false,
+    p_gender: resolvedTeamGender(sportName, payload.gender) || null
   })
   saving.value = false
   if (error) {

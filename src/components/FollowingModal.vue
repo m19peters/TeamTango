@@ -92,6 +92,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useFollowStore } from '../stores/follows.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { genderLabel } from '../data/teamGender.js'
 import { eventKindLabel, isTraining } from '../utils/eventKind.js'
 import Breadcrumbs from './Breadcrumbs.vue'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
@@ -127,7 +128,7 @@ const teamItem = (team) => ({
   targetKind: 'team',
   name: team.name || 'Team',
   logoUrl: team.logo_url,
-  label: ['Team', team.sport?.name, team.age_group, seasonLabel(team), location(team)].filter(Boolean).join(', ')
+  label: ['Team', team.sport?.name, team.age_group, genderLabel(team.gender), seasonLabel(team), location(team)].filter(Boolean).join(', ')
 })
 
 const tournamentItem = (tournament) => ({
@@ -160,7 +161,7 @@ const load = async () => {
     const outside = followStore.follows.filter(row => !row.is_assignment && !followStore.belongsTo(row.target_kind, row.target_id))
     const idsFor = (kind) => outside.filter(row => row.target_kind === kind).map(row => row.target_id)
     const [teams, tournaments] = await Promise.all([
-      loadRows('teams', 'id, name, logo_url, age_group, season, season_year, city, state, sport:sports(name)', idsFor('team')),
+      loadRows('teams', 'id, name, logo_url, age_group, gender, season, season_year, city, state, sport:sports(name)', idsFor('team')),
       loadRows('tournaments', 'id, name, event_kind, start_date, city, state, sport:sports(name)', idsFor('tournament'))
     ])
     loaded.value = [...teams.map(teamItem), ...tournaments.map(tournamentItem)]

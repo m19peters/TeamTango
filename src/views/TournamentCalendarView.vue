@@ -119,6 +119,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { divisionLabel, GAME_TYPES, gameTypeLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { genderLabel } from '../data/teamGender.js'
 import LocationSearch from '../components/LocationSearch.vue'
 
 const assignmentStore = useAssignmentStore()
@@ -155,7 +156,9 @@ const teamOptionLabel = (row) => {
   const placement = row.tournament_divisions
     ? divisionLabel(row.tournament_divisions)
     : (row.age_group || '')
-  return placement ? `${name} · ${placement}` : name
+  const gender = genderLabel(row.teams?.gender)
+  const bits = [placement, gender].filter(Boolean)
+  return bits.length ? `${name} · ${bits.join(' · ')}` : name
 }
 const teamOptions = computed(() => registered.value.map(row => ({ id: row.team_id, name: row.teams?.name })))
 const ages = computed(() => [...new Set(manage.divisions.map(row => row.age_group))])

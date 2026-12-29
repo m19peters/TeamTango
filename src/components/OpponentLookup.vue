@@ -17,16 +17,28 @@
           @focus="openList"
         />
       </div>
-      <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 pb-2 shrink-0">
-        <input
-          v-model="allAges"
-          type="checkbox"
-          :disabled="disabled"
-          data-testid="opponent-all-ages"
-          @change="search"
-        />
-        All ages
-      </label>
+      <div class="flex flex-col gap-1 pb-2 shrink-0">
+        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input
+            v-model="allAges"
+            type="checkbox"
+            :disabled="disabled"
+            data-testid="opponent-all-ages"
+            @change="search"
+          />
+          All ages
+        </label>
+        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input
+            v-model="allGenders"
+            type="checkbox"
+            :disabled="disabled"
+            data-testid="opponent-all-genders"
+            @change="search"
+          />
+          All genders
+        </label>
+      </div>
     </div>
     <p v-if="selectedLabel" class="text-xs text-gray-600 dark:text-gray-300" data-testid="opponent-selected">
       {{ selectedLabel }}
@@ -92,6 +104,7 @@
 import { computed, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { genderLabel } from '../data/teamGender.js'
 
 const props = defineProps({
   teamId: { type: String, default: '' },
@@ -114,6 +127,7 @@ const emit = defineEmits([
 const suggestions = ref([])
 const open = ref(false)
 const allAges = ref(false)
+const allGenders = ref(false)
 let timer = null
 let requestId = 0
 
@@ -126,6 +140,7 @@ const selectedLabel = computed(() => {
 const suggestionDetail = (team) => {
   return [
     team.age_group,
+    genderLabel(team.gender),
     team.skill_level,
     seasonLabel(team),
     team.listing_status === 'unofficial' ? 'Unofficial' : 'Official'
@@ -141,7 +156,8 @@ const search = async () => {
   const { data, error } = await supabase.rpc('lookup_opponents', {
     p_team_id: props.teamId,
     p_query: props.query || '',
-    p_all_ages: allAges.value
+    p_all_ages: allAges.value,
+    p_all_genders: allGenders.value
   })
   if (current !== requestId) return
   if (error) {
@@ -180,6 +196,7 @@ const chooseCreate = () => {
 
 watch(() => props.teamId, () => {
   allAges.value = false
+  allGenders.value = false
   suggestions.value = []
 })
 </script>

@@ -15,12 +15,20 @@
       </button>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
       <div>
         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="browse-age">Age group</label>
         <select id="browse-age" v-model="browseAgeGroup" class="input-field" data-testid="browse-age-filter" @change="onFilterChange">
           <option value="">All ages</option>
           <option v-for="age in browseAgeGroups" :key="age" :value="age">{{ age }}</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="browse-gender">Gender</label>
+        <select id="browse-gender" v-model="browseGender" class="input-field" data-testid="browse-gender-filter" @change="onFilterChange">
+          <option value="">All genders</option>
+          <option value="boys">boys</option>
+          <option value="girls">girls</option>
         </select>
       </div>
       <div>
@@ -60,6 +68,7 @@
               <th class="py-2 pr-4 font-medium">Team</th>
               <th class="py-2 pr-4 font-medium">Followers</th>
               <th class="py-2 pr-4 font-medium">Age</th>
+              <th class="py-2 pr-4 font-medium">Gender</th>
               <th class="py-2 pr-4 font-medium">Level</th>
               <th class="py-2 pr-4 font-medium">Location</th>
               <th v-if="showFollow" class="py-2 font-medium">Follow</th>
@@ -108,6 +117,7 @@
               </td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200" data-testid="browse-follower-count">{{ followerLabel(team) }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</td>
+              <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ genderLabel(team.gender) || '—' }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.skill_level || '—' }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ locationLabel(team) }}</td>
               <td v-if="showFollow" class="py-3">
@@ -142,6 +152,7 @@
           </div>
           <p class="text-sm text-gray-700 dark:text-gray-200">{{ followerLabel(team) }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group || '—' }}</p>
+          <p class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(team.gender) || '—' }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level || '—' }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ locationLabel(team) }}</p>
         </article>
@@ -172,6 +183,7 @@ import { useRankingsStore } from '../stores/rankings.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
+import { genderLabel } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import FollowButton from './FollowButton.vue'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
@@ -193,6 +205,7 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 
 const browseSportId = ref('')
 const browseAgeGroup = ref('')
+const browseGender = ref('')
 const browseLevel = ref('')
 const browseName = ref('')
 const page = ref(1)
@@ -249,6 +262,7 @@ const applySavedDefault = () => {
     ? {
         sportId: profileStore.profile?.rankings_sport_id || '',
         ageGroup: profileStore.profile?.rankings_age_group || '',
+        gender: profileStore.profile?.rankings_gender || '',
         skillLevel: profileStore.profile?.rankings_skill_level || '',
         teamName: profileStore.profile?.rankings_team_name || ''
       }
@@ -260,6 +274,7 @@ const applySavedDefault = () => {
     browseSportId.value = sportChoices.value[0].id
   }
   browseAgeGroup.value = saved.ageGroup || ''
+  browseGender.value = saved.gender || ''
   browseLevel.value = saved.skillLevel || ''
   browseName.value = saved.teamName || ''
 }
@@ -268,6 +283,7 @@ const persistDefault = () => {
   const payload = {
     sportId: browseSportId.value,
     ageGroup: browseAgeGroup.value,
+    gender: browseGender.value,
     skillLevel: browseLevel.value,
     teamName: browseName.value.trim()
   }
@@ -286,6 +302,7 @@ const loadBrowse = async ({ quiet = false } = {}) => {
   await rankingsStore.loadBrowseTeams({
     sportId: browseSportId.value,
     ageGroup: browseAgeGroup.value,
+    gender: browseGender.value,
     skillLevel: browseLevel.value,
     teamName: browseName.value,
     quiet
@@ -308,6 +325,7 @@ const onNameInput = () => {
 const selectSport = async (sportId) => {
   browseSportId.value = sportId
   browseAgeGroup.value = ''
+  browseGender.value = ''
   browseLevel.value = ''
   browseName.value = ''
   await onFilterChange()
