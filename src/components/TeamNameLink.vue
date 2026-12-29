@@ -21,7 +21,7 @@
         <span class="min-w-0">
           <span class="block text-sm font-medium text-gray-900 dark:text-gray-100 break-words">{{ displayName }}</span>
           <span class="block text-xs text-gray-500" data-testid="team-name-popout-followers">{{ followerLabel }}</span>
-          <span class="block text-xs text-gray-500" data-testid="team-name-popout-rank">{{ rankLabel }}</span>
+          <span v-if="ratingLabel" class="block text-xs text-gray-500" data-testid="team-name-popout-mhr">{{ ratingLabel }}</span>
         </span>
       </span>
       <button
@@ -46,6 +46,7 @@
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
+import { sportDetailSummary } from '../data/sportDetailFields.js'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
 import UserAvatar from './UserAvatar.vue'
 
@@ -59,6 +60,7 @@ const { currentPageLabel } = usePageBreadcrumbs()
 const open = ref(false)
 const modalOpen = ref(false)
 const team = ref(null)
+const loaded = ref(false)
 const popoutEl = ref(null)
 const popoutStyle = ref({ left: '0px' })
 
@@ -68,23 +70,27 @@ const backLabel = computed(() => context?.backLabel || currentPageLabel.value ||
 const ancestors = computed(() => context?.ancestors || [])
 
 const followerLabel = computed(() => {
-  if (!team.value) return 'Loading...'
+  if (!loaded.value) return 'Loading...'
+  if (!team.value) return 'Followers unavailable'
   const count = Number(team.value.follower_count) || 0
   return count === 1 ? '1 follower' : `${count} followers`
 })
 
-const rankLabel = computed(() => {
+const ratingLabel = computed(() => {
   if (!team.value) return ''
-  return team.value.follower_rank ? `Rank ${team.value.follower_rank}` : 'Not ranked'
+  if (team.value.sport?.name !== 'Hockey') return ''
+  const summary = sportDetailSummary('Hockey', team.value.sport_details)
+  return summary[0] || 'No MHR'
 })
 
 const loadTeam = async () => {
   const { data, error } = await supabase
     .from('teams')
-    .select('id, name, logo_url, follower_count, follower_rank')
+    .select('id, name, logo_url, follower_count, sport_details, sport:sports(name)')
     .eq('id', props.teamId)
     .maybeSingle()
   if (!error) team.value = data
+  loaded.value = true
 }
 
 const toggle = async () => {
@@ -121,6 +127,7 @@ const closePopout = () => {
 
 watch(() => props.teamId, () => {
   team.value = null
+  loaded.value = false
   open.value = false
   modalOpen.value = false
 })
