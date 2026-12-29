@@ -14799,3 +14799,163 @@ BEGIN
   RETURN summary;
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Tournament Discover: matching teams in availability tiers
+-- ---------------------------------------------------------------------------
+
+CREATE INDEX IF NOT EXISTS idx_team_games_team_date ON public.team_games (team_id, date);
+CREATE INDEX IF NOT EXISTS idx_teams_discover_match ON public.teams (sport_id, age_group, skill_level)
+  WHERE active = TRUE AND status = 'Active' AND listing_status = 'official';
+
+DROP FUNCTION IF EXISTS public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT, TEXT);
+
+-- p_team_name is optional so callers that pass only the earlier arguments keep working.
+CREATE OR REPLACE FUNCTION public.discover_for_tournament(
+  p_tournament_id UUID,
+  p_age_group TEXT DEFAULT NULL,
+  p_skill_level TEXT DEFAULT NULL,
+  p_distance_miles DOUBLE PRECISION DEFAULT NULL,
+  p_availability TEXT DEFAULT NULL,
+  p_gender TEXT DEFAULT NULL,
+  p_team_name TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.tournaments%ROWTYPE;
+  team_rows JSONB := '[]'::JSONB;
+  types TEXT[];
+  gender_filter TEXT := NULLIF(p_gender, '');
+  availability_filter TEXT := NULLIF(p_availability, '');
+  age_filter TEXT := NULLIF(p_age_group, '');
+  level_filter TEXT := NULLIF(p_skill_level, '');
+  name_filter TEXT := NULLIF(lower(btrim(COALESCE(p_team_name, ''))), '');
+  advertised_ages TEXT[];
+  advertised_levels TEXT[];
+  max_miles DOUBLE PRECISION;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Discover requires a tournament staff assignment';
+  END IF;
+
+  SELECT * INTO viewing FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tournament not found';
+  END IF;
+  IF viewing.start_date IS NULL OR viewing.end_date IS NULL THEN
+    RETURN jsonb_build_object('teams', '[]'::JSONB);
+  END IF;
+
+  types := CASE
+    WHEN availability_filter = 'host' THEN ARRAY['available']
+    WHEN availability_filter = 'travel' THEN ARRAY['travel']
+    ELSE ARRAY['available', 'travel']
+  END;
+  advertised_ages := CASE WHEN cardinality(viewing.age_groups) > 0 THEN viewing.age_groups::TEXT[] END;
+  advertised_levels := CASE WHEN cardinality(viewing.skill_levels) > 0 THEN viewing.skill_levels::TEXT[] END;
+  max_miles := CASE WHEN viewing.latitude IS NOT NULL AND viewing.longitude IS NOT NULL THEN p_distance_miles END;
+
+  WITH candidates AS MATERIALIZED (
+    SELECT t.id, t.name,
+      public.discover_miles(
+        viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+        t.latitude::DOUBLE PRECISION, t.longitude::DOUBLE PRECISION
+      ) AS distance
+    FROM public.teams t
+    WHERE t.active = TRUE
+      AND t.status = 'Active'
+      AND t.listing_status = 'official'
+      AND t.user_id <> auth.uid()
+      AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
+      AND (advertised_ages IS NULL OR t.age_group = ANY (advertised_ages))
+      AND (advertised_levels IS NULL OR t.skill_level = ANY (advertised_levels))
+      AND (age_filter IS NULL OR t.age_group = age_filter)
+      AND (level_filter IS NULL OR t.skill_level = level_filter)
+      AND (gender_filter IS NULL OR public.mapped_team_gender(t.gender) = gender_filter)
+      AND (name_filter IS NULL OR strpos(lower(t.name), name_filter) > 0)
+  ),
+  ranked AS (
+    SELECT c.id, c.name, c.distance, tier.rank, tier.status
+    FROM candidates c
+    CROSS JOIN LATERAL (
+      SELECT
+        COALESCE(BOOL_OR(a.type = 'available'), FALSE) AS has_host,
+        COALESCE(BOOL_OR(a.type = 'travel'), FALSE) AS has_travel,
+        COALESCE(BOOL_OR(a.type = 'unavailable'), FALSE) AS has_unavailable
+      FROM public.team_availability a
+      WHERE a.team_id = c.id
+        AND a.date >= viewing.start_date
+        AND a.date <= viewing.end_date
+    ) slots
+    CROSS JOIN LATERAL (
+      SELECT
+        CASE WHEN slots.has_host OR slots.has_travel THEN 1
+             WHEN busy.scheduled OR slots.has_unavailable THEN 3
+             ELSE 2 END AS rank,
+        CASE WHEN slots.has_host OR slots.has_travel THEN 'available'
+             WHEN busy.scheduled THEN 'scheduled'
+             WHEN slots.has_unavailable THEN 'unavailable'
+             ELSE 'open' END AS status
+      FROM (
+        SELECT NOT (slots.has_host OR slots.has_travel) AND EXISTS (
+          SELECT 1 FROM public.team_games g
+          WHERE g.team_id = c.id
+            AND g.date >= viewing.start_date
+            AND g.date <= viewing.end_date
+        ) AS scheduled
+      ) busy
+    ) tier
+    WHERE (max_miles IS NULL OR (c.distance IS NOT NULL AND c.distance <= max_miles))
+      AND (
+        availability_filter IS NULL
+        OR (availability_filter = 'host' AND slots.has_host)
+        OR (availability_filter = 'travel' AND slots.has_travel)
+        OR (availability_filter = 'both' AND slots.has_host AND slots.has_travel)
+        OR (availability_filter NOT IN ('host', 'travel', 'both') AND tier.rank = 1)
+      )
+    ORDER BY tier.rank, c.distance ASC NULLS LAST, c.name, c.id
+    LIMIT 50
+  )
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', t.id, 'user_id', t.user_id, 'name', t.name, 'sport_id', t.sport_id,
+      'age_group', t.age_group, 'gender', t.gender, 'skill_level', t.skill_level,
+      'city', t.city, 'state', t.state, 'zip', t.zip, 'home_venue', t.home_venue,
+      'description', t.description, 'logo_url', t.logo_url, 'status', t.status, 'active', t.active,
+      'latitude', t.latitude, 'longitude', t.longitude, 'created_at', t.created_at, 'updated_at', t.updated_at,
+      'season', t.season, 'season_year', t.season_year,
+      'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
+      'distance', r.distance,
+      'availableDates', COALESCE(dates.available_dates, '[]'::JSONB),
+      'scheduleTier', r.rank,
+      'scheduleStatus', r.status
+    )
+    ORDER BY r.rank, r.distance ASC NULLS LAST, r.name, r.id
+  ), '[]'::JSONB)
+  INTO team_rows
+  FROM ranked r
+  JOIN public.teams t ON t.id = r.id
+  LEFT JOIN public.sports s ON s.id = t.sport_id
+  LEFT JOIN LATERAL (
+    SELECT jsonb_agg(jsonb_build_object('date', a.date, 'type', a.type) ORDER BY a.date) AS available_dates
+    FROM public.team_availability a
+    WHERE r.rank = 1
+      AND a.team_id = r.id
+      AND a.date >= viewing.start_date
+      AND a.date <= viewing.end_date
+      AND a.type = ANY (types)
+  ) dates ON TRUE;
+
+  RETURN jsonb_build_object('teams', team_rows);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT, TEXT) TO authenticated;
+NOTIFY pgrst, 'reload schema';
