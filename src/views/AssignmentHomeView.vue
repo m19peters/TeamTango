@@ -115,7 +115,7 @@
               <p v-if="genderLabel(team.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(team.gender) }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ seasonLabel(team) }}</p>
-              <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
+              <p v-if="ratingLabel" class="text-sm text-gray-600 dark:text-gray-300" data-testid="team-home-rating">{{ ratingLabel }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ assignmentStore.currentRole }}</p>
             </div>
             <button
@@ -348,7 +348,7 @@ import { getSportAgeGroups } from '../data/sportOptions.js'
 import { genderLabel, registrationGenderMismatch } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { eventKindLabel } from '../utils/eventKind.js'
-import { sportDetailSummary } from '../data/sportDetailFields.js'
+import { teamRatingLabel } from '../data/teamRating.js'
 import { supabase } from '../config/supabase.js'
 import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'
 
@@ -378,7 +378,10 @@ const opponentSidesByGameId = ref({})
 const opponentStatusById = ref({})
 
 const team = computed(() => viewingAsTeamStore.selectedTeam)
-const teamSportDetails = computed(() => sportDetailSummary(team.value?.sport?.name, team.value?.sport_details))
+const ratingLabel = computed(() => {
+  const live = rankingsStore.ownRanking
+  return teamRatingLabel(rankingReady.value && live && live.id === team.value?.id ? live.rating : team.value?.rating)
+})
 const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const currentStaff = computed(() => assignmentStore.currentKind === 'tournament' ? assignmentStore.tournamentStaff : assignmentStore.staff)
 const staffRoleOptions = computed(() => assignmentStore.currentKind === 'tournament' ? ['director', 'staff'] : ['manager', 'coach'])

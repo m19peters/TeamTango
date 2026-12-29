@@ -50,6 +50,26 @@
               </select>
             </div>
             <div>
+              <label class="block text-sm font-medium mb-1" for="team-rating">Rating</label>
+              <input
+                id="team-rating"
+                v-model="form.rating"
+                class="input-field"
+                type="number"
+                required
+                inputmode="decimal"
+                :min="TEAM_RATING_MIN"
+                :max="TEAM_RATING_MAX"
+                :step="TEAM_RATING_STEP"
+                :placeholder="TEAM_RATING_RANGE"
+                aria-describedby="team-rating-help"
+                :aria-invalid="!ratingValid"
+                data-testid="team-rating"
+              />
+              <p v-if="ratingValid" id="team-rating-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ratingHelp }}</p>
+              <p v-else id="team-rating-help" class="mt-1 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="team-rating-error">{{ TEAM_RATING_ERROR }}</p>
+            </div>
+            <div>
               <label class="block text-sm font-medium mb-1" for="team-phone">Phone</label>
               <input id="team-phone" v-model="form.phone" class="input-field" required />
             </div>
@@ -78,22 +98,6 @@
               <select id="team-season-year" v-model="form.seasonYear" class="input-field" required>
                 <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
               </select>
-            </div>
-          </div>
-          <div v-if="sportFields.length" class="space-y-3">
-            <div v-for="field in sportFields" :key="field.key">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1" :for="`sport-detail-${field.key}`">{{ field.label }}</label>
-              <input
-                :id="`sport-detail-${field.key}`"
-                v-model="form.sportDetails[field.key]"
-                class="input-field"
-                :type="field.type === 'number' ? 'number' : 'text'"
-                :min="field.min"
-                :max="field.max"
-                :step="field.step"
-                :placeholder="field.label"
-              />
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ field.description }}</p>
             </div>
           </div>
           <div>
@@ -127,7 +131,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
-import { getSportDetailFields } from '../data/sportDetailFields.js'
+import {
+  TEAM_RATING_ERROR,
+  TEAM_RATING_MAX,
+  TEAM_RATING_MIN,
+  TEAM_RATING_RANGE,
+  TEAM_RATING_STEP,
+  isValidTeamRating
+} from '../data/teamRating.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
 import { genderChoicesForSport, genderLabel, sportGender, sportSetsGender } from '../data/teamGender.js'
 import { supabase } from '../config/supabase.js'
@@ -171,7 +182,7 @@ const form = reactive({
   description: '',
   season: '',
   seasonYear: allowedSeasonYears()[0],
-  sportDetails: {},
+  rating: '',
   requiresGuardian: true,
   publicMessage: '',
   logo: null,
@@ -182,7 +193,12 @@ const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
 const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
 const levelOptions = computed(() => withCurrentValue(getSportLevels(form.sport), form.skillLevel))
 const genderOptions = computed(() => genderChoicesForSport(form.sport))
-const sportFields = computed(() => getSportDetailFields(form.sport))
+const ratingValid = computed(() => isValidTeamRating(form.rating))
+const ratingHelp = computed(() => (
+  props.team && props.team.listing_status !== 'unofficial' && props.team.rating == null
+    ? `Add a rating from ${TEAM_RATING_RANGE} to save this team.`
+    : `Rate your team from ${TEAM_RATING_RANGE}.`
+))
 const showPublicMessage = computed(() => Boolean(props.team) && !props.deferSave)
 
 const onSportChanged = () => {
@@ -191,11 +207,6 @@ const onSportChanged = () => {
   const fixedGender = sportGender(form.sport)
   if (fixedGender) form.gender = fixedGender
   else if (!genderChoicesForSport(form.sport).includes(form.gender)) form.gender = ''
-  const next = {}
-  for (const field of getSportDetailFields(form.sport)) {
-    if (form.sportDetails[field.key] != null) next[field.key] = form.sportDetails[field.key]
-  }
-  form.sportDetails = next
 }
 
 const onLogo = (event) => {
@@ -251,7 +262,7 @@ onMounted(async () => {
   form.description = props.team.description || ''
   form.season = props.team.season || ''
   form.seasonYear = props.team.season_year || allowedSeasonYears()[0]
-  form.sportDetails = { ...(props.team.sport_details || {}) }
+  form.rating = props.team.rating ?? ''
   form.requiresGuardian = props.team.requires_guardian !== false
   if (!showPublicMessage.value) return
   const { data, error } = await supabase.rpc('get_team_page_messages', { team_uuid: props.team.id })

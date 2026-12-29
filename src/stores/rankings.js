@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { storedGendersForMapped } from '../data/teamGender.js'
 
-// Public team fields, including the stored follower count and follower rank.
+// Public team fields, including the rating, follower count, and stored rank.
 const RANKING_TEAM_SELECT = `
   id,
   user_id,
@@ -19,6 +19,7 @@ const RANKING_TEAM_SELECT = `
   active,
   season,
   season_year,
+  rating,
   follower_count,
   follower_rank,
   listing_status,
@@ -48,6 +49,7 @@ export const useRankingsStore = defineStore('rankings', () => {
         .eq('status', 'Active')
         .eq('active', true)
         .eq('listing_status', 'official')
+        .not('follower_rank', 'is', null)
 
       if (sportId) {
         query = query.eq('sport_id', sportId)
@@ -73,6 +75,7 @@ export const useRankingsStore = defineStore('rankings', () => {
           .order('name', { ascending: true })
       } else {
         query = query
+          .order('rating', { ascending: false })
           .order('follower_count', { ascending: false })
           .order('name', { ascending: true })
       }
@@ -104,7 +107,7 @@ export const useRankingsStore = defineStore('rankings', () => {
 
     const { data, error: queryError } = await supabase
       .from('teams')
-      .select('id, name, sport_id, age_group, gender, status, active, follower_count, follower_rank')
+      .select('id, name, sport_id, age_group, gender, status, active, rating, follower_count, follower_rank')
       .eq('id', teamId)
       .maybeSingle()
 

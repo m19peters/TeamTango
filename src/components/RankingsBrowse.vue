@@ -66,6 +66,7 @@
             <tr class="text-left text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
               <th class="py-2 pr-4 font-medium">Rank</th>
               <th class="py-2 pr-4 font-medium">Team</th>
+              <th class="py-2 pr-4 font-medium">Rating</th>
               <th class="py-2 pr-4 font-medium">Followers</th>
               <th class="py-2 pr-4 font-medium">Age</th>
               <th class="py-2 pr-4 font-medium">Gender</th>
@@ -115,6 +116,7 @@
                   </div>
                 </div>
               </td>
+              <td class="py-3 pr-4 text-gray-900 dark:text-gray-100 font-medium" data-testid="browse-rating">{{ Number(team.rating) }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200" data-testid="browse-follower-count">{{ followerLabel(team) }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ team.age_group || '—' }}</td>
               <td class="py-3 pr-4 text-gray-700 dark:text-gray-200">{{ genderLabel(team.gender) || '—' }}</td>
@@ -146,11 +148,12 @@
               >
                 {{ team.name }}
               </a>
-              <p class="text-sm text-gray-600 dark:text-gray-300">Rank {{ team.follower_rank ?? '—' }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300" data-testid="browse-rank">Rank {{ team.follower_rank ?? '—' }}</p>
             </div>
             <FollowButton v-if="showFollow" kind="team" :target-id="team.id" />
           </div>
-          <p class="text-sm text-gray-700 dark:text-gray-200">{{ followerLabel(team) }}</p>
+          <p class="text-sm font-medium text-gray-900 dark:text-gray-100" data-testid="browse-rating">{{ teamRatingLabel(team.rating) }}</p>
+          <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="browse-follower-count">{{ followerLabel(team) }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group || '—' }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(team.gender) || '—' }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level || '—' }}</p>
@@ -185,6 +188,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { getSportAgeGroups, getSportLevels } from '../data/sportOptions.js'
 import { genderLabel } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { teamRatingLabel } from '../data/teamRating.js'
 import FollowButton from './FollowButton.vue'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
 

@@ -7,7 +7,7 @@ import { useMessagesStore } from './messages.js'
 import { geocodeAddress } from '../services/geocoding.js'
 import { skillDistance } from '../data/sportOptions.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
-import { normalizeSportDetails } from '../data/sportDetailFields.js'
+import { normalizeTeamRating } from '../data/teamRating.js'
 import { resolvedTeamGender, storedGendersForMapped } from '../data/teamGender.js'
 
 const PUBLIC_TEAM_COLUMNS = `
@@ -32,7 +32,7 @@ const PUBLIC_TEAM_COLUMNS = `
   geocoding_failed,
   season,
   season_year,
-  sport_details,
+  rating,
   join_code,
   requires_guardian,
   listing_status,
@@ -54,6 +54,7 @@ const MATCH_REQUEST_TEAM_SELECT = `
 export const useTeamStore = defineStore('teams', () => {
   // State
   const teams = ref([])
+  let teamsWriteVersion = 0
   const sports = ref([])
   const loading = ref(false)
   const selectedTeam = ref(null)
@@ -281,7 +282,7 @@ export const useTeamStore = defineStore('teams', () => {
         throw new Error('Gender is required')
       }
 
-      const sportDetails = normalizeSportDetails(teamData.sport, teamData.sportDetails)
+      const rating = normalizeTeamRating(teamData.rating)
 
       const newTeam = {
         user_id: authStore.user.id,
@@ -292,7 +293,7 @@ export const useTeamStore = defineStore('teams', () => {
         skill_level: teamData.skillLevel,
         season,
         season_year: seasonYear,
-        sport_details: sportDetails,
+        rating,
         phone: teamData.phone,
         city: teamData.city,
         state: teamData.state,
@@ -346,6 +347,7 @@ export const useTeamStore = defineStore('teams', () => {
       }
 
       // Add to local teams array
+      teamsWriteVersion += 1
       teams.value.push(data)
       
       notificationStore.success('Team Created! 🎉', `${teamData.name} has been successfully created.`)
@@ -420,7 +422,7 @@ export const useTeamStore = defineStore('teams', () => {
         throw new Error('Gender is required')
       }
 
-      const sportDetails = normalizeSportDetails(sportName, updateData.sportDetails)
+      const rating = normalizeTeamRating(updateData.rating)
 
       const dbUpdateData = {
         name: updateData.name,
@@ -430,7 +432,7 @@ export const useTeamStore = defineStore('teams', () => {
         skill_level: updateData.skillLevel,
         season,
         season_year: seasonYear,
-        sport_details: sportDetails,
+        rating,
         phone: updateData.phone,
         city: updateData.city,
         state: updateData.state,
@@ -463,6 +465,7 @@ export const useTeamStore = defineStore('teams', () => {
       data.venue_address = updateData.venueAddress
 
       // Update local teams array
+      teamsWriteVersion += 1
       const index = teams.value.findIndex(team => team.id === teamId)
       if (index !== -1) {
         teams.value[index] = data
@@ -492,6 +495,7 @@ export const useTeamStore = defineStore('teams', () => {
       if (error) throw error
 
       // Remove from local teams array (since we only show active teams)
+      teamsWriteVersion += 1
       teams.value = teams.value.filter(team => team.id !== teamId)
 
       notificationStore.success('Team Deactivated', 'Team has been deactivated and will no longer appear in searches.')
@@ -565,6 +569,7 @@ export const useTeamStore = defineStore('teams', () => {
   }
 
   const loadUserTeams = async () => {
+    const version = teamsWriteVersion
     try {
       loading.value = true
 
@@ -594,6 +599,8 @@ export const useTeamStore = defineStore('teams', () => {
       if (error) throw error
 
       const teamsWithPrivateFields = await attachOwnPrivateFields(data || [])
+      // A team saved while this load was running would be replaced by older data.
+      if (version !== teamsWriteVersion) return loadUserTeams()
       teams.value = teamsWithPrivateFields.map(team => ({
         ...team,
         // Add computed fields for the UI

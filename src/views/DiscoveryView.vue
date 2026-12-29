@@ -420,7 +420,7 @@ const resolveViewingTeam = async () => {
   }
   const { data, error } = await supabase
     .from('teams')
-    .select('id, user_id, name, sport_id, age_group, gender, skill_level, city, state, zip, home_venue, description, logo_url, status, active, latitude, longitude, geocoded_at, geocoding_failed, created_at, updated_at, season, season_year, sport_details, sports(name)')
+    .select('id, user_id, name, sport_id, age_group, gender, skill_level, city, state, zip, home_venue, description, logo_url, status, active, latitude, longitude, geocoded_at, geocoding_failed, created_at, updated_at, season, season_year, rating, sports(name)')
     .eq('id', viewingAsTeamStore.selectedTeamId)
     .maybeSingle()
   if (error) throw error

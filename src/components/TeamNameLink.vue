@@ -21,7 +21,7 @@
         <span class="min-w-0">
           <span class="block text-sm font-medium text-gray-900 dark:text-gray-100 break-words">{{ displayName }}</span>
           <span class="block text-xs text-gray-500" data-testid="team-name-popout-followers">{{ followerLabel }}</span>
-          <span v-if="ratingLabel" class="block text-xs text-gray-500" data-testid="team-name-popout-mhr">{{ ratingLabel }}</span>
+          <span v-if="ratingLabel" class="block text-xs text-gray-500" data-testid="team-name-popout-rating">{{ ratingLabel }}</span>
         </span>
       </span>
       <button
@@ -46,7 +46,7 @@
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
-import { sportDetailSummary } from '../data/sportDetailFields.js'
+import { teamRatingLabel } from '../data/teamRating.js'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
 import UserAvatar from './UserAvatar.vue'
 
@@ -78,15 +78,13 @@ const followerLabel = computed(() => {
 
 const ratingLabel = computed(() => {
   if (!team.value) return ''
-  if (team.value.sport?.name !== 'Hockey') return ''
-  const summary = sportDetailSummary('Hockey', team.value.sport_details)
-  return summary[0] || 'No MHR'
+  return teamRatingLabel(team.value.rating) || 'No rating'
 })
 
 const loadTeam = async () => {
   const { data, error } = await supabase
     .from('teams')
-    .select('id, name, logo_url, follower_count, sport_details, sport:sports(name)')
+    .select('id, name, logo_url, follower_count, rating')
     .eq('id', props.teamId)
     .maybeSingle()
   if (!error) team.value = data

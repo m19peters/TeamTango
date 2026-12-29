@@ -80,7 +80,7 @@ function personName(index) {
   }
 }
 
-function mhrFor(level, teamIndex, aIndex) {
+function ratingFor(level, teamIndex, aIndex) {
   if (level === 'AAA') return Number((94.6 + (teamIndex % 9) * 0.1).toFixed(1))
   if (level === 'AA') return Number((84.5 + (teamIndex % 11) * 0.1).toFixed(1))
   return 70 + (aIndex % 16)
@@ -173,7 +173,7 @@ async function upsertTeam(admin, hockeyId, managerId, spec, teamIndex, aIndex) {
     geocoding_failed: false,
     season: SEASON,
     season_year: SEASON_YEAR,
-    sport_details: { mhr: mhrFor(spec.level, teamIndex, aIndex) },
+    rating: ratingFor(spec.level, teamIndex, aIndex),
     requires_guardian: true,
     requires_guardian_confirmed: true
   }
