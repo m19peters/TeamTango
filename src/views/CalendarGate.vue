@@ -1,12 +1,12 @@
 <template>
-  <TournamentCalendarView v-if="assignmentStore.currentKind === 'tournament'" />
+  <TournamentCalendarView v-if="viewingAsTeamStore.currentKind === 'tournament'" />
   <CalendarView v-else />
 </template>
 
 <script setup>
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import CalendarView from './CalendarView.vue'
 import TournamentCalendarView from './TournamentCalendarView.vue'
 
-const assignmentStore = useAssignmentStore()
+const viewingAsTeamStore = useViewingAsTeamStore()
 </script>

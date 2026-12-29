@@ -89,7 +89,9 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useInboxNotificationStore } from '../stores/inboxNotifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
+import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
+import { loadMemberships } from '../stores/memberships.js'
 import { useFeedStore } from '../stores/feeds.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { supabase } from '../config/supabase.js'
@@ -108,7 +110,8 @@ const router = useRouter()
 const authStore = useAuthStore()
 const inbox = useInboxNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
+const tournamentMembership = useTournamentMembershipStore()
 const feedStore = useFeedStore()
 const toastStore = useNotificationStore()
 let openRequest = 0
@@ -117,9 +120,9 @@ const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff'])
 
 const assignmentRole = (kind, id) => {
   if (kind === 'tournament') {
-    return viewingAsTeamStore.availableTournaments.some(item => item.id === id) ? assignmentStore.roleForTournament(id) : null
+    return viewingAsTeamStore.availableTournaments.some(item => item.id === id) ? tournamentMembership.roleFor(id) : null
   }
-  return viewingAsTeamStore.contextTeams.some(item => item.id === id) ? assignmentStore.roleForTeam(id) : null
+  return viewingAsTeamStore.contextTeams.some(item => item.id === id) ? teamMembership.roleFor(id) : null
 }
 
 const openPostNotification = async (item) => {
@@ -129,11 +132,11 @@ const openPostNotification = async (item) => {
   const kind = payload.owner_kind || (item.tournament_id ? 'tournament' : 'team')
   const ownerId = (kind === 'tournament' ? item.tournament_id : item.team_id) || payload.owner_id
 
-  const knownRole = kind === 'tournament' ? assignmentStore.roleForTournament(ownerId) : assignmentStore.roleForTeam(ownerId)
-  const needsAssignments = !assignmentStore.roles.length || (knownRole && !assignmentRole(kind, ownerId))
+  const knownRole = kind === 'tournament' ? tournamentMembership.roleFor(ownerId) : teamMembership.roleFor(ownerId)
+  const needsMemberships = !teamMembership.loaded || !tournamentMembership.loaded || (knownRole && !assignmentRole(kind, ownerId))
   const [{ data: post, error }] = await Promise.all([
     supabase.from('feed_posts').select('id, is_public, promotion_status').eq('id', payload.post_id).maybeSingle(),
-    needsAssignments ? assignmentStore.loadAll() : null
+    needsMemberships ? loadMemberships() : null
   ])
   if (request !== openRequest || !isCurrent()) return
   if (!error && !post) {

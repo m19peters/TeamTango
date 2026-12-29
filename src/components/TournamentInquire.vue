@@ -12,7 +12,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useFeedStore } from '../stores/feeds.js'
 
@@ -20,7 +20,7 @@ const props = defineProps({
   tournamentId: { type: String, required: true }
 })
 
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
 const teamStore = useTeamStore()
 const feedStore = useFeedStore()
 const draft = ref('')
@@ -28,7 +28,7 @@ const saving = ref(false)
 const teamId = ref('')
 
 const staffTeams = computed(() => teamStore.userTeams.filter(team => {
-  const role = assignmentStore.roleForTeam(team.id)
+  const role = teamMembership.roleFor(team.id)
   return role === 'manager' || role === 'coach'
 }))
 

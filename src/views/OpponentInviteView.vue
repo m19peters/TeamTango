@@ -49,7 +49,7 @@
           </button>
         </form>
 
-        <router-link v-else to="/assignments" class="btn btn-secondary inline-flex">Go to assignments</router-link>
+        <router-link v-else to="/teams" class="btn btn-secondary inline-flex">Go to Teams</router-link>
       </div>
     </div>
   </div>
@@ -62,13 +62,13 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from '../stores/auth.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 
 const route = useRoute()
 const { homeCrumbs } = usePageBreadcrumbs()
 const router = useRouter()
 const authStore = useAuthStore()
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
 
 const loading = ref(true)
 const claiming = ref(false)
@@ -108,8 +108,8 @@ const claim = async () => {
     return
   }
   successMessage.value = 'Team claimed. Resolve it from Teams.'
-  await assignmentStore.loadAll()
-  router.push('/assignments')
+  await teamMembership.load()
+  router.push('/teams')
 }
 
 const submitAccount = async () => {

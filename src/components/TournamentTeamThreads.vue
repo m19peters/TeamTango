@@ -44,7 +44,8 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
+import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
 import { useFeedStore } from '../stores/feeds.js'
 import { useTournamentManageStore } from '../stores/tournamentManage.js'
 import Breadcrumbs from './Breadcrumbs.vue'
@@ -54,7 +55,8 @@ const props = defineProps({
   tournamentId: { type: String, required: true }
 })
 
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
+const tournamentMembership = useTournamentMembershipStore()
 const feedStore = useFeedStore()
 const manage = useTournamentManageStore()
 const openTeam = ref(null)
@@ -65,8 +67,8 @@ const STAFF = new Set(['manager', 'coach'])
 
 const visibleTeams = computed(() => manage.registrations.filter(row => {
   if (row.status !== 'registered') return false
-  if (assignmentStore.isTournamentStaff) return true
-  return STAFF.has(assignmentStore.roleForTeam(row.team_id))
+  if (tournamentMembership.isTournamentStaff) return true
+  return STAFF.has(teamMembership.roleFor(row.team_id))
 }))
 
 const threadPost = (teamId) => feedStore.inquiries.find(post => (

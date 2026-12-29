@@ -936,7 +936,7 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import LocationSearch from '../components/LocationSearch.vue'
 import OpponentLookup from '../components/OpponentLookup.vue'
 import { useProfileStore } from '../stores/profile.js'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { gameTypeLabel } from '../stores/tournamentManage.js'
 import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
 import { directionsUrl } from '../utils/mapsNavigation.js'
@@ -949,8 +949,8 @@ const notificationStore = useNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const profileStore = useProfileStore()
 const rosterStore = useRosterStore()
-const assignmentStore = useAssignmentStore()
-const canEditCalendar = computed(() => assignmentStore.isStaff)
+const teamMembership = useTeamMembershipStore()
+const canEditCalendar = computed(() => teamMembership.isStaff)
 
 const showAddAvailabilityModal = ref(false)
 const showGameModal = ref(false)
@@ -1860,7 +1860,7 @@ const formatDateShort = (dateStr) => {
 onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
   await profileStore.loadProfile()
-  await assignmentStore.loadAll()
+  await teamMembership.load()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   viewingAsTeamStore.validateSelection()

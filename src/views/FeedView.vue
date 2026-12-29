@@ -14,7 +14,7 @@
         >Following</button>
       </div>
       <p v-if="feedStore.loading" class="text-sm text-gray-600 dark:text-gray-300">Loading Feed...</p>
-      <p v-else-if="!publicItems.length" class="text-sm text-gray-600 dark:text-gray-300" data-testid="feed-empty">Nothing new from the assignments you follow.</p>
+      <p v-else-if="!publicItems.length" class="text-sm text-gray-600 dark:text-gray-300" data-testid="feed-empty">Nothing new from the teams and tournaments you follow.</p>
       <template v-for="item in publicItems" :key="`${item.item_kind}-${item.item_id}`">
         <FeedThread
           v-if="item.item_kind === 'post'"

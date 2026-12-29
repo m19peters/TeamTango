@@ -14197,3 +14197,605 @@ $$;
 
 REVOKE ALL ON FUNCTION public.ranking_groups(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.ranking_groups(UUID) TO anon, authenticated;
+
+-- Unpublished tournaments: the creator can read back a new row before staff exists,
+-- and other users cannot see the tournament or its posts until it is published.
+DROP POLICY IF EXISTS "Owners can view own tournaments" ON public.tournaments;
+CREATE POLICY "Owners can view own tournaments" ON public.tournaments
+  FOR SELECT USING (auth.uid() = user_id OR public.is_tournament_staff(id));
+
+DROP POLICY IF EXISTS "Owners can manage tournaments" ON public.tournaments;
+CREATE POLICY "Owners can manage tournaments" ON public.tournaments
+  FOR ALL USING (auth.uid() = user_id OR public.is_tournament_staff(id))
+  WITH CHECK (public.is_tournament_staff(id) OR auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users insert own outside follows" ON public.follows;
+CREATE POLICY "Users insert own outside follows" ON public.follows
+  FOR INSERT WITH CHECK (
+    user_id = auth.uid()
+    AND is_assignment = FALSE
+    AND (
+      target_kind <> 'team'
+      OR EXISTS (
+        SELECT 1 FROM public.teams
+        WHERE teams.id = target_id
+          AND teams.listing_status = 'official'
+          AND teams.active = TRUE
+      )
+    )
+    AND (
+      target_kind <> 'tournament'
+      OR EXISTS (SELECT 1 FROM public.tournaments WHERE tournaments.id = target_id)
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public.can_select_feed_post(post_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  post public.feed_posts%ROWTYPE;
+  reader UUID := auth.uid();
+  role TEXT;
+BEGIN
+  SELECT * INTO post FROM public.feed_posts WHERE id = post_uuid;
+  IF NOT FOUND THEN
+    RETURN FALSE;
+  END IF;
+
+  WHILE post.parent_id IS NOT NULL LOOP
+    SELECT * INTO post FROM public.feed_posts WHERE id = post.parent_id;
+    IF NOT FOUND THEN
+      RETURN FALSE;
+    END IF;
+  END LOOP;
+
+  IF post.post_kind = 'inquiry' THEN
+    IF reader IS NULL THEN
+      RETURN FALSE;
+    END IF;
+    IF post.author_id = reader THEN
+      RETURN TRUE;
+    END IF;
+    IF post.owner_kind = 'team' AND public.is_team_staff(post.owner_id) THEN
+      RETURN TRUE;
+    END IF;
+    IF post.owner_kind = 'tournament' AND public.is_tournament_staff(post.owner_id) THEN
+      RETURN TRUE;
+    END IF;
+    IF post.from_kind = 'team' AND public.is_team_staff(post.from_id) THEN
+      RETURN TRUE;
+    END IF;
+    IF post.from_kind = 'tournament' AND public.is_tournament_staff(post.from_id) THEN
+      RETURN TRUE;
+    END IF;
+    RETURN FALSE;
+  END IF;
+
+  IF post.owner_kind = 'tournament' THEN
+    IF reader IS NULL THEN
+      RETURN FALSE;
+    END IF;
+    IF post.is_public THEN
+      RETURN public.can_open_tournament(post.owner_id);
+    END IF;
+    RETURN public.is_tournament_staff(post.owner_id)
+      OR public.registered_tournament_role(post.owner_id, reader) IN ('manager', 'coach');
+  END IF;
+
+  IF post.is_public AND public.team_is_publicly_listed(post.owner_id) THEN
+    RETURN TRUE;
+  END IF;
+
+  IF reader IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  IF post.author_id = reader THEN
+    RETURN TRUE;
+  END IF;
+
+  role := public.team_feed_role(post.owner_id, reader);
+  IF role = 'staff' THEN
+    RETURN TRUE;
+  END IF;
+  IF role = 'guardian' AND (post.audience_guardians OR post.is_public) THEN
+    RETURN TRUE;
+  END IF;
+  IF role = 'player' AND (post.audience_players OR post.is_public) THEN
+    RETURN TRUE;
+  END IF;
+
+  RETURN FALSE;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_for_you_feed()
+RETURNS TABLE (
+  item_kind TEXT,
+  item_id UUID,
+  owner_kind TEXT,
+  owner_id UUID,
+  owner_name TEXT,
+  author_name TEXT,
+  body TEXT,
+  created_at TIMESTAMPTZ,
+  payload JSONB
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to open Feed.';
+  END IF;
+
+  RETURN QUERY
+  SELECT *
+  FROM (
+    SELECT
+      'post'::TEXT AS item_kind,
+      post.id AS item_id,
+      post.owner_kind::TEXT,
+      post.owner_id,
+      CASE
+        WHEN post.owner_kind = 'team' THEN teams.name
+        ELSE tournaments.name
+      END::TEXT AS owner_name,
+      CASE
+        WHEN post.team_game_id IS NOT NULL THEN COALESCE(teams.name, 'TeamTango user')
+        ELSE COALESCE(public.user_display_name(post.author_id), 'TeamTango user')
+      END::TEXT AS author_name,
+      post.body::TEXT,
+      post.created_at,
+      jsonb_build_object(
+        'author_role', post.author_role,
+        'is_public', post.is_public,
+        'team_game_id', post.team_game_id,
+        'audience_players', post.audience_players,
+        'audience_guardians', post.audience_guardians,
+        'audience_staff', post.audience_staff,
+        'reaction_up', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'up'),
+        'reaction_down', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'down'),
+        'reaction_heart', (SELECT COUNT(*) FROM public.feed_reactions r WHERE r.post_id = post.id AND r.emoji = 'heart'),
+        'my_reaction_up', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'up'),
+        'my_reaction_down', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'down'),
+        'my_reaction_heart', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart'),
+        'reply_count', (SELECT COUNT(*) FROM public.feed_posts reply WHERE reply.parent_id = post.id),
+        'author_id', post.author_id,
+        'author_avatar_url', public.user_avatar_url(post.author_id),
+        'owner_avatar_url', CASE WHEN post.owner_kind = 'team' THEN teams.logo_url ELSE NULL END
+      ) AS payload
+    FROM public.feed_posts post
+    LEFT JOIN public.teams ON post.owner_kind = 'team' AND teams.id = post.owner_id
+    LEFT JOIN public.tournaments ON post.owner_kind = 'tournament' AND tournaments.id = post.owner_id
+    JOIN public.follows
+      ON follows.user_id = auth.uid()
+     AND follows.target_kind = post.owner_kind
+     AND follows.target_id = post.owner_id
+    WHERE post.post_kind = 'feed'
+      AND post.parent_id IS NULL
+      AND post.is_public = TRUE
+      AND (
+        (post.owner_kind = 'tournament' AND public.can_open_tournament(post.owner_id))
+        OR public.team_is_publicly_listed(post.owner_id)
+      )
+
+    UNION ALL
+
+    SELECT
+      'score'::TEXT,
+      games.id,
+      'team'::TEXT,
+      games.team_id,
+      teams.name::TEXT,
+      teams.name::TEXT,
+      (COALESCE(games.opponent_name, 'Opponent') || ': ' ||
+        COALESCE(games.team_score::TEXT, '-') || '-' || COALESCE(games.opponent_score::TEXT, '-') ||
+        COALESCE(' · ' || games.outcome, ''))::TEXT,
+      COALESCE(games.updated_at, games.created_at),
+      jsonb_build_object(
+        'opponent_name', games.opponent_name,
+        'team_score', games.team_score,
+        'opponent_score', games.opponent_score,
+        'outcome', games.outcome,
+        'date', games.date,
+        'location', games.location
+      )
+    FROM public.team_games games
+    JOIN public.teams ON teams.id = games.team_id
+    JOIN public.follows
+      ON follows.user_id = auth.uid()
+     AND follows.target_kind = 'team'
+     AND follows.target_id = games.team_id
+    WHERE games.event_type = 'game'
+      AND (games.outcome IS NOT NULL OR games.team_score IS NOT NULL OR games.opponent_score IS NOT NULL)
+      AND public.team_is_publicly_listed(games.team_id)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.feed_posts outcome_post
+        WHERE outcome_post.team_game_id = games.id
+          AND outcome_post.parent_id IS NULL
+          AND outcome_post.is_public = TRUE
+      )
+
+    UNION ALL
+
+    SELECT
+      'availability'::TEXT,
+      slots.id,
+      'team'::TEXT,
+      slots.team_id,
+      teams.name::TEXT,
+      teams.name::TEXT,
+      (slots.date::TEXT || ' · ' || CASE WHEN slots.type = 'travel' THEN 'Available to Travel' ELSE 'Available to Host' END)::TEXT,
+      slots.created_at,
+      jsonb_build_object(
+        'date', slots.date,
+        'type', slots.type,
+        'time', slots.time,
+        'all_day', slots.all_day,
+        'notes', slots.notes
+      )
+    FROM public.team_availability slots
+    JOIN public.teams ON teams.id = slots.team_id
+    JOIN public.follows
+      ON follows.user_id = auth.uid()
+     AND follows.target_kind = 'team'
+     AND follows.target_id = slots.team_id
+    WHERE slots.type IN ('available', 'travel')
+      AND slots.date >= CURRENT_DATE
+      AND public.team_is_publicly_listed(slots.team_id)
+  ) items
+  ORDER BY items.created_at DESC
+  LIMIT 200;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.notify_feed_audience(post public.feed_posts)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  team_name TEXT;
+  tournament_name TEXT;
+  author_name TEXT;
+BEGIN
+  author_name := COALESCE(public.user_display_name(post.author_id), 'TeamTango user');
+
+  IF post.post_kind = 'inquiry' THEN
+    IF post.owner_kind = 'team' THEN
+      SELECT name INTO team_name FROM public.teams WHERE id = post.owner_id;
+      INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+      SELECT staff.user_id,
+             'inquiry',
+             'Staff inquiry for ' || COALESCE(team_name, 'your team'),
+             left(public.feed_body_plain(post.body), 140),
+             post.owner_id,
+             jsonb_build_object(
+               'post_id', post.id,
+               'owner_kind', post.owner_kind,
+               'owner_id', post.owner_id,
+               'from_kind', post.from_kind,
+               'from_id', post.from_id
+             )
+      FROM public.team_staff staff
+      WHERE staff.team_id = post.owner_id
+        AND staff.user_id IS DISTINCT FROM post.author_id;
+    ELSE
+      SELECT name INTO tournament_name FROM public.tournaments WHERE id = post.owner_id;
+      INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+      SELECT staff.user_id,
+             'inquiry',
+             'Staff inquiry for ' || COALESCE(tournament_name, 'your tournament'),
+             left(public.feed_body_plain(post.body), 140),
+             post.owner_id,
+             jsonb_build_object(
+               'post_id', post.id,
+               'owner_kind', post.owner_kind,
+               'owner_id', post.owner_id,
+               'from_kind', post.from_kind,
+               'from_id', post.from_id
+             )
+      FROM public.tournament_staff staff
+      WHERE staff.tournament_id = post.owner_id
+        AND staff.user_id IS DISTINCT FROM post.author_id;
+    END IF;
+    RETURN;
+  END IF;
+
+  IF post.owner_kind = 'tournament' THEN
+    SELECT name INTO tournament_name FROM public.tournaments WHERE id = post.owner_id;
+    INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+    SELECT DISTINCT follows.user_id,
+           'feed',
+           COALESCE(tournament_name, 'A tournament') || ' posted',
+           left(public.feed_body_plain(post.body), 140),
+           post.owner_id,
+           jsonb_build_object(
+             'post_id', post.id,
+             'owner_kind', 'tournament',
+             'owner_id', post.owner_id,
+             'is_public', TRUE
+           )
+    FROM public.follows
+    WHERE follows.target_kind = 'tournament'
+      AND follows.target_id = post.owner_id
+      AND follows.user_id IS DISTINCT FROM post.author_id
+      AND (public.is_published_tournament(post.owner_id) OR public.user_belongs_to_tournament(follows.user_id, post.owner_id));
+    RETURN;
+  END IF;
+
+  SELECT name INTO team_name FROM public.teams WHERE id = post.owner_id;
+
+  INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+  SELECT DISTINCT members.user_id,
+         CASE WHEN post.promotion_status = 'pending' THEN 'promotion_request' ELSE 'feed' END,
+         CASE
+           WHEN post.promotion_status = 'pending' THEN 'Promotion requested on ' || COALESCE(team_name, 'your team')
+           ELSE COALESCE(team_name, 'A team') || ' posted'
+         END,
+         left(public.feed_body_plain(post.body), 140),
+         post.owner_id,
+         jsonb_build_object(
+           'post_id', post.id,
+           'owner_kind', 'team',
+           'owner_id', post.owner_id,
+           'is_public', post.is_public
+         )
+  FROM (
+    SELECT user_id FROM public.team_staff WHERE team_id = post.owner_id
+    UNION
+    SELECT user_id FROM public.teams WHERE id = post.owner_id AND user_id IS NOT NULL
+    UNION
+    SELECT pu.user_id
+    FROM public.team_roster tr
+    JOIN public.player_users pu ON pu.player_id = tr.player_id
+    WHERE tr.team_id = post.owner_id
+  ) members
+  WHERE members.user_id IS DISTINCT FROM post.author_id
+    AND (
+      public.team_feed_role(post.owner_id, members.user_id) = 'staff'
+      OR post.is_public
+      OR (
+        public.team_feed_role(post.owner_id, members.user_id) = 'guardian'
+        AND post.audience_guardians
+      )
+      OR (
+        public.team_feed_role(post.owner_id, members.user_id) = 'player'
+        AND post.audience_players
+      )
+    );
+
+  IF post.is_public THEN
+    INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+    SELECT follows.user_id,
+           'feed',
+           COALESCE(team_name, 'A team') || ' posted',
+           left(public.feed_body_plain(post.body), 140),
+           post.owner_id,
+           jsonb_build_object(
+             'post_id', post.id,
+             'owner_kind', 'team',
+             'owner_id', post.owner_id,
+             'is_public', TRUE
+           )
+    FROM public.follows
+    WHERE follows.target_kind = 'team'
+      AND follows.target_id = post.owner_id
+      AND follows.user_id IS DISTINCT FROM post.author_id
+      AND NOT public.user_belongs_to_team(follows.user_id, post.owner_id);
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.notify_feed_reply(reply public.feed_posts)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  root public.feed_posts%ROWTYPE;
+  team_name TEXT;
+  tournament_name TEXT;
+BEGIN
+  SELECT * INTO root FROM public.feed_posts WHERE id = reply.parent_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  WHILE root.parent_id IS NOT NULL LOOP
+    SELECT * INTO root FROM public.feed_posts WHERE id = root.parent_id;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+  END LOOP;
+
+  IF root.post_kind = 'inquiry' THEN
+    IF root.owner_kind = 'team' THEN
+      SELECT name INTO team_name FROM public.teams WHERE id = root.owner_id;
+      INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply for ' || COALESCE(team_name, 'your team'),
+             left(reply.body, 140), root.owner_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.owner_kind, 'owner_id', root.owner_id)
+      FROM public.team_staff staff
+      WHERE staff.team_id = root.owner_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    ELSE
+      SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
+      INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply for ' || COALESCE(tournament_name, 'your tournament'),
+             left(reply.body, 140), root.owner_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.owner_kind, 'owner_id', root.owner_id)
+      FROM public.tournament_staff staff
+      WHERE staff.tournament_id = root.owner_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    END IF;
+
+    IF root.from_kind = 'team' THEN
+      INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply',
+             left(reply.body, 140), root.from_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.from_kind, 'owner_id', root.from_id)
+      FROM public.team_staff staff
+      WHERE staff.team_id = root.from_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    ELSIF root.from_kind = 'tournament' THEN
+      INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+      SELECT staff.user_id, 'inquiry',
+             'Staff inquiry reply',
+             left(reply.body, 140), root.from_id,
+             jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', root.from_kind, 'owner_id', root.from_id)
+      FROM public.tournament_staff staff
+      WHERE staff.tournament_id = root.from_id AND staff.user_id IS DISTINCT FROM reply.author_id;
+    END IF;
+    RETURN;
+  END IF;
+
+  IF root.owner_kind = 'tournament' THEN
+    SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
+    INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+    SELECT DISTINCT follows.user_id, 'feed',
+           COALESCE(tournament_name, 'A tournament') || ' reply',
+           left(reply.body, 140), root.owner_id,
+           jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', 'tournament', 'owner_id', root.owner_id, 'is_public', TRUE)
+    FROM public.follows
+    WHERE follows.target_kind = 'tournament'
+      AND follows.target_id = root.owner_id
+      AND follows.user_id IS DISTINCT FROM reply.author_id
+      AND (public.is_published_tournament(root.owner_id) OR public.user_belongs_to_tournament(follows.user_id, root.owner_id));
+    RETURN;
+  END IF;
+
+  SELECT name INTO team_name FROM public.teams WHERE id = root.owner_id;
+  INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+  SELECT DISTINCT members.user_id, 'feed',
+         COALESCE(team_name, 'A team') || ' reply',
+         left(reply.body, 140), root.owner_id,
+         jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', 'team', 'owner_id', root.owner_id, 'is_public', root.is_public)
+  FROM (
+    SELECT user_id FROM public.team_staff WHERE team_id = root.owner_id
+    UNION
+    SELECT user_id FROM public.teams WHERE id = root.owner_id AND user_id IS NOT NULL
+    UNION
+    SELECT pu.user_id
+    FROM public.team_roster tr
+    JOIN public.player_users pu ON pu.player_id = tr.player_id
+    WHERE tr.team_id = root.owner_id
+  ) members
+  WHERE members.user_id IS DISTINCT FROM reply.author_id
+    AND (
+      public.team_feed_role(root.owner_id, members.user_id) = 'staff'
+      OR root.is_public
+      OR (public.team_feed_role(root.owner_id, members.user_id) = 'guardian' AND root.audience_guardians)
+      OR (public.team_feed_role(root.owner_id, members.user_id) = 'player' AND root.audience_players)
+    );
+
+  IF root.is_public THEN
+    INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+    SELECT follows.user_id, 'feed',
+           COALESCE(team_name, 'A team') || ' reply',
+           left(reply.body, 140), root.owner_id,
+           jsonb_build_object('post_id', root.id, 'reply_id', reply.id, 'owner_kind', 'team', 'owner_id', root.owner_id, 'is_public', TRUE)
+    FROM public.follows
+    WHERE follows.target_kind = 'team'
+      AND follows.target_id = root.owner_id
+      AND follows.user_id IS DISTINCT FROM reply.author_id
+      AND NOT public.user_belongs_to_team(follows.user_id, root.owner_id);
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_follower_summary(p_user_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  summary JSONB;
+BEGIN
+  IF auth.uid() IS NULL OR p_user_id IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view this follower.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.notifications
+    WHERE user_id = auth.uid()
+      AND kind = 'follow'
+      AND payload ->> 'follower_id' = p_user_id::text
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM public.follows f
+    WHERE f.user_id = p_user_id
+      AND f.target_kind = 'team'
+      AND f.is_assignment = FALSE
+      AND public.is_team_staff(f.target_id)
+  ) THEN
+    RAISE EXCEPTION 'You can only view followers of teams you staff.';
+  END IF;
+
+  SELECT jsonb_build_object(
+    'display_name', COALESCE(public.user_display_name(p_user_id), 'TeamTango user'),
+    'assignments', COALESCE((
+      SELECT jsonb_agg(item ORDER BY item ->> 'name')
+      FROM (
+        SELECT jsonb_build_object(
+          'kind', 'team',
+          'name', t.name,
+          'role', ts.role,
+          'season', t.season,
+          'season_year', t.season_year
+        ) AS item
+        FROM public.team_staff ts
+        JOIN public.teams t ON t.id = ts.team_id
+        WHERE ts.user_id = p_user_id
+
+        UNION ALL
+
+        SELECT jsonb_build_object(
+          'kind', 'tournament',
+          'name', tn.name,
+          'role', tns.role,
+          'season', NULL,
+          'season_year', NULL
+        )
+        FROM public.tournament_staff tns
+        JOIN public.tournaments tn ON tn.id = tns.tournament_id
+        WHERE tns.user_id = p_user_id
+          AND public.can_open_tournament(tn.id)
+
+        UNION ALL
+
+        SELECT DISTINCT jsonb_build_object(
+          'kind', 'team',
+          'name', t.name,
+          'role', CASE WHEN pu.relationship = 'player' THEN 'player' ELSE 'guardian' END,
+          'season', t.season,
+          'season_year', t.season_year
+        )
+        FROM public.player_users pu
+        JOIN public.team_roster tr ON tr.player_id = pu.player_id
+        JOIN public.teams t ON t.id = tr.team_id
+        WHERE pu.user_id = p_user_id
+          AND NOT EXISTS (
+            SELECT 1 FROM public.team_staff ts
+            WHERE ts.team_id = tr.team_id AND ts.user_id = p_user_id
+          )
+      ) assignments
+    ), '[]'::jsonb)
+  )
+  INTO summary;
+
+  RETURN summary;
+END;
+$$;

@@ -36,6 +36,14 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
       || (tournamentStore.viewedTournament?.id === selectedTournamentId.value ? tournamentStore.viewedTournament : null)
   })
 
+  const currentKind = computed(() => {
+    if (selectedTournamentId.value) return 'tournament'
+    if (selectedTeamId.value) return 'team'
+    return null
+  })
+
+  const isOpen = computed(() => Boolean(currentKind.value))
+
   const discoveringAsTournament = computed(() => Boolean(selectedTournamentId.value))
 
   const hasMultipleTeams = computed(() => {
@@ -139,6 +147,8 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     selectedTournamentId,
     selectedTeam,
     selectedTournament,
+    currentKind,
+    isOpen,
     discoveringAsTournament,
     hasMultipleTeams,
     hasDiscoverChoices,

@@ -4,7 +4,7 @@
       <div class="flex items-center justify-between gap-3">
         <div>
           <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Teams</h1>
-          <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team, tournament, or training to open it.</p>
+          <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team to open it.</p>
         </div>
         <button type="button" class="btn btn-secondary text-sm whitespace-nowrap shrink-0" data-testid="teams-show-all" @click="showAll = !showAll">
           {{ showAll ? 'Show current' : 'Show all' }}
@@ -44,24 +44,6 @@
               @click="chooseAdd('team')"
             >
               New team
-            </button>
-            <button
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="create-tournament"
-              @click="chooseAdd('tournament')"
-            >
-              New tournament
-            </button>
-            <button
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="create-training"
-              @click="chooseAdd('training')"
-            >
-              New training
             </button>
             <button
               type="button"
@@ -111,144 +93,51 @@
         </div>
       </form>
 
-      <p v-if="assignmentStore.loading" class="text-gray-600 dark:text-gray-300">Loading teams...</p>
+      <p v-if="membership.loading" class="text-gray-600 dark:text-gray-300">Loading teams...</p>
 
-      <div
-        v-for="item in visibleAssignments"
-        :key="item.key"
-        class="w-full bg-white dark:bg-slate-800 rounded-2xl border border-gray-200 dark:border-slate-700 px-4 py-4 flex items-center gap-3"
-        :class="{ 'opacity-75': item.inactive || assignmentStore.isHidden(item.kind, item.id) }"
-        :data-testid="`assignment-row-${item.kind}-${item.id}`"
+      <MembershipRow
+        v-for="item in visibleTeams"
+        :key="item.id"
+        kind="team"
+        :item="item"
+        :hidden="membership.isHidden(item.id)"
+        :menu-open="openMenuId === item.id"
+        @open="openTeam"
+        @toggle-menu="toggleRowMenu"
+        @toggle-hide="toggleHide"
+        @close-menu="closeMenus"
       >
-        <button
-          type="button"
-          class="min-w-0 flex-1 text-left flex items-center gap-4"
-          @click="openAssignment(item)"
-        >
-          <div class="w-14 h-14 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
-            <img v-if="item.logo" :src="item.logo" :alt="`${item.name} logo`" class="w-full h-full object-cover" />
-            <span v-else>{{ item.name.charAt(0).toUpperCase() }}</span>
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 min-w-0">
-              <p class="text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">{{ item.name }}</p>
-              <span v-if="item.inactive" class="shrink-0 text-xs px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">Inactive</span>
-            </div>
-            <p v-for="line in item.lines" :key="line" class="text-sm text-gray-500 dark:text-gray-400 truncate">{{ line }}</p>
-            <p v-if="item.unofficial" class="text-xs font-medium text-amber-700 dark:text-amber-300">Unofficial</p>
-          </div>
-          <span v-if="feedStore.assignmentUnread(item.kind, item.id)" class="min-w-[18px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] leading-5 text-center">{{ feedStore.assignmentUnread(item.kind, item.id) }}</span>
-        </button>
-        <div class="relative row-menu-root shrink-0">
+        <template #actions>
           <button
+            v-if="item.canManageActive && !item.inactive"
             type="button"
-            class="p-2 rounded-full text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
-            :aria-label="`${item.name} actions`"
-            :aria-expanded="openMenuKey === item.key"
-            aria-haspopup="menu"
-            data-testid="assignment-row-menu"
-            @click.stop="toggleRowMenu(item.key)"
+            class="w-full text-left px-3 py-2 text-sm text-orange-700 dark:text-orange-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+            role="menuitem"
+            data-testid="team-mark-inactive"
+            @click="askMarkInactive(item)"
           >
-            <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
-              <circle cx="12" cy="6" r="1.6" />
-              <circle cx="12" cy="12" r="1.6" />
-              <circle cx="12" cy="18" r="1.6" />
-            </svg>
+            Mark inactive
           </button>
-          <div
-            v-if="openMenuKey === item.key"
-            class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-30 py-1"
-            role="menu"
-            data-testid="assignment-row-menu-panel"
-            @click.stop
+          <button
+            v-if="item.canManageActive && item.inactive"
+            type="button"
+            class="w-full text-left px-3 py-2 text-sm text-green-700 dark:text-green-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+            role="menuitem"
+            data-testid="team-reactivate"
+            @click="reactivate(item)"
           >
-            <button
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="assignment-copy-id"
-              @click="copyId(item)"
-            >
-              Copy ID
-            </button>
-            <button
-              v-if="!item.inactive"
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="assignment-hide"
-              @click="toggleHide(item)"
-            >
-              {{ assignmentStore.isHidden(item.kind, item.id) ? 'Show' : 'Hide' }}
-            </button>
-            <button
-              v-if="item.canManageActive && !item.inactive"
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-orange-700 dark:text-orange-300 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="assignment-mark-inactive"
-              @click="askMarkInactive(item)"
-            >
-              Mark inactive
-            </button>
-            <button
-              v-if="item.canManageActive && item.inactive"
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-green-700 dark:text-green-300 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="assignment-reactivate"
-              @click="reactivate(item)"
-            >
-              Reactivate
-            </button>
-            <button
-              v-if="item.canDelete"
-              type="button"
-              class="w-full text-left px-3 py-2 text-sm text-red-700 dark:text-red-300 hover:bg-gray-50 dark:hover:bg-slate-700"
-              role="menuitem"
-              data-testid="assignment-delete"
-              @click="askDelete(item)"
-            >
-              Delete
-            </button>
-          </div>
-        </div>
-      </div>
+            Reactivate
+          </button>
+        </template>
+      </MembershipRow>
 
-      <div v-if="!assignmentStore.loading && visibleAssignments.length === 0" class="text-center py-10">
+      <div v-if="!membership.loading && visibleTeams.length === 0" class="text-center py-10">
         <p class="text-gray-700 dark:text-gray-200 font-medium">No teams yet</p>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Use Add to create a team, tournament, or training, or to join with a team ID.</p>
-      </div>
-    </div>
-
-    <div v-if="itemToDelete" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
-        <Breadcrumbs
-          class="mb-3"
-          :parents="[{ label: 'Teams', onClick: () => { itemToDelete = null } }]"
-          :current="`Delete ${eventKindLabel(itemToDelete).toLowerCase()}`"
-          testid="modal-breadcrumbs"
-        />
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Delete {{ eventKindLabel(itemToDelete).toLowerCase() }}?</h3>
-        <p class="text-gray-600 dark:text-gray-300 mb-6">
-          {{ itemToDelete.name }} will be removed. This cannot be undone.
-        </p>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" @click="itemToDelete = null">Cancel</button>
-          <button type="button" class="btn flex-1 bg-red-600 text-white" :disabled="savingDelete" data-testid="confirm-delete-assignment" @click="confirmDelete">
-            {{ savingDelete ? 'Deleting...' : 'Delete' }}
-          </button>
-        </div>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mt-2">Use Add to create a team or to join with a team ID.</p>
       </div>
     </div>
 
     <TeamEditorModal v-if="openCreateTeam" @close="openCreateTeam = false" @saved="onCreated" />
-    <TournamentEditorModal
-      v-if="openCreateTournament"
-      :event-kind="createEventKind"
-      @close="openCreateTournament = false"
-      @saved="onCreated"
-    />
     <ResolveTeamsModal
       v-if="openResolve"
       :unofficial-teams="unofficialTeams"
@@ -283,46 +172,38 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { supabase } from '../config/supabase.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTeamStore } from '../stores/teams.js'
-import { useTournamentStore } from '../stores/tournaments.js'
 import { useRosterStore } from '../stores/roster.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useFeedStore } from '../stores/feeds.js'
-import { useNotificationStore } from '../stores/notifications.js'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
-import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import MembershipRow from '../components/MembershipRow.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { genderLabel } from '../data/teamGender.js'
-import { eventKindLabel } from '../utils/eventKind.js'
 
 const router = useRouter()
-const assignmentStore = useAssignmentStore()
+const membership = useTeamMembershipStore()
 const teamStore = useTeamStore()
-const tournamentStore = useTournamentStore()
 const rosterStore = useRosterStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const feedStore = useFeedStore()
-const notificationStore = useNotificationStore()
 
 const showAll = ref(false)
 const showJoin = ref(false)
 const showAddMenu = ref(false)
-const openMenuKey = ref(null)
+const openMenuId = ref(null)
 const joining = ref(false)
 const openCreateTeam = ref(false)
-const openCreateTournament = ref(false)
-const createEventKind = ref('tournament')
 const openResolve = ref(false)
 const rosterRows = ref([])
 const rosterCounts = ref({})
 const inactiveTeams = ref([])
 const itemToMarkInactive = ref(null)
 const savingInactive = ref(false)
-const itemToDelete = ref(null)
-const savingDelete = ref(false)
 const joinForm = reactive({
   code: '',
   role: 'guardian',
@@ -331,7 +212,7 @@ const joinForm = reactive({
 })
 
 const staffRole = (teamId) => {
-  const role = assignmentStore.roleForTeam(teamId)
+  const role = membership.roleFor(teamId)
   return role === 'manager' || role === 'coach'
 }
 
@@ -340,15 +221,13 @@ const playersOnTeam = (teamId) => {
   return rosterStore.myPlayers.filter(player => playerIds.has(player.id)).map(player => rosterStore.playerName(player))
 }
 
-const assignments = computed(() => {
+const teams = computed(() => {
   const items = []
   const seenTeams = new Set()
 
   for (const team of teamStore.userTeams) {
     seenTeams.add(team.id)
     items.push({
-      key: `team:${team.id}`,
-      kind: 'team',
       id: team.id,
       name: team.name,
       logo: team.logo_url,
@@ -356,7 +235,7 @@ const assignments = computed(() => {
       code: team.join_code || team.id,
       inactive: false,
       canManageActive: staffRole(team.id),
-      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, genderLabel(team.gender), team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
+      lines: [membership.roleFor(team.id) || 'staff', team.sport?.name, team.age_group, genderLabel(team.gender), team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
     })
   }
 
@@ -364,15 +243,13 @@ const assignments = computed(() => {
     if (seenTeams.has(team.id)) continue
     const players = playersOnTeam(team.id)
     items.push({
-      key: `team:${team.id}`,
-      kind: 'team',
       id: team.id,
       name: team.name,
       logo: team.logo_url,
       code: team.join_code || team.id,
       inactive: team.active === false,
       canManageActive: staffRole(team.id),
-      lines: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, genderLabel(team.gender), seasonLabel(team)].filter(Boolean)
+      lines: [players.length ? players.join(', ') : (membership.roleFor(team.id) || 'roster'), team.sport?.name, team.age_group, genderLabel(team.gender), seasonLabel(team)].filter(Boolean)
     })
   }
 
@@ -380,8 +257,6 @@ const assignments = computed(() => {
     if (seenTeams.has(team.id)) continue
     seenTeams.add(team.id)
     items.push({
-      key: `team:${team.id}`,
-      kind: 'team',
       id: team.id,
       name: team.name,
       logo: team.logo_url,
@@ -389,82 +264,56 @@ const assignments = computed(() => {
       code: team.join_code || team.id,
       inactive: true,
       canManageActive: staffRole(team.id),
-      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, genderLabel(team.gender), team.skill_level, seasonLabel(team)].filter(Boolean)
-    })
-  }
-
-  for (const tournament of tournamentStore.tournaments) {
-    const role = assignmentStore.roleForTournament(tournament.id)
-    items.push({
-      key: `tournament:${tournament.id}`,
-      kind: 'tournament',
-      id: tournament.id,
-      name: tournament.name,
-      logo: null,
-      event_kind: tournament.event_kind,
-      code: tournament.join_code || tournament.id,
-      inactive: false,
-      canManageActive: false,
-      canDelete: role === 'director' || role === 'staff',
-      lines: [role || 'staff', eventKindLabel(tournament)]
+      lines: [membership.roleFor(team.id) || 'staff', team.sport?.name, team.age_group, genderLabel(team.gender), team.skill_level, seasonLabel(team)].filter(Boolean)
     })
   }
 
   return items
 })
 
-const visibleAssignments = computed(() => {
-  return assignments.value.filter(item => {
+const visibleTeams = computed(() => {
+  return teams.value.filter(item => {
     if (showAll.value) return true
     if (item.inactive) return false
-    return !assignmentStore.isHidden(item.kind, item.id)
+    return !membership.isHidden(item.id)
   })
 })
 
 const unofficialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status === 'unofficial'))
 const officialTeams = computed(() => teamStore.userTeams.filter(team => (
   team.listing_status !== 'unofficial'
-  && assignmentStore.roleForTeam(team.id) === 'manager'
+  && membership.roleFor(team.id) === 'manager'
 )))
 
-const openAssignment = (item) => {
+const openTeam = (item) => {
   if (item.inactive) return
-  if (item.kind === 'tournament') {
-    viewingAsTeamStore.setViewingAsTournament(item.id)
-  } else {
-    viewingAsTeamStore.setViewingAsTeam(item.id)
-  }
+  viewingAsTeamStore.setViewingAsTeam(item.id)
   router.push('/home')
 }
 
 const closeMenus = () => {
   showAddMenu.value = false
-  openMenuKey.value = null
+  openMenuId.value = null
 }
 
 const toggleAddMenu = () => {
-  openMenuKey.value = null
+  openMenuId.value = null
   showAddMenu.value = !showAddMenu.value
 }
 
-const toggleRowMenu = (key) => {
+const toggleRowMenu = (item) => {
   showAddMenu.value = false
-  openMenuKey.value = openMenuKey.value === key ? null : key
+  openMenuId.value = openMenuId.value === item.id ? null : item.id
 }
 
 const chooseAdd = (kind) => {
   closeMenus()
-  if (kind === 'team') {
-    if (unofficialTeams.value.length) return
-    openCreateTeam.value = true
-    return
-  }
   if (kind === 'join') {
     showJoin.value = true
     return
   }
-  createEventKind.value = kind === 'training' ? 'training' : 'tournament'
-  openCreateTournament.value = true
+  if (unofficialTeams.value.length) return
+  openCreateTeam.value = true
 }
 
 const onDocumentClick = (event) => {
@@ -472,15 +321,9 @@ const onDocumentClick = (event) => {
   closeMenus()
 }
 
-const copyId = async (item) => {
-  closeMenus()
-  await navigator.clipboard.writeText(item.code)
-  notificationStore.success('Copied', `${item.name} ID copied.`)
-}
-
 const toggleHide = async (item) => {
   closeMenus()
-  await assignmentStore.setHidden(item.kind, item.id, !assignmentStore.isHidden(item.kind, item.id))
+  await membership.setHidden(item.id, !membership.isHidden(item.id))
 }
 
 const loadInactive = async () => {
@@ -492,26 +335,6 @@ const askMarkInactive = (item) => {
   closeMenus()
   itemToMarkInactive.value = item
 }
-
-const askDelete = (item) => {
-  closeMenus()
-  itemToDelete.value = item
-}
-
-const confirmDelete = async () => {
-  if (!itemToDelete.value) return
-  savingDelete.value = true
-  const result = await tournamentStore.deleteTournament(itemToDelete.value.id)
-  savingDelete.value = false
-  if (!result.error) {
-    if (viewingAsTeamStore.selectedTournamentId === itemToDelete.value.id) {
-      viewingAsTeamStore.setViewingAsTournament(null)
-    }
-    itemToDelete.value = null
-    await assignmentStore.loadAll()
-  }
-}
-
 const confirmMarkInactive = async () => {
   if (!itemToMarkInactive.value) return
   savingInactive.value = true
@@ -519,7 +342,7 @@ const confirmMarkInactive = async () => {
   savingInactive.value = false
   if (!result.error) {
     itemToMarkInactive.value = null
-    await assignmentStore.loadAll()
+    await membership.load()
     await loadInactive()
   }
 }
@@ -528,14 +351,14 @@ const reactivate = async (item) => {
   closeMenus()
   const result = await teamStore.reactivateTeam(item.id)
   if (!result.error) {
-    await assignmentStore.loadAll()
+    await membership.load()
     await loadInactive()
   }
 }
 
 const submitJoin = async () => {
   joining.value = true
-  await assignmentStore.requestJoin({
+  await membership.requestJoin({
     code: joinForm.code,
     role: joinForm.role,
     firstName: joinForm.firstName,
@@ -546,21 +369,19 @@ const submitJoin = async () => {
 
 const onCreated = async () => {
   openCreateTeam.value = false
-  openCreateTournament.value = false
-  await assignmentStore.loadAll()
+  await membership.load()
 }
 
 const onResolved = async () => {
-  await assignmentStore.loadAll()
+  await membership.load()
   if (!unofficialTeams.value.length) openResolve.value = false
 }
 
 onMounted(async () => {
   document.addEventListener('click', onDocumentClick)
-  await assignmentStore.loadAll()
+  await membership.load()
   await loadInactive()
   await feedStore.loadUnread()
-  const { supabase } = await import('../config/supabase.js')
   const staffTeamIds = teamStore.userTeams.map(team => team.id)
   if (staffTeamIds.length) {
     const { data: staffRoster } = await supabase.from('team_roster').select('team_id').in('team_id', staffTeamIds)

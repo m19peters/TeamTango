@@ -4,7 +4,8 @@ import { computed, ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
-import { useAssignmentStore } from './assignments.js'
+import { useTeamMembershipStore } from './teamMembership.js'
+import { useTournamentMembershipStore } from './tournamentMembership.js'
 
 export const useFollowStore = defineStore('follows', () => {
   const follows = ref([])
@@ -12,7 +13,8 @@ export const useFollowStore = defineStore('follows', () => {
   const loading = ref(false)
   const authStore = useAuthStore()
   const notificationStore = useNotificationStore()
-  const assignmentStore = useAssignmentStore()
+  const teamMembership = useTeamMembershipStore()
+  const tournamentMembership = useTournamentMembershipStore()
 
   const followKey = (kind, id) => `${kind}:${id}`
 
@@ -52,8 +54,8 @@ export const useFollowStore = defineStore('follows', () => {
   }
 
   const belongsTo = (kind, id) => {
-    if (kind === 'tournament') return Boolean(assignmentStore.roleForTournament(id))
-    return Boolean(assignmentStore.roleForTeam(id))
+    if (kind === 'tournament') return Boolean(tournamentMembership.roleFor(id))
+    return Boolean(teamMembership.roleFor(id))
   }
 
   const loadFollows = async () => {

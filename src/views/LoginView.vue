@@ -230,7 +230,7 @@ const subheading = computed(() => {
   return 'Welcome back!'
 })
 
-const redirectPath = () => safeRedirectPath(route.query.redirect, '/assignments')
+const redirectPath = () => safeRedirectPath(route.query.redirect, '/teams')
 
 const confirmationRedirectPath = () => {
   const next = redirectPath()

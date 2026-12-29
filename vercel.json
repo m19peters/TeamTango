@@ -61,6 +61,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/training",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/training/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/login",
       "destination": "/index.html"
     },

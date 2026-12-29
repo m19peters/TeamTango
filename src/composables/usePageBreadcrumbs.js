@@ -5,7 +5,9 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 
 const PAGE_LABELS = {
-  '/assignments': 'Teams',
+  '/teams': 'Teams',
+  '/tournaments': 'Tournaments',
+  '/training': 'Training',
   '/feed': 'Feed',
   '/rankings': 'Rankings',
   '/profile': 'Profile',
@@ -31,15 +33,20 @@ export function usePageBreadcrumbs() {
     return viewingAsTeamStore.selectedTeam?.name || 'Team'
   })
 
-  const goToTeams = async () => {
-    const failure = await router.push('/assignments')
-    if (!failure) viewingAsTeamStore.clearViewingAsTeam()
-  }
+  const listCrumb = (label, to) => ({
+    label,
+    to,
+    onClick: async () => {
+      const failure = await router.push(to)
+      if (!failure) viewingAsTeamStore.clearViewingAsTeam()
+    }
+  })
 
-  const teamsCrumb = { label: 'Teams', to: '/assignments', onClick: goToTeams }
+  const teamsCrumb = listCrumb('Teams', '/teams')
+  const tournamentsCrumb = listCrumb('Tournaments', '/tournaments')
 
   const assignmentCrumbs = computed(() => [
-    teamsCrumb,
+    viewingAsTeamStore.selectedTournamentId ? tournamentsCrumb : teamsCrumb,
     { label: assignmentLabel.value, to: '/home' }
   ])
 
@@ -87,10 +94,10 @@ export function usePageBreadcrumbs() {
     }
     if (!origin.teamId && !origin.tournamentId) return [teamsCrumb]
     const home = origin.path === '/home' ? origin.fullPath : '/home'
-    const crumbs = [teamsCrumb, { label: origin.assignmentLabel || 'Team', to: home, onClick: returnTo(home) }]
+    const crumbs = [origin.tournamentId ? tournamentsCrumb : teamsCrumb, { label: origin.assignmentLabel || 'Team', to: home, onClick: returnTo(home) }]
     if (origin.path !== '/home') crumbs.push({ label, to: origin.fullPath, onClick: returnTo(origin.fullPath) })
     return crumbs
   }
 
-  return { assignmentLabel, teamsCrumb, assignmentCrumbs, homeCrumbs, currentPageLabel, openProfile, profileCrumbs }
+  return { assignmentLabel, teamsCrumb, tournamentsCrumb, assignmentCrumbs, homeCrumbs, currentPageLabel, openProfile, profileCrumbs }
 }

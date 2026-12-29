@@ -8,7 +8,7 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useTournamentMessagesStore } from '../stores/tournamentMessages.js'
 import { useProfileStore } from '../stores/profile.js'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useGroupMessagesStore } from '../stores/groupMessages.js'
 import { useDirectMessagesStore } from '../stores/directMessages.js'
 import { useRosterStore } from '../stores/roster.js'
@@ -34,8 +34,8 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const tournamentStore = useTournamentStore()
 const tournamentMessagesStore = useTournamentMessagesStore()
 const profileStore = useProfileStore()
-const assignmentStore = useAssignmentStore()
-const isPlayerSide = computed(() => assignmentStore.isPlayerSide)
+const teamMembership = useTeamMembershipStore()
+const isPlayerSide = computed(() => teamMembership.isPlayerSide)
 const groupMessagesStore = useGroupMessagesStore()
 const directMessagesStore = useDirectMessagesStore()
 const rosterStore = useRosterStore()
@@ -459,7 +459,7 @@ const openRequestedUser = async () => {
 
 onMounted(async () => {
   await profileStore.loadProfile()
-  await assignmentStore.loadAll()
+  await teamMembership.load()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   await tournamentStore.loadMyTournaments()

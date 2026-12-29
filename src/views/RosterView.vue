@@ -162,7 +162,7 @@ import { useRosterStore } from '../stores/roster.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import ManagerRosterPanel from '../components/ManagerRosterPanel.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
@@ -190,8 +190,8 @@ const inviteForm = reactive({
 })
 
 const selectedTeam = computed(() => viewingAsTeamStore.selectedTeam)
-const assignmentStore = useAssignmentStore()
-const canManageRoster = computed(() => assignmentStore.isStaff)
+const teamMembership = useTeamMembershipStore()
+const canManageRoster = computed(() => teamMembership.isStaff)
 
 const inviteablePlayers = computed(() => rosterStore.myPlayers)
 const inviteableTeams = computed(() => rosterStore.rosterTeams)
@@ -246,7 +246,7 @@ onMounted(async () => {
   rosterStore.loading = true
   await profileStore.loadProfile()
   await rosterStore.claimPendingInvites()
-  await assignmentStore.loadAll()
+  await teamMembership.load()
   await teamStore.loadUserTeams()
   await rosterStore.loadRosterContext()
   viewingAsTeamStore.validateSelection()

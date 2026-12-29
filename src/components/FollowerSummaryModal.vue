@@ -20,7 +20,7 @@
           />
           <h3 id="follower-summary-title" class="text-lg font-semibold text-gray-900 dark:text-gray-100 break-words">{{ title }}</h3>
           <div v-if="assignments.length" class="space-y-2">
-            <label for="follower-summary-search" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Assignments</label>
+            <label for="follower-summary-search" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Teams and tournaments</label>
             <input
               id="follower-summary-search"
               v-model="search"
@@ -46,7 +46,7 @@
               <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ assignment.name }}</p>
               <p class="text-sm text-gray-500 dark:text-gray-400">{{ assignmentLabel(assignment) }}</p>
             </div>
-            <p v-if="!assignments.length" class="text-sm text-gray-500">No assignments.</p>
+            <p v-if="!assignments.length" class="text-sm text-gray-500">No teams or tournaments.</p>
             <p v-else-if="!filteredAssignments.length" class="text-sm text-gray-500" data-testid="follower-summary-no-match">No teams or tournaments match your search.</p>
           </template>
         </div>
