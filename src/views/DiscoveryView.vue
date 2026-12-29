@@ -4,44 +4,22 @@
     <div class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 md:py-4">
         <Breadcrumbs class="mb-1 md:mb-2" :parents="assignmentCrumbs" current="Discover" />
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
-          <div>
-            <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Discover</h1>
-          </div>
-          
-                    <div class="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
-            
-            <!-- Show Only New Teams Toggle -->
-            <div v-if="!viewingAsTeamStore.discoveringAsTournament" class="flex items-center space-x-2">
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  :checked="!primaryFilters.showInteracted"
-                  @change="toggleNewTeamsOnly"
-                  class="sr-only peer"
-                >
-                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
-              </label>
-              <span class="text-sm font-medium text-gray-500 dark:text-gray-400 ">
-                Show only new
-              </span>
-            </div>
-            
-            <button
-              @click="showAdvancedFilters = !showAdvancedFilters"
-              class="btn btn-secondary shrink-0 w-full sm:w-auto inline-flex items-center justify-center"
-            >
-              <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
-              </svg>
-              Filters
-            </button>
-          </div>
+        <div class="flex items-center justify-between gap-4">
+          <h1 class="min-w-0 truncate text-2xl font-bold text-gray-900 dark:text-gray-100">Discover</h1>
+          <button
+            type="button"
+            @click="showAdvancedFilters = !showAdvancedFilters"
+            :aria-expanded="showAdvancedFilters"
+            class="btn btn-secondary shrink-0 inline-flex items-center justify-center"
+          >
+            <svg class="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 100 4m0-4v2m0-6V4" />
+            </svg>
+            Filters
+          </button>
         </div>
       </div>
     </div>
-
-
 
     <!-- Advanced Filters Panel -->
     <div v-if="showAdvancedFilters" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
@@ -471,12 +449,7 @@ const discoverLevels = computed(() =>
   )
 )
 
-// Primary Filters (Highly Visible) - simplified since viewingAsTeam replaces sport/matchTeam
-const primaryFilters = ref({
-  showInteracted: true // Default to all teams
-})
-
-// Advanced Filters (Less Visible)
+// Advanced Filters
 const advancedFilters = ref({
   ageGroup: '',
   gender: '',
@@ -869,15 +842,6 @@ const cancelConfirmation = () => {
   confirmationData.value = {}
 }
 
-// Toggle function for "Show only new" switch
-const toggleNewTeamsOnly = () => {
-  // Invert the showInteracted value
-  // When toggle is ON (checked), we want showInteracted = false (new teams only)
-  // When toggle is OFF (unchecked), we want showInteracted = true (all teams)
-  primaryFilters.value.showInteracted = !primaryFilters.value.showInteracted
-  loadTeams()
-}
-
 // Load teams with filtering and sorting
 let discoverGenderContext = ''
 const applyDiscoverGenderDefault = () => {
@@ -985,11 +949,6 @@ const loadTeams = async () => {
       })
     }
 
-    // Filter out interacted teams if showInteracted is false
-    if (!primaryFilters.value.showInteracted) {
-      processedTeams = processedTeams.filter(team => !followStore.isFollowing(team.kind === 'tournament' ? 'tournament' : 'team', team.id))
-    }
-
     // Apply team name filter
     if (advancedFilters.value.teamName) {
       const searchTerm = advancedFilters.value.teamName.toLowerCase()
@@ -1002,7 +961,6 @@ const loadTeams = async () => {
       advancedFilters.value.ageGroup
       || advancedFilters.value.skillLevel
       || advancedFilters.value.interactionFilter
-      || !primaryFilters.value.showInteracted
     )
 
     let tournamentMatches = []
@@ -1104,12 +1062,6 @@ const closeMessageModal = () => {
   }
   selectedDates.value = []
 }
-
-// Watch for filter changes
-watch(() => [primaryFilters.value.sport, primaryFilters.value.matchTeam, primaryFilters.value.showInteracted], 
-  () => loadTeams(), 
-  { deep: true }
-)
 
 watch(viewingSportName, () => {
   if (advancedFilters.value.ageGroup && !discoverAgeGroups.value.includes(advancedFilters.value.ageGroup)) {
