@@ -136,7 +136,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
@@ -151,7 +151,7 @@ const props = defineProps({
   official: { type: Boolean, default: true }
 })
 
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
 const authStore = useAuthStore()
 const feedStore = useFeedStore()
 const { assignmentCrumbs, teamsCrumb } = usePageBreadcrumbs()
@@ -168,7 +168,7 @@ const editDraft = ref('')
 const audience = reactive({ players: true, guardians: true, staff: true, public: false })
 
 const role = computed(() => {
-  const current = assignmentStore.roleForTeam(props.teamId)
+  const current = teamMembership.roleFor(props.teamId)
   if (current === 'manager' || current === 'coach') return 'staff'
   if (current === 'guardian') return 'guardian'
   if (current === 'player') return 'player'

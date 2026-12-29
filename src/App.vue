@@ -11,7 +11,9 @@ import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
 import { useTournamentStore } from './stores/tournaments.js'
 import { useProfileStore } from './stores/profile.js'
 import { useRosterStore } from './stores/roster.js'
-import { useAssignmentStore } from './stores/assignments.js'
+import { useTeamMembershipStore } from './stores/teamMembership.js'
+import { useTournamentMembershipStore } from './stores/tournamentMembership.js'
+import { loadMemberships } from './stores/memberships.js'
 import { useFollowStore } from './stores/follows.js'
 import { useInboxNotificationStore } from './stores/inboxNotifications.js'
 import { useFeedStore } from './stores/feeds.js'
@@ -20,6 +22,7 @@ import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
 import BrandLogo from './components/BrandLogo.vue'
 import Breadcrumbs from './components/Breadcrumbs.vue'
+import SiteNav from './components/SiteNav.vue'
 import { usePageBreadcrumbs } from './composables/usePageBreadcrumbs.js'
 import { clearSessionStores } from './stores/sessionCleanup.js'
 import { startSessionCheck, waitForStaleActions } from './utils/session.js'
@@ -42,7 +45,8 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const tournamentStore = useTournamentStore()
 const profileStore = useProfileStore()
 const rosterStore = useRosterStore()
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
+const tournamentMembership = useTournamentMembershipStore()
 const followStore = useFollowStore()
 const inboxStore = useInboxNotificationStore()
 const feedStore = useFeedStore()
@@ -69,8 +73,8 @@ const assignmentTitle = computed(() => {
 const assignmentLogo = computed(() => viewingAsTeamStore.selectedTeam?.logo_url || null)
 
 const assignmentNav = computed(() => {
-  if (!assignmentStore.assignmentOpen) return []
-  if (assignmentStore.currentKind === 'tournament') {
+  if (!viewingAsTeamStore.isOpen) return []
+  if (viewingAsTeamStore.currentKind === 'tournament') {
     const training = viewingAsTeamStore.selectedTournament?.event_kind === 'training'
     if (training) {
       return [
@@ -83,13 +87,13 @@ const assignmentNav = computed(() => {
       { to: '/standings', label: 'Standings', icon: 'roster' },
       { to: '/calendar', label: 'Calendar', icon: 'calendar' }
     ]
-    if (assignmentStore.isTournamentStaff) {
+    if (tournamentMembership.isTournamentStaff) {
       items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
     }
     return items
   }
   const items = [{ to: '/home', label: 'Home', icon: 'home' }]
-  if (assignmentStore.isStaff && viewingAsTeamStore.selectedTeam?.listing_status !== 'unofficial') {
+  if (teamMembership.isStaff && viewingAsTeamStore.selectedTeam?.listing_status !== 'unofficial') {
     items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
   }
   items.push({ to: '/roster', label: 'Roster', icon: 'roster' }, { to: '/calendar', label: 'Calendar', icon: 'calendar' })
@@ -101,14 +105,8 @@ const bottomNavIcons = computed(() => themeStore.isDark
   : { home: homeIconLight, discover: discoverIconLight, roster: rosterIconLight, calendar: calendarIconLight }
 )
 
-const siteNav = [
-  { to: '/assignments', label: 'Teams' },
-  { to: '/feed', label: 'Feed' },
-  { to: '/rankings', label: 'Rankings' }
-]
-
 const homeUnread = computed(() => {
-  if (assignmentStore.currentKind === 'tournament') {
+  if (viewingAsTeamStore.currentKind === 'tournament') {
     return feedStore.assignmentUnread('tournament', viewingAsTeamStore.selectedTournamentId)
   }
   return feedStore.assignmentUnread('team', viewingAsTeamStore.selectedTeamId)
@@ -150,7 +148,7 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
       () => waitForStaleActions(),
       () => profileStore.loadProfile(),
       () => rosterStore.claimPendingInvites(),
-      () => assignmentStore.loadAll(),
+      () => loadMemberships(),
       () => followStore.loadFollows(),
       () => inboxStore.loadNotifications(),
       () => inboxStore.subscribe(),
@@ -235,15 +233,10 @@ onUnmounted(() => {
           <BrandLogo class="h-10 w-16" />
           <span class="font-semibold">TeamTango</span>
         </div>
-        <nav class="p-3 space-y-1 overflow-y-auto">
-          <button v-for="item in siteNav" :key="item.to" type="button" class="w-full text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between" :class="route.path === item.to ? 'bg-primary-50 text-primary-700' : 'text-gray-700 dark:text-gray-200'" @click="clearAssignmentAndGo(item.to)">
-            <span>{{ item.label }}</span>
-            <span v-if="item.to === '/feed' && feedStore.forYouUnread" class="min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{{ feedStore.forYouUnread > 99 ? '99+' : feedStore.forYouUnread }}</span>
-          </button>
-        </nav>
-        <div v-if="assignmentStore.assignmentOpen" class="px-3 pt-2 border-t border-gray-200 dark:border-slate-700">
+        <SiteNav class="p-3 overflow-y-auto" data-testid="desktop-nav" @navigate="clearAssignmentAndGo" />
+        <div v-if="viewingAsTeamStore.isOpen" class="px-3 pt-2 border-t border-gray-200 dark:border-slate-700">
           <p class="px-3 py-2 text-xs text-gray-500 truncate">{{ assignmentTitle }}</p>
-          <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="flex items-center justify-between px-3 py-2 rounded-lg text-sm" :class="route.path === item.to ? 'bg-primary-50 text-primary-700' : 'text-gray-700 dark:text-gray-200'">
+          <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="flex items-center justify-between px-3 py-2 rounded-lg text-sm" :class="route.path === item.to ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/50 dark:text-primary-200' : 'text-gray-700 dark:text-gray-200'">
             <span>{{ item.label }}</span>
             <span v-if="item.to === '/home' && homeUnread" class="min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{{ homeUnread > 99 ? '99+' : homeUnread }}</span>
           </router-link>
@@ -261,7 +254,7 @@ onUnmounted(() => {
             <div class="flex items-center gap-3 min-w-0 flex-1">
               <img v-if="assignmentLogo" :src="assignmentLogo" alt="" class="w-9 h-9 rounded-full object-cover shrink-0" />
               <BrandLogo v-else class="h-9 w-14 shrink-0" />
-              <p class="font-semibold text-gray-900 dark:text-gray-100 truncate min-w-0">{{ assignmentStore.assignmentOpen ? assignmentTitle : 'TeamTango' }}</p>
+              <p class="font-semibold text-gray-900 dark:text-gray-100 truncate min-w-0">{{ viewingAsTeamStore.isOpen ? assignmentTitle : 'TeamTango' }}</p>
             </div>
             <button type="button" class="relative shrink-0" aria-label="Open notifications" @click="railOpen = true">
               <UserAvatar :src="profileStore.profile?.avatar_url" :name="profileStore.displayName" size="sm" />
@@ -276,7 +269,7 @@ onUnmounted(() => {
           <router-view />
         </main>
 
-        <nav v-if="assignmentStore.assignmentOpen" class="relative z-10 shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
+        <nav v-if="viewingAsTeamStore.isOpen" class="relative z-10 shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
           <div class="grid h-[4.75rem]" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
             <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link !py-1.5 gap-1 justify-center" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
               <img :src="bottomNavIcons[item.icon]" alt="" class="h-9 w-auto max-w-[3.5rem] object-contain" />
@@ -291,11 +284,8 @@ onUnmounted(() => {
 
       <div v-if="menuOpen" class="fixed inset-0 z-[60] md:hidden">
         <div class="absolute inset-0 bg-black/40" @click="menuOpen = false"></div>
-        <div class="absolute inset-y-0 left-0 w-80 bg-white dark:bg-slate-800 p-4 space-y-2">
-          <button v-for="item in siteNav" :key="item.to" type="button" class="w-full text-left px-3 py-3 rounded-lg text-sm font-medium flex items-center justify-between" @click="clearAssignmentAndGo(item.to)">
-            <span>{{ item.label }}</span>
-            <span v-if="item.to === '/feed' && feedStore.forYouUnread" class="min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{{ feedStore.forYouUnread > 99 ? '99+' : feedStore.forYouUnread }}</span>
-          </button>
+        <div class="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-white dark:bg-slate-800 p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] overflow-y-auto">
+          <SiteNav touch data-testid="phone-nav" @navigate="clearAssignmentAndGo" />
         </div>
       </div>
     </div>

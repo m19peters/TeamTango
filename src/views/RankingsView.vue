@@ -15,17 +15,16 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { ensureMemberships } from '../stores/memberships.js'
 import { useFollowStore } from '../stores/follows.js'
 import RankingsBrowse from '../components/RankingsBrowse.vue'
 
-const assignmentStore = useAssignmentStore()
 const followStore = useFollowStore()
 const ready = ref(false)
 
 onMounted(async () => {
   await Promise.all([
-    assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadAll(),
+    ensureMemberships(),
     followStore.loadFollows()
   ])
   ready.value = true

@@ -1,7 +1,8 @@
 import { supabase } from '../config/supabase.js'
 import { sessionGeneration, setStaleActionHandler } from '../utils/session.js'
 import { useAuthStore } from './auth.js'
-import { useAssignmentStore } from './assignments.js'
+import { useTeamMembershipStore } from './teamMembership.js'
+import { useTournamentMembershipStore } from './tournamentMembership.js'
 import { useDashboardStore } from './dashboard.js'
 import { useFeedStore } from './feeds.js'
 import { useFollowStore } from './follows.js'
@@ -18,7 +19,6 @@ import { useViewingAsTeamStore } from './viewingAsTeam.js'
 
 // Clears the data each store holds for the signed-in user.
 const SESSION_RESETS = {
-  assignments: store => store.clear(),
   dashboard: store => store.clearDashboard(),
   directMessages: store => store.clear(),
   feeds: store => store.clear(),
@@ -31,7 +31,9 @@ const SESSION_RESETS = {
   rankings: store => { store.ownRanking = null },
   roster: store => store.clearRoster(),
   schedule: store => store.clear(),
+  teamMembership: store => store.clear(),
   teams: store => store.clearTeams(),
+  tournamentMembership: store => store.clear(),
   tournamentManage: store => store.clear(),
   tournamentMessages: store => store.clear(),
   tournaments: store => store.clear(),
@@ -43,7 +45,8 @@ const SESSION_STORES = [
   useViewingAsTeamStore,
   useRosterStore,
   useProfileStore,
-  useAssignmentStore,
+  useTeamMembershipStore,
+  useTournamentMembershipStore,
   useTeamStore,
   useTournamentStore,
   useFollowStore,

@@ -6,8 +6,11 @@ import './assets/main.css'
 
 import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
-import AssignmentsView from './views/AssignmentsView.vue'
-import AssignmentHomeView from './views/AssignmentHomeView.vue'
+import TeamsView from './views/TeamsView.vue'
+import TournamentsView from './views/TournamentsView.vue'
+import TrainingView from './views/TrainingView.vue'
+import HomeGate from './views/HomeGate.vue'
+import TournamentHomeView from './views/TournamentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
 import CalendarGate from './views/CalendarGate.vue'
 import StandingsView from './views/StandingsView.vue'
@@ -19,7 +22,9 @@ import InviteView from './views/InviteView.vue'
 import OpponentInviteView from './views/OpponentInviteView.vue'
 
 import { useAuthStore } from './stores/auth.js'
-import { useAssignmentStore } from './stores/assignments.js'
+import { useTeamMembershipStore } from './stores/teamMembership.js'
+import { useTournamentMembershipStore } from './stores/tournamentMembership.js'
+import { ensureMemberships } from './stores/memberships.js'
 import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
 import { useTournamentStore } from './stores/tournaments.js'
 import { sessionActionsPlugin, startSessionCheck } from './utils/session.js'
@@ -30,27 +35,28 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'Home', component: HomeView },
     { path: '/login', name: 'Login', component: LoginView },
-    { path: '/assignments', name: 'Assignments', component: AssignmentsView, meta: { requiresAuth: true } },
+    { path: '/teams', name: 'Teams', component: TeamsView, meta: { requiresAuth: true } },
+    { path: '/tournaments', name: 'Tournaments', component: TournamentsView, meta: { requiresAuth: true } },
+    { path: '/training', name: 'Training', component: TrainingView, meta: { requiresAuth: true } },
+    { path: '/assignments', redirect: '/teams' },
     { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },
-    { path: '/home', name: 'AssignmentHome', component: AssignmentHomeView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/home', name: 'OpenHome', component: HomeGate, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/profile', name: 'Profile', component: ProfileView, meta: { requiresAuth: true } },
-    { path: '/teams', redirect: '/assignments' },
-    { path: '/calendar', name: 'Calendar', component: CalendarGate, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/calendar', name: 'Calendar', component: CalendarGate, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/tournament-feed', redirect: '/home' },
-    { path: '/standings', name: 'Standings', component: StandingsView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/standings', name: 'Standings', component: StandingsView, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
-    { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true, needsAssignment: true } },
-    { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true, needsAssignment: true } },
+    { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true, needsSelection: true } },
+    { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
     { path: '/messages', redirect: '/feed', meta: { requiresAuth: true } },
-    { path: '/tournaments', redirect: '/assignments', meta: { requiresAuth: true } },
-    { path: '/tournaments/:tournamentId', name: 'TournamentLink', component: AssignmentHomeView, meta: { requiresAuth: true } },
-    { path: '/tournaments/:tournamentId/home', name: 'TournamentHomeLink', component: AssignmentHomeView, meta: { requiresAuth: true } },
+    { path: '/tournaments/:tournamentId', name: 'TournamentLink', component: TournamentHomeView, meta: { requiresAuth: true } },
+    { path: '/tournaments/:tournamentId/home', name: 'TournamentHomeLink', component: TournamentHomeView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/standings', name: 'TournamentStandingsLink', component: StandingsView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/calendar', name: 'TournamentCalendarLink', component: CalendarGate, meta: { requiresAuth: true } },
-    { path: '/dashboard', redirect: '/assignments', meta: { requiresAuth: true } },
+    { path: '/dashboard', redirect: '/teams', meta: { requiresAuth: true } },
     { path: '/requests', redirect: '/feed', meta: { requiresAuth: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ]
@@ -80,12 +86,12 @@ router.beforeEach(async (to, from, next) => {
   }
 
   if (authStore.isAuthenticated && (to.path === '/' || to.path === '/login') && to.path !== '/login') {
-    next('/assignments')
+    next('/teams')
     return
   }
 
   if (authStore.isAuthenticated && to.path === '/') {
-    next('/assignments')
+    next('/teams')
     return
   }
 
@@ -102,16 +108,15 @@ router.beforeEach(async (to, from, next) => {
       return
     }
     const viewingAsTeamStore = useViewingAsTeamStore()
-    const assignmentStore = useAssignmentStore()
     const tournamentStore = useTournamentStore()
-    if (!assignmentStore.roles.length) await assignmentStore.loadAll()
+    await ensureMemberships()
     const loaded = isCurrent() ? await tournamentStore.loadTournament(tournamentLink[1]) : null
     if (!isCurrent()) {
-      next(authStore.isAuthenticated ? '/assignments' : '/')
+      next(authStore.isAuthenticated ? '/tournaments' : '/')
       return
     }
     if (!loaded.data) {
-      next('/assignments')
+      next('/tournaments')
       return
     }
     viewingAsTeamStore.setViewingAsTeam(null)
@@ -121,14 +126,15 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
-  if (to.meta.needsAssignment) {
+  if (to.meta.needsSelection) {
     const viewingAsTeamStore = useViewingAsTeamStore()
-    const assignmentStore = useAssignmentStore()
+    const teamMembership = useTeamMembershipStore()
+    const tournamentMembership = useTournamentMembershipStore()
     const tournamentStore = useTournamentStore()
     if (to.name === 'Discovery') {
       viewingAsTeamStore.restoreSavedSelection()
     }
-    if (!assignmentStore.roles.length) await assignmentStore.loadAll()
+    await ensureMemberships()
     if (isCurrent() && !viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       viewingAsTeamStore.initializeViewingAsTeam()
     }
@@ -136,30 +142,30 @@ router.beforeEach(async (to, from, next) => {
       await tournamentStore.loadTournament(viewingAsTeamStore.selectedTournamentId)
     }
     if (!isCurrent()) {
-      next(authStore.isAuthenticated ? '/assignments' : '/')
+      next(authStore.isAuthenticated ? '/teams' : '/')
       return
     }
     if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
-      next('/assignments')
+      next(to.name === 'Standings' ? '/tournaments' : '/teams')
       return
     }
-    if (to.name === 'Discovery' && assignmentStore.isPlayerSide) {
+    if (to.name === 'Discovery' && (teamMembership.isPlayerSide || tournamentMembership.isPlayerSide)) {
       next('/home')
       return
     }
-    if (to.name === 'Discovery' && assignmentStore.currentKind === 'tournament' && viewingAsTeamStore.selectedTournament?.event_kind !== 'training' && !assignmentStore.isTournamentStaff) {
+    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'tournament' && viewingAsTeamStore.selectedTournament?.event_kind !== 'training' && !tournamentMembership.isTournamentStaff) {
       next('/home')
       return
     }
-    if (to.name === 'Roster' && assignmentStore.currentKind === 'tournament') {
+    if (to.name === 'Roster' && viewingAsTeamStore.currentKind === 'tournament') {
       next('/home')
       return
     }
-    if (to.name === 'Standings' && assignmentStore.currentKind !== 'tournament') {
+    if (to.name === 'Standings' && viewingAsTeamStore.currentKind !== 'tournament') {
       next('/home')
       return
     }
-    if (to.name === 'Calendar' && assignmentStore.currentKind === 'tournament' && viewingAsTeamStore.selectedTournament?.event_kind === 'training') {
+    if (to.name === 'Calendar' && viewingAsTeamStore.currentKind === 'tournament' && viewingAsTeamStore.selectedTournament?.event_kind === 'training') {
       next('/home')
       return
     }

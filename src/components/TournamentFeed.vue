@@ -85,11 +85,11 @@ const feedTitle = computed(() => (props.eventKind === 'training' ? 'Training fee
 
 const authStore = useAuthStore()
 const feedStore = useFeedStore()
-const { assignmentCrumbs, teamsCrumb } = usePageBreadcrumbs()
+const { assignmentCrumbs, tournamentsCrumb } = usePageBreadcrumbs()
 provide('feedTeamLinkContext', reactive({
   pageTeamId: null,
   get backLabel() { return assignmentCrumbs.value[1]?.label || 'Tournament' },
-  ancestors: [teamsCrumb]
+  ancestors: [tournamentsCrumb]
 }))
 const draft = ref('')
 const saving = ref(false)

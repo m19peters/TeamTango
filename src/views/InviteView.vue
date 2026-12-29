@@ -92,7 +92,7 @@
           </button>
         </form>
 
-        <router-link v-else to="/assignments" class="btn btn-secondary inline-flex">Go to assignments</router-link>
+        <router-link v-else to="/teams" class="btn btn-secondary inline-flex">Go to Teams</router-link>
       </div>
     </div>
   </div>

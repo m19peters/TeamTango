@@ -357,7 +357,9 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTournamentStore } from '../stores/tournaments.js'
 import { useRouter } from 'vue-router'
 import { useProfileStore } from '../stores/profile.js'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
+import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
+import { ensureMemberships } from '../stores/memberships.js'
 import { useFollowStore } from '../stores/follows.js'
 import FollowButton from '../components/FollowButton.vue'
 import FollowCount from '../components/FollowCount.vue'
@@ -382,7 +384,8 @@ const dashboardStore = useDashboardStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const followStore = useFollowStore()
 const tournamentStore = useTournamentStore()
-const assignmentStore = useAssignmentStore()
+const teamMembership = useTeamMembershipStore()
+const tournamentMembership = useTournamentMembershipStore()
 const router = useRouter()
 
 // State
@@ -692,7 +695,7 @@ const getRequestStatusClass = (status) => {
 const getMessageButtonStatus = (team) => {
   if (team.kind === 'tournament') {
     if (!viewingAsTeamStore.selectedTeamId) return null
-    if (!assignmentStore.isStaff) return null
+    if (!teamMembership.isStaff) return null
     return 'message'
   }
 
@@ -908,8 +911,7 @@ const loadTeams = async () => {
     if (viewingAsTeamStore.selectedTournamentId) {
       if (!viewingAsTeamStore.selectedTournament) await useTournamentStore().loadMyTournaments()
       applyDiscoverGenderDefault()
-      const assignmentStore = useAssignmentStore()
-      const rolesPromise = assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadRoles()
+      const rolesPromise = tournamentMembership.roles.length ? Promise.resolve() : tournamentMembership.loadRoles()
       const followsPromise = followStore.loadFollows()
       const result = await teamStore.discoverForTournament(viewingAsTeamStore.selectedTournamentId, advancedFilters.value)
       await Promise.all([rolesPromise, followsPromise])
@@ -943,10 +945,9 @@ const loadTeams = async () => {
       return
     }
     
-    const assignmentStore = useAssignmentStore()
     await resolveViewingTeam()
     applyDiscoverGenderDefault()
-    const rolesPromise = assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadRoles()
+    const rolesPromise = teamMembership.roles.length ? Promise.resolve() : teamMembership.loadRoles()
     const followsPromise = followStore.loadFollows()
     const result = await teamStore.discoverForTeam(viewingAsTeamStore.selectedTeamId, advancedFilters.value)
     await Promise.all([rolesPromise, followsPromise])
@@ -1122,13 +1123,12 @@ watch(viewingSportName, () => {
 // Initialize
 onMounted(async () => {
   const profileStore = useProfileStore()
-  const assignmentStore = useAssignmentStore()
   viewingAsTeamStore.restoreSavedSelection()
   const search = loadTeams()
   if (!profileStore.profile) await profileStore.loadProfile()
-  if (!assignmentStore.roles.length) await assignmentStore.loadAll()
+  await ensureMemberships()
   if (unmounted) return
-  if (assignmentStore.isPlayerSide) {
+  if (teamMembership.isPlayerSide || tournamentMembership.isPlayerSide) {
     router.push('/home')
     return
   }

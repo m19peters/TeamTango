@@ -108,7 +108,7 @@ import Breadcrumbs from './Breadcrumbs.vue'
 const props = defineProps({
   tournament: { type: Object, default: null },
   eventKind: { type: String, default: 'tournament' },
-  backLabel: { type: String, default: 'Teams' }
+  backLabel: { type: String, default: 'Tournaments' }
 })
 const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()

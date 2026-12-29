@@ -8,7 +8,7 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Calendar</h1>
             <p class="text-sm text-gray-600 dark:text-gray-300">Tournament games, practices, and other events.</p>
           </div>
-          <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn btn-primary text-sm" @click="openEditor()">+ Add</button>
+          <button v-if="tournamentMembership.isTournamentStaff" type="button" class="btn btn-primary text-sm" @click="openEditor()">+ Add</button>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <select v-model="filters.age" class="input-field">
@@ -37,7 +37,7 @@
           <p v-if="event.tournament_divisions" class="text-xs text-gray-500">{{ divisionLabel(event.tournament_divisions) }}</p>
           <p v-if="event.home_score != null" class="text-sm font-medium">Official: {{ event.home_score }}-{{ event.away_score }}</p>
           <p v-if="event.home_points != null" class="text-xs text-gray-500">Points: {{ event.home_team?.name || 'Home' }} {{ event.home_points }}, {{ event.away_team?.name || 'Away' }} {{ event.away_points }}</p>
-          <div v-if="assignmentStore.isTournamentStaff" class="flex flex-wrap gap-2">
+          <div v-if="tournamentMembership.isTournamentStaff" class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-secondary text-xs" @click="openEditor(event)">Edit</button>
             <button v-if="event.event_type === 'game'" type="button" class="btn btn-secondary text-xs" @click="openScore(event)">Record official score</button>
             <button type="button" class="btn text-xs bg-red-100 text-red-700" @click="remove(event)">Delete</button>
@@ -114,7 +114,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useAssignmentStore } from '../stores/assignments.js'
+import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { divisionLabel, GAME_TYPES, gameTypeLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
@@ -122,7 +122,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { genderLabel } from '../data/teamGender.js'
 import LocationSearch from '../components/LocationSearch.vue'
 
-const assignmentStore = useAssignmentStore()
+const tournamentMembership = useTournamentMembershipStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const manage = useTournamentManageStore()
 const { assignmentCrumbs } = usePageBreadcrumbs()
