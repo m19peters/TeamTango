@@ -77,17 +77,9 @@ CREATE TABLE IF NOT EXISTS public.teams (
   season_year INTEGER NOT NULL CHECK (season_year BETWEEN 2000 AND 2100),
   follower_count INTEGER NOT NULL DEFAULT 0,
   follower_rank INTEGER,
-  sport_details JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (
-    jsonb_typeof(sport_details) = 'object'
-    AND (
-      NOT (sport_details ? 'mhr')
-      OR (
-        jsonb_typeof(sport_details -> 'mhr') = 'number'
-        AND (sport_details ->> 'mhr')::numeric >= 50
-        AND (sport_details ->> 'mhr')::numeric <= 100
-      )
-    )
-  ),
+  sport_details JSONB NOT NULL DEFAULT '{}'::jsonb
+    CONSTRAINT teams_sport_details_object CHECK (jsonb_typeof(sport_details) = 'object'),
+  rating NUMERIC,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW(),
   CONSTRAINT teams_official_fields_check CHECK (
@@ -95,6 +87,9 @@ CREATE TABLE IF NOT EXISTS public.teams (
     OR (user_id IS NOT NULL AND skill_level IS NOT NULL)
   )
 );
+
+ALTER TABLE public.teams
+  ADD COLUMN IF NOT EXISTS rating NUMERIC;
 
 ALTER TABLE public.teams
   ADD COLUMN IF NOT EXISTS listing_status VARCHAR(20) NOT NULL DEFAULT 'official';
@@ -1145,6 +1140,7 @@ GRANT SELECT (
   season,
   season_year,
   sport_details,
+  rating,
   follower_count,
   follower_rank
 ) ON public.teams TO anon, authenticated;
@@ -6058,6 +6054,7 @@ BEGIN
         'season_year', t.season_year,
         'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
         'sport_details', t.sport_details,
+        'rating', t.rating,
         'distance', public.discover_miles(
           viewing.latitude::DOUBLE PRECISION,
           viewing.longitude::DOUBLE PRECISION,
@@ -12709,6 +12706,8 @@ ALTER TABLE public.tournaments
 GRANT SELECT (gender) ON public.teams TO anon, authenticated;
 
 -- Rank pool is sport, age, and mapped gender. Co-ed ranks with boys.
+-- follower_rank stores the team's rank: highest rating first, then follower count.
+-- Teams without a rating are not ranked.
 DROP TRIGGER IF EXISTS teams_sync_follower_rank_pool ON public.teams;
 
 DROP FUNCTION IF EXISTS public.refresh_team_follower_ranks(UUID, TEXT);
@@ -12734,6 +12733,7 @@ BEGIN
       active IS DISTINCT FROM TRUE
       OR status IS DISTINCT FROM 'Active'
       OR listing_status IS DISTINCT FROM 'official'
+      OR rating IS NULL
     )
     AND follower_rank IS NOT NULL;
 
@@ -12741,7 +12741,7 @@ BEGIN
     SELECT
       id,
       ROW_NUMBER() OVER (
-        ORDER BY follower_count DESC, name ASC, id ASC
+        ORDER BY rating DESC, follower_count DESC, name ASC, id ASC
       ) AS next_rank
     FROM public.teams
     WHERE sport_id = p_sport_id
@@ -12750,6 +12750,7 @@ BEGIN
       AND active = TRUE
       AND status = 'Active'
       AND listing_status = 'official'
+      AND rating IS NOT NULL
   )
   UPDATE public.teams AS teams
   SET follower_rank = ranked.next_rank
@@ -12775,6 +12776,7 @@ BEGIN
       active IS DISTINCT FROM TRUE
       OR status IS DISTINCT FROM 'Active'
       OR listing_status IS DISTINCT FROM 'official'
+      OR rating IS NULL
       OR sport_id IS NULL
       OR age_group IS NULL
       OR age_group = ''
@@ -12879,6 +12881,7 @@ BEGIN
      OR OLD.age_group IS DISTINCT FROM NEW.age_group
      OR public.mapped_team_gender(OLD.gender) IS DISTINCT FROM public.mapped_team_gender(NEW.gender)
      OR OLD.name IS DISTINCT FROM NEW.name
+     OR OLD.rating IS DISTINCT FROM NEW.rating
      OR OLD.status IS DISTINCT FROM NEW.status
      OR OLD.active IS DISTINCT FROM NEW.active
      OR OLD.listing_status IS DISTINCT FROM NEW.listing_status THEN
@@ -12895,7 +12898,7 @@ END;
 $$;
 
 CREATE TRIGGER teams_sync_follower_rank_pool
-AFTER INSERT OR UPDATE OF name, sport_id, age_group, gender, status, active, listing_status ON public.teams
+AFTER INSERT OR UPDATE OF name, rating, sport_id, age_group, gender, status, active, listing_status ON public.teams
 FOR EACH ROW
 EXECUTE FUNCTION public.sync_team_follower_rank_pool();
 
@@ -13154,6 +13157,7 @@ BEGIN
         'season', t.season, 'season_year', t.season_year,
         'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
         'sport_details', t.sport_details,
+        'rating', t.rating,
         'distance', public.discover_miles(
           viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
           t.latitude::DOUBLE PRECISION, t.longitude::DOUBLE PRECISION
@@ -13886,6 +13890,10 @@ END;
 $$;
 
 
+-- Resolving into an official team requires a rating. When the caller omits p_rating,
+-- the surviving team's stored rating is used.
+DROP FUNCTION IF EXISTS public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT);
+
 CREATE OR REPLACE FUNCTION public.resolve_unofficial_team(
   p_stub_id UUID,
   p_target_id UUID,
@@ -13904,7 +13912,8 @@ CREATE OR REPLACE FUNCTION public.resolve_unofficial_team(
   p_season_year INTEGER DEFAULT NULL,
   p_sport_details JSONB DEFAULT '{}'::jsonb,
   p_requires_guardian BOOLEAN DEFAULT TRUE,
-  p_gender TEXT DEFAULT NULL
+  p_gender TEXT DEFAULT NULL,
+  p_rating NUMERIC DEFAULT NULL
 )
 RETURNS UUID
 LANGUAGE plpgsql
@@ -13936,6 +13945,9 @@ BEGIN
   END IF;
 
   IF p_target_id IS NULL OR p_target_id = p_stub_id THEN
+    IF COALESCE(p_rating, stub.rating) IS NULL THEN
+      RAISE EXCEPTION 'Rating is required';
+    END IF;
     UPDATE public.teams
     SET name = btrim(p_name),
         sport_id = COALESCE(p_sport_id, stub.sport_id),
@@ -13952,6 +13964,7 @@ BEGIN
         season = COALESCE(NULLIF(btrim(p_season), ''), stub.season),
         season_year = COALESCE(p_season_year, stub.season_year),
         sport_details = COALESCE(p_sport_details, '{}'::jsonb),
+        rating = COALESCE(p_rating, stub.rating),
         requires_guardian = COALESCE(p_requires_guardian, TRUE),
         requires_guardian_confirmed = TRUE,
         user_id = COALESCE(user_id, auth.uid()),
@@ -13971,6 +13984,10 @@ BEGIN
       RAISE EXCEPTION 'The official team must share this sport and season';
     END IF;
 
+    IF COALESCE(p_rating, target.rating) IS NULL THEN
+      RAISE EXCEPTION 'Rating is required';
+    END IF;
+
     UPDATE public.teams
     SET name = btrim(p_name),
         sport_id = COALESCE(p_sport_id, target.sport_id),
@@ -13987,6 +14004,7 @@ BEGIN
         season = COALESCE(NULLIF(btrim(p_season), ''), target.season),
         season_year = COALESCE(p_season_year, target.season_year),
         sport_details = COALESCE(p_sport_details, target.sport_details),
+        rating = COALESCE(p_rating, target.rating),
         requires_guardian = COALESCE(p_requires_guardian, target.requires_guardian),
         requires_guardian_confirmed = TRUE
     WHERE id = p_target_id;
@@ -14023,8 +14041,8 @@ $$;
 
 
 
-REVOKE ALL ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT, NUMERIC) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT, NUMERIC) TO authenticated;
 
 UPDATE public.feed_posts post
 SET body = public.feed_team_tag(team.id, team.name)
@@ -14049,3 +14067,133 @@ WHERE post.owner_kind = 'tournament'
     OR post.body LIKE public.feed_team_tag(team.id, team.name) || ' is registered for %'
   );
 
+
+-- ---------------------------------------------------------------------------
+-- Team rating.
+-- Teams of every sport give themselves a rating from 50 to 100.
+-- New official teams need one. Unofficial stubs and older teams may have none.
+-- Values from the retired sport_details.mhr key move onto teams.rating.
+-- An out-of-range legacy value stops the script so it is not dropped or changed.
+-- Safe to re-run.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.teams
+  ADD COLUMN IF NOT EXISTS rating NUMERIC;
+
+DO $$
+DECLARE
+  legacy RECORD;
+  invalid TEXT;
+  has_updated_at_trigger BOOLEAN;
+BEGIN
+  FOR legacy IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.teams'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) LIKE '%''mhr''%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.teams DROP CONSTRAINT %I', legacy.conname);
+  END LOOP;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'public.teams'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) LIKE '%jsonb_typeof(sport_details)%'
+  ) THEN
+    ALTER TABLE public.teams
+      ADD CONSTRAINT teams_sport_details_object CHECK (jsonb_typeof(sport_details) = 'object');
+  END IF;
+
+  SELECT string_agg(format('%s (%s): %s', name, id, sport_details -> 'mhr'), ', ' ORDER BY name)
+  INTO invalid
+  FROM public.teams
+  WHERE sport_details ? 'mhr'
+    AND CASE
+      WHEN jsonb_typeof(sport_details -> 'mhr') = 'number'
+        THEN (sport_details ->> 'mhr')::numeric NOT BETWEEN 50 AND 100
+      ELSE TRUE
+    END;
+
+  IF invalid IS NOT NULL THEN
+    RAISE EXCEPTION 'Legacy team ratings outside 50 to 100 need a decision before migrating: %', invalid;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.teams WHERE sport_details ? 'mhr') THEN
+    has_updated_at_trigger := EXISTS (
+      SELECT 1 FROM pg_trigger
+      WHERE tgrelid = 'public.teams'::regclass AND tgname = 'update_teams_updated_at'
+    );
+    IF has_updated_at_trigger THEN
+      ALTER TABLE public.teams DISABLE TRIGGER update_teams_updated_at;
+    END IF;
+
+    UPDATE public.teams
+    SET rating = (sport_details ->> 'mhr')::numeric,
+        sport_details = sport_details - 'mhr'
+    WHERE sport_details ? 'mhr';
+
+    IF has_updated_at_trigger THEN
+      ALTER TABLE public.teams ENABLE TRIGGER update_teams_updated_at;
+    END IF;
+  END IF;
+END;
+$$;
+
+ALTER TABLE public.teams DROP CONSTRAINT IF EXISTS teams_rating_check;
+ALTER TABLE public.teams
+  ADD CONSTRAINT teams_rating_check CHECK (rating IS NULL OR (rating >= 50 AND rating <= 100));
+
+GRANT SELECT (rating) ON public.teams TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.require_team_rating()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.listing_status = 'official' AND NEW.rating IS NULL THEN
+    IF TG_OP = 'INSERT'
+       OR OLD.rating IS NOT NULL
+       OR OLD.listing_status IS DISTINCT FROM 'official' THEN
+      RAISE EXCEPTION 'Rating is required' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS teams_require_rating ON public.teams;
+CREATE TRIGGER teams_require_rating
+BEFORE INSERT OR UPDATE OF rating, listing_status ON public.teams
+FOR EACH ROW
+EXECUTE FUNCTION public.require_team_rating();
+
+CREATE INDEX IF NOT EXISTS idx_teams_rating_rank
+  ON public.teams (sport_id, rating DESC, follower_count DESC, name)
+  WHERE active = TRUE AND status = 'Active' AND listing_status = 'official' AND follower_rank IS NOT NULL;
+
+SELECT public.refresh_all_team_follower_ranks();
+
+-- Ranked team counts for each age and mapped gender group of a sport.
+CREATE OR REPLACE FUNCTION public.ranking_groups(p_sport_id UUID)
+RETURNS TABLE (age_group TEXT, gender TEXT, team_count INTEGER)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  SELECT t.age_group::TEXT, public.mapped_team_gender(t.gender), COUNT(*)::INTEGER
+  FROM public.teams t
+  WHERE t.sport_id = p_sport_id
+    AND t.active = TRUE
+    AND t.status = 'Active'
+    AND t.listing_status = 'official'
+    AND t.follower_rank IS NOT NULL
+  GROUP BY 1, 2;
+$$;
+
+REVOKE ALL ON FUNCTION public.ranking_groups(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ranking_groups(UUID) TO anon, authenticated;

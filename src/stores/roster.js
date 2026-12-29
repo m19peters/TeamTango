@@ -24,7 +24,7 @@ const PUBLIC_TEAM_SELECT = `
   join_code,
   season,
   season_year,
-  sport_details,
+  rating,
   created_at,
   updated_at,
   sport:sports(*)

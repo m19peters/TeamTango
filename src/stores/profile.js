@@ -109,31 +109,18 @@ export const useProfileStore = defineStore('profile', () => {
     }
   }
 
-  const saveRankingsDefault = async ({ sportId, ageGroup, gender, skillLevel, teamName }) => {
+  const saveRankingsDefault = async ({ sportId }) => {
     if (!authStore.user?.id) return { error: null }
     const { error } = await supabase
       .from('user_profiles')
-      .update({
-        rankings_sport_id: sportId || null,
-        rankings_age_group: ageGroup || null,
-        rankings_gender: gender || null,
-        rankings_skill_level: skillLevel || null,
-        rankings_team_name: teamName || null
-      })
+      .update({ rankings_sport_id: sportId || null })
       .eq('id', authStore.user.id)
     if (error) {
       console.error('Error saving rankings default:', error)
       return { error }
     }
     if (profile.value) {
-      profile.value = {
-        ...profile.value,
-        rankings_sport_id: sportId || null,
-        rankings_age_group: ageGroup || null,
-        rankings_gender: gender || null,
-        rankings_skill_level: skillLevel || null,
-        rankings_team_name: teamName || null
-      }
+      profile.value = { ...profile.value, rankings_sport_id: sportId || null }
     }
     return { error: null }
   }

@@ -103,7 +103,7 @@ import { useTeamStore } from '../stores/teams.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { genderLabel, resolvedTeamGender } from '../data/teamGender.js'
-import { normalizeSportDetails } from '../data/sportDetailFields.js'
+import { normalizeTeamRating } from '../data/teamRating.js'
 import TeamEditorModal from './TeamEditorModal.vue'
 import Breadcrumbs from './Breadcrumbs.vue'
 
@@ -175,6 +175,13 @@ const finishResolve = async (payload) => {
     notificationStore.error('Could Not Resolve Team', 'Choose an official team to match.')
     return
   }
+  let rating
+  try {
+    rating = normalizeTeamRating(payload.rating)
+  } catch (error) {
+    notificationStore.error('Could Not Resolve Team', error.message)
+    return
+  }
   saving.value = true
   const sportName = payload.sport
   const sport = teamStore.getSportByName(sportName)
@@ -194,7 +201,8 @@ const finishResolve = async (payload) => {
     p_description: payload.description || null,
     p_season: payload.season,
     p_season_year: Number(payload.seasonYear),
-    p_sport_details: normalizeSportDetails(sportName, payload.sportDetails),
+    p_sport_details: null,
+    p_rating: rating,
     p_requires_guardian: payload.requiresGuardian !== false,
     p_gender: resolvedTeamGender(sportName, payload.gender) || null
   })

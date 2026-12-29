@@ -35,7 +35,9 @@ const canShow = computed(() => {
 
 const onClick = async () => {
   if (!authStore.isAuthenticated) {
-    router.push(`/login?redirect=${encodeURIComponent('/rankings')}`)
+    const { path, query } = router.currentRoute.value
+    const redirect = path === '/' && query.age ? router.resolve({ path: '/rankings', query }).fullPath : '/rankings'
+    router.push(`/login?redirect=${encodeURIComponent(redirect)}`)
     return
   }
   busy.value = true

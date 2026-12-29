@@ -21,7 +21,7 @@
             <p v-if="genderLabel(team.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(team.gender) }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ seasonLabel(team) }}</p>
-            <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
+            <p v-if="ratingLabel" class="text-sm text-gray-600 dark:text-gray-300" data-testid="public-team-page-rating">{{ ratingLabel }}</p>
           </div>
         </div>
         <p v-if="team.city || team.state" class="text-sm">{{ [team.city, team.state].filter(Boolean).join(', ') }}</p>
@@ -92,7 +92,7 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFollowStore } from '../stores/follows.js'
 import { seasonLabel } from '../data/seasonOptions.js'
-import { sportDetailSummary } from '../data/sportDetailFields.js'
+import { teamRatingLabel } from '../data/teamRating.js'
 import { genderLabel } from '../data/teamGender.js'
 import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
@@ -113,7 +113,7 @@ const PUBLIC_TEAM_SELECT = `
   logo_url,
   season,
   season_year,
-  sport_details,
+  rating,
   join_code,
   follower_count,
   follower_rank,
@@ -142,7 +142,7 @@ const publicMessage = ref('')
 const games = ref([])
 const availability = ref([])
 
-const teamSportDetails = computed(() => sportDetailSummary(team.value?.sport?.name, team.value?.sport_details))
+const ratingLabel = computed(() => teamRatingLabel(team.value?.rating))
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -195,11 +195,11 @@ const refreshRanking = async () => {
   if (!team.value?.id) return
   const { data, error } = await supabase
     .from('teams')
-    .select('follower_count, follower_rank')
+    .select('rating, follower_count, follower_rank')
     .eq('id', team.value.id)
     .maybeSingle()
   if (error || !data) return
-  team.value = { ...team.value, follower_count: data.follower_count, follower_rank: data.follower_rank }
+  team.value = { ...team.value, rating: data.rating, follower_count: data.follower_count, follower_rank: data.follower_rank }
 }
 
 const loadTeamPage = async (teamId) => {
