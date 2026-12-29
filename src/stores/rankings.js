@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { storedGendersForMapped } from '../data/teamGender.js'
@@ -123,6 +124,7 @@ export const useRankingsStore = defineStore('rankings', () => {
       ownRanking.value = null
       return { data: null, error: null }
     }
+    const isCurrent = startSessionCheck()
 
     const { data, error: queryError } = await supabase
       .from('teams')
@@ -130,6 +132,7 @@ export const useRankingsStore = defineStore('rankings', () => {
       .eq('id', teamId)
       .maybeSingle()
 
+    if (!isCurrent()) return { data: null, error: null }
     if (queryError) {
       console.error('Error loading own team ranking:', queryError)
       ownRanking.value = null

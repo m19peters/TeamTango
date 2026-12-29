@@ -22,6 +22,8 @@ import { useAuthStore } from './stores/auth.js'
 import { useAssignmentStore } from './stores/assignments.js'
 import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
 import { useTournamentStore } from './stores/tournaments.js'
+import { sessionActionsPlugin, startSessionCheck } from './utils/session.js'
+import { watchStaleSessionActions } from './stores/sessionCleanup.js'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -56,6 +58,8 @@ const router = createRouter({
 
 const app = createApp(App)
 const pinia = createPinia()
+pinia.use(sessionActionsPlugin)
+watchStaleSessionActions()
 app.use(pinia)
 
 const authStore = useAuthStore()
@@ -63,6 +67,7 @@ authStore.initialize()
 
 router.beforeEach(async (to, from, next) => {
   await authStore.waitUntilReady()
+  const isCurrent = startSessionCheck()
 
   if (authStore.passwordRecovery && to.path !== '/login') {
     next('/login?mode=reset')
@@ -100,7 +105,11 @@ router.beforeEach(async (to, from, next) => {
     const assignmentStore = useAssignmentStore()
     const tournamentStore = useTournamentStore()
     if (!assignmentStore.roles.length) await assignmentStore.loadAll()
-    const loaded = await tournamentStore.loadTournament(tournamentLink[1])
+    const loaded = isCurrent() ? await tournamentStore.loadTournament(tournamentLink[1]) : null
+    if (!isCurrent()) {
+      next(authStore.isAuthenticated ? '/assignments' : '/')
+      return
+    }
     if (!loaded.data) {
       next('/assignments')
       return
@@ -120,11 +129,15 @@ router.beforeEach(async (to, from, next) => {
       viewingAsTeamStore.restoreSavedSelection()
     }
     if (!assignmentStore.roles.length) await assignmentStore.loadAll()
-    if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
+    if (isCurrent() && !viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       viewingAsTeamStore.initializeViewingAsTeam()
     }
-    if (viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTournament) {
+    if (isCurrent() && viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTournament) {
       await tournamentStore.loadTournament(viewingAsTeamStore.selectedTournamentId)
+    }
+    if (!isCurrent()) {
+      next(authStore.isAuthenticated ? '/assignments' : '/')
+      return
     }
     if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
       next('/assignments')

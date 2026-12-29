@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase, onAuthStateChange } from '../config/supabase.js'
+import { supabase, onAuthStateChange, abortSessionRequests } from '../config/supabase.js'
+import { changeSession } from '../utils/session.js'
 import { authRedirectUrl, isPasswordRecoveryLink } from '../utils/authMessages.js'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -9,6 +10,7 @@ export const useAuthStore = defineStore('auth', () => {
   const session = ref(null)
   const loading = ref(true)
   const passwordRecovery = ref(isPasswordRecoveryLink())
+  const signingOut = ref(false)
   let initializePromise = null
 
   // Getters
@@ -16,6 +18,12 @@ export const useAuthStore = defineStore('auth', () => {
   const userEmail = computed(() => user.value?.email)
 
   const applySession = (currentSession) => {
+    const previousId = user.value?.id || null
+    const nextId = currentSession?.user?.id || null
+    if (previousId !== nextId) {
+      if (previousId) abortSessionRequests()
+      changeSession(Boolean(nextId))
+    }
     if (currentSession) {
       user.value = currentSession.user
       session.value = currentSession
@@ -72,13 +80,20 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   const signOut = async () => {
-    const { error } = await supabase.auth.signOut()
-    if (!error) {
-      user.value = null
-      session.value = null
-      passwordRecovery.value = false
+    if (signingOut.value) return { error: null, pending: true }
+    signingOut.value = true
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (!error) {
+        applySession(null)
+        passwordRecovery.value = false
+      }
+      return { error }
+    } catch (error) {
+      return { error }
+    } finally {
+      signingOut.value = false
     }
-    return { error }
   }
 
   const initialize = () => {
@@ -112,6 +127,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     session,
     loading,
+    signingOut,
     passwordRecovery,
     isAuthenticated,
     userEmail,

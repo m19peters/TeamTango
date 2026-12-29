@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { computed, ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -60,11 +61,13 @@ export const useFollowStore = defineStore('follows', () => {
       follows.value = []
       return
     }
+    const isCurrent = startSessionCheck()
     loading.value = true
     const { data, error } = await supabase
       .from('follows')
       .select('id, target_kind, target_id, created_at, is_assignment')
       .eq('user_id', authStore.user.id)
+    if (!isCurrent()) return
     loading.value = false
     if (error) {
       console.error('Error loading follows:', error)
@@ -125,6 +128,7 @@ export const useFollowStore = defineStore('follows', () => {
 
   const clear = () => {
     follows.value = []
+    loading.value = false
   }
 
   return {

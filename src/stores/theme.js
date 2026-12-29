@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -14,11 +15,13 @@ export const useThemeStore = defineStore('theme', () => {
     if (authStore.isAuthenticated && authStore.user) {
       try {
         // Try to load from database first
+        const isCurrent = startSessionCheck()
         const { data, error } = await supabase
           .from('user_profiles')
           .select('theme_preference')
           .eq('id', authStore.user.id)
           .single()
+        if (!isCurrent()) return
         
         if (!error && data?.theme_preference) {
           themePreference.value = data.theme_preference

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -49,6 +50,7 @@ export const useInteractionsStore = defineStore('interactions', () => {
 
   // Load all interactions for user's teams
   const loadInteractions = async () => {
+    const isCurrent = startSessionCheck()
     try {
       loading.value = true
 
@@ -65,6 +67,7 @@ export const useInteractionsStore = defineStore('interactions', () => {
 
       if (error) throw error
 
+      if (!isCurrent()) return { data: [], error: null }
       interactions.value = data || []
       return { data, error: null }
     } catch (error) {
@@ -77,6 +80,7 @@ export const useInteractionsStore = defineStore('interactions', () => {
 
   // Load interaction stats for all teams
   const loadInteractionStats = async () => {
+    const isCurrent = startSessionCheck()
     try {
       const { data, error } = await supabase
         .from('team_interaction_stats')
@@ -84,6 +88,7 @@ export const useInteractionsStore = defineStore('interactions', () => {
 
       if (error) throw error
 
+      if (!isCurrent()) return { data: [], error: null }
       interactionStats.value = data || []
       return { data, error: null }
     } catch (error) {

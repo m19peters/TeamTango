@@ -345,7 +345,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { startSessionCheck } from '../utils/session.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useTeamStore } from '../stores/teams.js'
 import { useInteractionsStore } from '../stores/interactions.js'
@@ -891,7 +892,10 @@ const applyDiscoverGenderDefault = () => {
   return true
 }
 
+let unmounted = false
 const loadTeams = async () => {
+  const isCurrent = startSessionCheck()
+  if (unmounted) return
   applyDiscoverGenderDefault()
   if (viewingAsTeamStore.selectedTeam?.listing_status === 'unofficial') {
     teams.value = []
@@ -1025,6 +1029,7 @@ const loadTeams = async () => {
     dashboardStore.cacheTeamData(teams.value)
     
   } catch (error) {
+    if (!isCurrent()) return
     console.error('Error loading teams:', error)
     notificationStore.error('Loading Error', 'Failed to load teams. Please try again.')
   } finally {
@@ -1043,9 +1048,12 @@ watch(teams, async (list) => {
 
 // Load user teams and messages
 const loadUserData = async () => {
+  const isCurrent = startSessionCheck()
   try {
     await teamStore.loadUserTeams()
+    if (!isCurrent()) return
     await tournamentStore.loadMyTournaments()
+    if (!isCurrent()) return
     viewingAsTeamStore.validateSelection()
     yourTeams.value = teamStore.activeTeams
 
@@ -1119,6 +1127,7 @@ onMounted(async () => {
   const search = loadTeams()
   if (!profileStore.profile) await profileStore.loadProfile()
   if (!assignmentStore.roles.length) await assignmentStore.loadAll()
+  if (unmounted) return
   if (assignmentStore.isPlayerSide) {
     router.push('/home')
     return
@@ -1140,6 +1149,11 @@ onMounted(async () => {
 const messagePreview = computed(() => {
   if (!messageData.value.message.trim()) return ''
   return createMessagePreview(messageData.value.message.trim(), selectedDates.value)
+})
+
+onUnmounted(() => {
+  unmounted = true
+  clearTimeout(debounceTimeout)
 })
 
 // Watch for viewing team changes and reload teams

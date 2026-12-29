@@ -1,6 +1,7 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div class="max-w-3xl mx-auto px-4 py-6 space-y-6">
+      <Breadcrumbs :parents="crumbs" current="Profile" />
       <ProfileEditor />
 
       <div class="card space-y-3">
@@ -17,23 +18,13 @@
 </template>
 
 <script setup>
-import { useRouter } from 'vue-router'
+import { inject } from 'vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useThemeStore } from '../stores/theme.js'
-import { useAuthStore } from '../stores/auth.js'
-import { useNotificationStore } from '../stores/notifications.js'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 
 const themeStore = useThemeStore()
-const authStore = useAuthStore()
-const notificationStore = useNotificationStore()
-const router = useRouter()
-
-const signOut = async () => {
-  const result = await authStore.signOut()
-  if (result.error) {
-    notificationStore.error('Could not sign out', result.error.message || 'Please try again.')
-    return
-  }
-  router.push('/')
-}
+const crumbs = usePageBreadcrumbs().profileCrumbs()
+const signOut = inject('signOutOfApp')
 </script>

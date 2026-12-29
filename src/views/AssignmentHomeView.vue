@@ -674,8 +674,10 @@ const reload = async () => {
   }
 }
 
+let unmounted = false
 onMounted(async () => {
   await reload()
+  if (unmounted) return
   rankingsStore.subscribeToRankingUpdates(() => {
     if (team.value?.id) rankingsStore.loadOwnRanking(team.value.id)
   })
@@ -696,6 +698,7 @@ watch(() => feedStore.target?.token, async () => {
   await showTargetTab()
 })
 onUnmounted(() => {
+  unmounted = true
   if (feedStore.target?.surface === 'home') feedStore.clearTarget()
   rankingsStore.unsubscribeFromRankingUpdates()
 })

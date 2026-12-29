@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -25,6 +26,7 @@ export const useProfileStore = defineStore('profile', () => {
       return { data: null, error: null }
     }
 
+    const isCurrent = startSessionCheck()
     loading.value = true
     try {
       const { data, error } = await supabase
@@ -32,6 +34,7 @@ export const useProfileStore = defineStore('profile', () => {
         .select(PROFILE_SELECT)
         .eq('id', authStore.user.id)
         .maybeSingle()
+      if (!isCurrent()) return { data: null, error: null }
 
       if (error) throw error
 
@@ -46,6 +49,7 @@ export const useProfileStore = defineStore('profile', () => {
           }])
           .select(PROFILE_SELECT)
           .single()
+        if (!isCurrent()) return { data: null, error: null }
         if (insertError) throw insertError
         profile.value = inserted
         return { data: inserted, error: null }
@@ -54,6 +58,7 @@ export const useProfileStore = defineStore('profile', () => {
       profile.value = data
       return { data, error: null }
     } catch (error) {
+      if (!isCurrent()) return { data: null, error: null }
       console.error('Error loading profile:', error)
       profile.value = {
         id: authStore.user.id,
@@ -62,7 +67,7 @@ export const useProfileStore = defineStore('profile', () => {
       }
       return { data: profile.value, error }
     } finally {
-      loading.value = false
+      if (isCurrent()) loading.value = false
     }
   }
 
@@ -142,6 +147,7 @@ export const useProfileStore = defineStore('profile', () => {
 
   const clearProfile = () => {
     profile.value = null
+    loading.value = false
   }
 
   return {

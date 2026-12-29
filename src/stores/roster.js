@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -51,7 +52,9 @@ export const useRosterStore = defineStore('roster', () => {
 
   const claimPendingInvites = async () => {
     if (!authStore.user?.id) return { data: 0, error: null }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('claim_pending_player_invites')
+    if (!isCurrent()) return { data: 0, error: null }
     if (error) {
       console.error('Error claiming roster invites:', error)
       return { data: 0, error }
@@ -66,11 +69,13 @@ export const useRosterStore = defineStore('roster', () => {
       return { error: null }
     }
 
+    const isCurrent = startSessionCheck()
     try {
       const { data: links, error: linkError } = await supabase
         .from('player_users')
         .select('player_id, relationship, player:players(id, first_name, last_name, avatar_url)')
         .eq('user_id', authStore.user.id)
+      if (!isCurrent()) return { error: null }
 
       if (linkError) throw linkError
 
@@ -98,9 +103,11 @@ export const useRosterStore = defineStore('roster', () => {
           teamsById[row.team.id] = row.team
         }
       }
+      if (!isCurrent()) return { error: null }
       rosterTeams.value = Object.values(teamsById)
       return { error: null }
     } catch (error) {
+      if (!isCurrent()) return { error: null }
       console.error('Error loading roster context:', error)
       return { error }
     }
@@ -117,10 +124,11 @@ export const useRosterStore = defineStore('roster', () => {
   }
 
   const loadTeamRoster = async (teamId) => {
-    if (!teamId) {
+    if (!teamId || !authStore.user?.id) {
       teamRoster.value = []
       return { data: [], error: null }
     }
+    const isCurrent = startSessionCheck()
 
     loading.value = true
     try {
@@ -143,22 +151,27 @@ export const useRosterStore = defineStore('roster', () => {
         })
       }
 
+      if (!isCurrent()) return { data: [], error: null }
       teamRoster.value = rows
       return { data: rows, error: null }
     } catch (error) {
+      if (!isCurrent()) return { data: [], error: null }
       console.error('Error loading team roster:', error)
       notificationStore.error('Roster Failed', error.message)
       return { data: null, error }
     } finally {
-      loading.value = false
+      if (isCurrent()) loading.value = false
     }
   }
 
   const loadManagedPlayers = async () => {
+    if (!authStore.user?.id) return []
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('players')
       .select('id, first_name, last_name, avatar_url, created_by')
       .order('last_name')
+    if (!isCurrent()) return []
     if (error) throw error
     return data || []
   }
@@ -233,10 +246,11 @@ export const useRosterStore = defineStore('roster', () => {
   }
 
   const loadManagerTeamRoster = async (teamId) => {
-    if (!teamId) {
+    if (!teamId || !authStore.user?.id) {
       teamRoster.value = []
       return { data: [], error: null }
     }
+    const isCurrent = startSessionCheck()
 
     if (teamRoster.value.some(row => row.team_id !== teamId)) {
       teamRoster.value = []
@@ -263,14 +277,16 @@ export const useRosterStore = defineStore('roster', () => {
         pendingInvites: Array.isArray(row.pending_invites) ? row.pending_invites : []
       }))
 
+      if (!isCurrent()) return { data: [], error: null }
       teamRoster.value = rows
       return { data: rows, error: null }
     } catch (error) {
+      if (!isCurrent()) return { data: [], error: null }
       console.error('Error loading manager roster:', error)
       notificationStore.error('Roster Failed', error.message)
       return { data: null, error }
     } finally {
-      if (showLoading) loading.value = false
+      if (showLoading && isCurrent()) loading.value = false
     }
   }
 
@@ -369,10 +385,11 @@ export const useRosterStore = defineStore('roster', () => {
   }
 
   const loadInvitesForPlayers = async (playerIds) => {
-    if (!playerIds?.length) {
+    if (!playerIds?.length || !authStore.user?.id) {
       invites.value = []
       return { data: [], error: null }
     }
+    const isCurrent = startSessionCheck()
 
     try {
       const { data: invitePlayers, error } = await supabase
@@ -390,6 +407,7 @@ export const useRosterStore = defineStore('roster', () => {
         }
         byId[row.invite.id].playerIds.push(row.player_id)
       }
+      if (!isCurrent()) return { data: [], error: null }
       invites.value = Object.values(byId).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
       return { data: invites.value, error: null }
     } catch (error) {
@@ -469,6 +487,7 @@ export const useRosterStore = defineStore('roster', () => {
     myPlayers.value = []
     teamRoster.value = []
     invites.value = []
+    loading.value = false
   }
 
   return {
