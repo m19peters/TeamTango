@@ -10,6 +10,7 @@
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.sports?.name || 'Sport not set' }}</p>
               <p v-if="tournament.event_kind !== 'training' && genderLabel(tournament.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(tournament.gender) }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.start_date }} to {{ tournament.end_date }}</p>
+              <p v-if="tournament.published === false" class="text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="tournament-unpublished">{{ membership.isTournamentStaff ? 'Unpublished. Edit to publish.' : 'Unpublished' }}</p>
             </div>
             <button v-if="membership.isTournamentStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
           </div>

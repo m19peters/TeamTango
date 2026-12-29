@@ -111,7 +111,7 @@ const tournaments = computed(() => tournamentStore.tournaments
       logo: null,
       code: tournament.join_code || tournament.id,
       canDelete: role === 'director' || role === 'staff',
-      lines: [role || 'staff', tournament.sports?.name, dates].filter(Boolean)
+      lines: [role || 'staff', tournament.sports?.name, dates, tournament.published === false ? 'Unpublished' : ''].filter(Boolean)
     }
   }))
 
