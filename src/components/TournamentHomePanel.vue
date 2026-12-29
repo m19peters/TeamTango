@@ -130,7 +130,7 @@ const searchTeams = async () => {
 
 const register = async (team) => {
   const result = await manage.registerTeam(props.tournamentId, team.id, registerAge[team.id])
-  if (!result.error) await feedStore.loadTournamentFeed(props.tournamentId)
+  if (!result.error) await feedStore.loadTournamentHomeFeed(props.tournamentId)
 }
 
 const changeAge = async (row, ageGroup) => {

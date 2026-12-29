@@ -39,6 +39,15 @@
       </button>
     </form>
 
+    <HomeFeedControls
+      :has-older="feedStore.teamFeedHasOlder"
+      :has-newer="feedStore.teamFeedHasNewer"
+      :has-posts="feedStore.teamPosts.length > 0"
+      :loading-older="feedStore.teamFeedLoadingOlder"
+      :refreshing="feedStore.teamFeedRefreshing"
+      @refresh="refreshNewer"
+      @load-older="loadOlder"
+    >
     <p v-if="!feedStore.teamPosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
     <FeedThread
       v-for="post in feedStore.teamPosts"
@@ -121,15 +130,17 @@
         </button>
       </template>
     </FeedThread>
+    </HomeFeedControls>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
+import HomeFeedControls from './HomeFeedControls.vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { isOutcomePost, outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
@@ -230,16 +241,24 @@ const saveEdit = async (post) => {
     players: post.audience_players,
     guardians: post.audience_guardians,
     staff: post.audience_staff
-  }, () => feedStore.loadTeamFeed(props.teamId))
+  }, () => feedStore.syncTeamFeed(props.teamId))
   if (!result.error) editingId.value = null
 }
 
 const remove = async (post) => {
-  await feedStore.deletePost(post.id, () => feedStore.loadTeamFeed(props.teamId))
+  await feedStore.deletePost(post.id, () => feedStore.syncTeamFeed(props.teamId))
 }
 
 const reloadPosts = async () => {
-  await feedStore.loadTeamFeed(props.teamId)
+  await feedStore.syncTeamFeed(props.teamId)
+}
+
+const refreshNewer = async () => {
+  await feedStore.refreshNewerTeamFeed(props.teamId)
+}
+
+const loadOlder = async () => {
+  await feedStore.loadOlderTeamFeed(props.teamId)
 }
 
 const feedRoot = ref(null)
@@ -247,7 +266,10 @@ const { settle } = useFeedTarget({
   root: feedRoot,
   matches: target => target.surface === 'home' && target.section === 'feed' && target.kind === 'team' && target.ownerId === props.teamId,
   reload: reloadPosts,
-  hasPost: target => feedStore.teamPosts.some(post => post.id === target.postId)
+  hasPost: async (target) => {
+    if (feedStore.teamPosts.some(post => post.id === target.postId)) return true
+    return feedStore.ensureTeamHomePost(props.teamId, target.postId)
+  }
 })
 
 const reload = async () => {
@@ -260,6 +282,12 @@ const reload = async () => {
 }
 
 onMounted(reload)
-watch(() => props.teamId, reload)
+watch(() => props.teamId, async (teamId, previousId) => {
+  if (previousId && teamId !== previousId) feedStore.clearTeamHomeFeed()
+  await reload()
+})
 watch(role, resetAudience)
+onUnmounted(() => {
+  feedStore.clearTeamHomeFeed()
+})
 </script>
