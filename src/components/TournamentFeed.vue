@@ -8,6 +8,15 @@
       <textarea v-model="draft" class="input-field" rows="3" maxlength="2000" placeholder="Write a public post"></textarea>
       <button type="submit" class="btn btn-primary text-sm" :disabled="saving">{{ saving ? 'Posting...' : 'Post' }}</button>
     </form>
+    <HomeFeedControls
+      :has-older="feedStore.tournamentHomeHasOlder"
+      :has-newer="feedStore.tournamentHomeHasNewer"
+      :has-posts="visiblePosts.length > 0"
+      :loading-older="feedStore.tournamentHomeLoadingOlder"
+      :refreshing="feedStore.tournamentHomeRefreshing"
+      @refresh="refreshNewer"
+      @load-older="loadOlder"
+    >
     <p v-if="!visiblePosts.length" class="text-sm text-gray-600 dark:text-gray-300">No posts yet.</p>
     <FeedThread
       v-for="post in visiblePosts"
@@ -52,14 +61,16 @@
         </button>
       </template>
     </FeedThread>
+    </HomeFeedControls>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, provide, reactive, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
+import HomeFeedControls from './HomeFeedControls.vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
@@ -85,8 +96,8 @@ const saving = ref(false)
 const editingId = ref(null)
 const editDraft = ref('')
 const visiblePosts = computed(() => {
-  if (props.canPost) return feedStore.tournamentPosts
-  return feedStore.tournamentPosts.filter(post => post.is_public === true)
+  if (props.canPost) return feedStore.tournamentHomePosts
+  return feedStore.tournamentHomePosts.filter(post => post.is_public === true)
 })
 
 const startEdit = (post) => {
@@ -95,7 +106,7 @@ const startEdit = (post) => {
 }
 
 const saveEdit = async (post) => {
-  const result = await feedStore.updatePost(post.id, { body: editDraft.value }, () => feedStore.loadTournamentFeed(props.tournamentId))
+  const result = await feedStore.updatePost(post.id, { body: editDraft.value }, () => feedStore.syncTournamentHomeFeed(props.tournamentId))
   if (!result.error) editingId.value = null
 }
 
@@ -107,11 +118,19 @@ const submit = async () => {
 }
 
 const remove = async (post) => {
-  await feedStore.deletePost(post.id, () => feedStore.loadTournamentFeed(props.tournamentId))
+  await feedStore.deletePost(post.id, () => feedStore.syncTournamentHomeFeed(props.tournamentId))
 }
 
 const reloadPosts = async () => {
-  await feedStore.loadTournamentFeed(props.tournamentId)
+  await feedStore.syncTournamentHomeFeed(props.tournamentId)
+}
+
+const refreshNewer = async () => {
+  await feedStore.refreshNewerTournamentHomeFeed(props.tournamentId)
+}
+
+const loadOlder = async () => {
+  await feedStore.loadOlderTournamentHomeFeed(props.tournamentId)
 }
 
 const feedRoot = ref(null)
@@ -119,17 +138,26 @@ const { settle } = useFeedTarget({
   root: feedRoot,
   matches: target => target.surface === 'home' && target.section === 'feed' && target.kind === 'tournament' && target.ownerId === props.tournamentId,
   reload: reloadPosts,
-  hasPost: target => feedStore.tournamentPosts.some(post => post.id === target.postId)
+  hasPost: async (target) => {
+    if (feedStore.tournamentHomePosts.some(post => post.id === target.postId)) return true
+    return feedStore.ensureTournamentHomePost(props.tournamentId, target.postId)
+  }
 })
 
 const reload = async () => {
   const token = feedStore.target?.token
-  await feedStore.loadTournamentFeed(props.tournamentId)
+  await feedStore.loadTournamentHomeFeed(props.tournamentId)
   await settle(token)
-  const ids = feedStore.tournamentPosts.map(post => post.id)
+  const ids = feedStore.tournamentHomePosts.map(post => post.id)
   await feedStore.markRead('post', [...ids, ...feedStore.descendantIds(ids)])
 }
 
 onMounted(reload)
-watch(() => props.tournamentId, reload)
+watch(() => props.tournamentId, async (tournamentId, previousId) => {
+  if (previousId && tournamentId !== previousId) feedStore.clearTournamentHomeFeed()
+  await reload()
+})
+onUnmounted(() => {
+  feedStore.clearTournamentHomeFeed()
+})
 </script>

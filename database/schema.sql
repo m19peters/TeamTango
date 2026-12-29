@@ -8534,8 +8534,10 @@ $$;
 DROP FUNCTION IF EXISTS public.get_feed_descendants(UUID[]);
 DROP FUNCTION IF EXISTS public.get_team_promotions(UUID);
 DROP FUNCTION IF EXISTS public.get_assignment_inquiries(TEXT, UUID);
+DROP FUNCTION IF EXISTS public.get_tournament_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]);
 DROP FUNCTION IF EXISTS public.get_tournament_feed(UUID);
 DROP FUNCTION IF EXISTS public.get_public_team_posts(UUID);
+DROP FUNCTION IF EXISTS public.get_team_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]);
 DROP FUNCTION IF EXISTS public.get_team_feed(UUID);
 DROP FUNCTION IF EXISTS public.feed_post_row(public.feed_posts);
 
@@ -8633,7 +8635,15 @@ AS $$
     public.user_avatar_url(post.author_id);
 $$;
 
-CREATE OR REPLACE FUNCTION public.get_team_feed(team_uuid UUID)
+CREATE OR REPLACE FUNCTION public.get_team_feed(
+  team_uuid UUID,
+  p_limit INTEGER DEFAULT NULL,
+  p_before_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_before_id UUID DEFAULT NULL,
+  p_after_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_after_id UUID DEFAULT NULL,
+  p_post_ids UUID[] DEFAULT NULL
+)
 RETURNS TABLE (
   id UUID,
   owner_kind TEXT,
@@ -8678,7 +8688,30 @@ AS $$
     AND post.post_kind = 'feed'
     AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
-  ORDER BY post.created_at DESC;
+    AND (p_post_ids IS NULL OR post.id = ANY (p_post_ids))
+    AND (
+      p_before_created_at IS NULL
+      OR (post.created_at, post.id) < (
+        p_before_created_at,
+        COALESCE(p_before_id, '00000000-0000-0000-0000-000000000000'::uuid)
+      )
+    )
+    AND (
+      p_after_created_at IS NULL
+      OR (post.created_at, post.id) > (
+        p_after_created_at,
+        COALESCE(p_after_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+      )
+    )
+  ORDER BY
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.created_at END ASC,
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.id END ASC,
+    CASE WHEN p_after_created_at IS NULL THEN post.created_at END DESC,
+    CASE WHEN p_after_created_at IS NULL THEN post.id END DESC
+  LIMIT CASE
+    WHEN p_post_ids IS NOT NULL OR p_limit IS NULL THEN NULL
+    ELSE GREATEST(1, LEAST(p_limit, 100))
+  END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_public_team_posts(team_uuid UUID)
@@ -8730,7 +8763,15 @@ AS $$
   ORDER BY post.created_at DESC;
 $$;
 
-CREATE OR REPLACE FUNCTION public.get_tournament_feed(tournament_uuid UUID)
+CREATE OR REPLACE FUNCTION public.get_tournament_feed(
+  tournament_uuid UUID,
+  p_limit INTEGER DEFAULT NULL,
+  p_before_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_before_id UUID DEFAULT NULL,
+  p_after_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_after_id UUID DEFAULT NULL,
+  p_post_ids UUID[] DEFAULT NULL
+)
 RETURNS TABLE (
   id UUID,
   owner_kind TEXT,
@@ -8776,7 +8817,30 @@ AS $$
     AND post.post_kind = 'feed'
     AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
-  ORDER BY post.created_at DESC;
+    AND (p_post_ids IS NULL OR post.id = ANY (p_post_ids))
+    AND (
+      p_before_created_at IS NULL
+      OR (post.created_at, post.id) < (
+        p_before_created_at,
+        COALESCE(p_before_id, '00000000-0000-0000-0000-000000000000'::uuid)
+      )
+    )
+    AND (
+      p_after_created_at IS NULL
+      OR (post.created_at, post.id) > (
+        p_after_created_at,
+        COALESCE(p_after_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+      )
+    )
+  ORDER BY
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.created_at END ASC,
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.id END ASC,
+    CASE WHEN p_after_created_at IS NULL THEN post.created_at END DESC,
+    CASE WHEN p_after_created_at IS NULL THEN post.id END DESC
+  LIMIT CASE
+    WHEN p_post_ids IS NOT NULL OR p_limit IS NULL THEN NULL
+    ELSE GREATEST(1, LEAST(p_limit, 100))
+  END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_assignment_inquiries(p_owner_kind TEXT, p_owner_id UUID)
@@ -9847,9 +9911,9 @@ REVOKE ALL ON FUNCTION public.review_feed_promotion(UUID, BOOLEAN) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION public.unpublish_feed_post(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.create_tournament_feed_post(UUID, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.create_inquiry_post(TEXT, UUID, TEXT, UUID, TEXT) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.get_team_feed(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_team_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_public_team_posts(UUID) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.get_tournament_feed(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_tournament_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_assignment_inquiries(TEXT, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_team_promotions(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_for_you_feed() FROM PUBLIC, anon;
@@ -9877,9 +9941,9 @@ GRANT EXECUTE ON FUNCTION public.review_feed_promotion(UUID, BOOLEAN) TO authent
 GRANT EXECUTE ON FUNCTION public.unpublish_feed_post(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_tournament_feed_post(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_inquiry_post(TEXT, UUID, TEXT, UUID, TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.get_team_feed(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_team_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_public_team_posts(UUID) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_tournament_feed(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_assignment_inquiries(TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_team_promotions(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_for_you_feed() TO authenticated;
@@ -12161,7 +12225,15 @@ GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, 
 GRANT EXECUTE ON FUNCTION public.tournament_has_divisions(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.get_tournament_feed(tournament_uuid UUID)
+CREATE OR REPLACE FUNCTION public.get_tournament_feed(
+  tournament_uuid UUID,
+  p_limit INTEGER DEFAULT NULL,
+  p_before_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_before_id UUID DEFAULT NULL,
+  p_after_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_after_id UUID DEFAULT NULL,
+  p_post_ids UUID[] DEFAULT NULL
+)
 RETURNS TABLE (
   id UUID,
   owner_kind TEXT,
@@ -12208,10 +12280,33 @@ AS $$
     AND post.post_kind = 'feed'
     AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
-  ORDER BY post.created_at DESC;
+    AND (p_post_ids IS NULL OR post.id = ANY (p_post_ids))
+    AND (
+      p_before_created_at IS NULL
+      OR (post.created_at, post.id) < (
+        p_before_created_at,
+        COALESCE(p_before_id, '00000000-0000-0000-0000-000000000000'::uuid)
+      )
+    )
+    AND (
+      p_after_created_at IS NULL
+      OR (post.created_at, post.id) > (
+        p_after_created_at,
+        COALESCE(p_after_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+      )
+    )
+  ORDER BY
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.created_at END ASC,
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.id END ASC,
+    CASE WHEN p_after_created_at IS NULL THEN post.created_at END DESC,
+    CASE WHEN p_after_created_at IS NULL THEN post.id END DESC
+  LIMIT CASE
+    WHEN p_post_ids IS NOT NULL OR p_limit IS NULL THEN NULL
+    ELSE GREATEST(1, LEAST(p_limit, 100))
+  END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.get_tournament_feed(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) TO authenticated;
 
 -- Existing tournament outcome posts used unofficial wording. Rewrite them as official
 -- results and add the standings link when it is missing.

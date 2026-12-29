@@ -14,8 +14,21 @@ export const useFeedStore = defineStore('feeds', () => {
   const repliesByParent = ref({})
   const unread = ref({ forYou: 0, assignments: {} })
   const loading = ref(false)
+  const teamFeedOwner = ref(null)
+  const teamFeedHasOlder = ref(false)
+  const teamFeedHasNewer = ref(false)
+  const teamFeedLoadingOlder = ref(false)
+  const teamFeedRefreshing = ref(false)
+  const tournamentHomePosts = ref([])
+  const tournamentHomeOwner = ref(null)
+  const tournamentHomeHasOlder = ref(false)
+  const tournamentHomeHasNewer = ref(false)
+  const tournamentHomeLoadingOlder = ref(false)
+  const tournamentHomeRefreshing = ref(false)
   const target = ref(null)
   const reveal = ref(null)
+  const HOME_FEED_PAGE_SIZE = 50
+  const HOME_FEED_WINDOW = 100
   let targetToken = 0
   let highlightTimer = null
   let pinnedForYou = null
@@ -125,6 +138,71 @@ export const useFeedStore = defineStore('feeds', () => {
     repliesByParent.value = next
   }
 
+  const loadedRootIds = () => {
+    const ids = []
+    for (const item of forYou.value) {
+      if (item.item_kind === 'post') ids.push(item.item_id)
+    }
+    for (const list of [teamPosts.value, tournamentPosts.value, tournamentHomePosts.value, publicPosts.value, inquiries.value, promotions.value]) {
+      for (const post of list) ids.push(post.id)
+    }
+    return ids
+  }
+
+  const pruneReplies = () => {
+    const roots = new Set(loadedRootIds())
+    const keep = new Set(roots)
+    const walk = (parentId) => {
+      for (const reply of repliesByParent.value[parentId] || []) {
+        keep.add(reply.id)
+        walk(reply.id)
+      }
+    }
+    for (const id of roots) walk(id)
+    const next = {}
+    for (const [parentId, replies] of Object.entries(repliesByParent.value)) {
+      if (keep.has(parentId)) next[parentId] = replies
+    }
+    repliesByParent.value = next
+  }
+
+  const sortHomePosts = (posts) => [...posts].sort((left, right) => {
+    const delta = new Date(right.created_at) - new Date(left.created_at)
+    if (delta) return delta
+    return String(right.id).localeCompare(String(left.id))
+  })
+
+  const mergeHomePosts = (current, incoming) => {
+    const byId = new Map(current.map(post => [post.id, post]))
+    for (const post of incoming) byId.set(post.id, post)
+    return sortHomePosts([...byId.values()])
+  }
+
+  const trimHomeWindow = (posts, keep) => {
+    if (posts.length <= HOME_FEED_WINDOW) return { posts, trimmed: false }
+    return {
+      posts: keep === 'older' ? posts.slice(posts.length - HOME_FEED_WINDOW) : posts.slice(0, HOME_FEED_WINDOW),
+      trimmed: true
+    }
+  }
+
+  const homeFeedArgs = ({ limit, before, after, postIds } = {}) => {
+    const args = {}
+    if (limit != null) args.p_limit = limit
+    if (before) {
+      args.p_before_created_at = before.created_at
+      args.p_before_id = before.id
+    }
+    if (after) {
+      args.p_after_created_at = after.created_at
+      args.p_after_id = after.id
+    }
+    if (postIds) args.p_post_ids = postIds
+    return args
+  }
+
+  const newestFirst = (rows, ascending) => (ascending ? [...(rows || [])].reverse() : (rows || []))
+
   const forYouUnread = computed(() => unread.value.forYou || 0)
 
   const loadUnread = async () => {
@@ -229,27 +307,144 @@ export const useFeedStore = defineStore('feeds', () => {
     })
   }
 
+  const clearTeamHomeFeed = () => {
+    teamPosts.value = []
+    teamFeedOwner.value = null
+    teamFeedHasOlder.value = false
+    teamFeedHasNewer.value = false
+    teamFeedLoadingOlder.value = false
+    teamFeedRefreshing.value = false
+    pruneReplies()
+  }
+
   const loadTeamFeed = async (teamId) => {
     await trackLoad('team', async (isLatest) => {
       if (!teamId) {
-        teamPosts.value = []
+        clearTeamHomeFeed()
         promotions.value = []
         return
       }
+      if (teamFeedOwner.value !== teamId) {
+        teamPosts.value = []
+        teamFeedHasOlder.value = false
+        teamFeedHasNewer.value = false
+        pruneReplies()
+      }
       const [{ data, error }, promo] = await Promise.all([
-        supabase.rpc('get_team_feed', { team_uuid: teamId }),
+        supabase.rpc('get_team_feed', {
+          team_uuid: teamId,
+          ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE })
+        }),
         supabase.rpc('get_team_promotions', { team_uuid: teamId })
       ])
       if (!isLatest()) return
+      teamFeedOwner.value = teamId
       if (error) {
         console.error('Error loading team feed:', error)
         teamPosts.value = []
+        teamFeedHasOlder.value = false
       } else {
         teamPosts.value = data || []
+        teamFeedHasOlder.value = (data || []).length === HOME_FEED_PAGE_SIZE
+        teamFeedHasNewer.value = false
       }
       promotions.value = promo.error ? [] : (promo.data || [])
       await loadDescendants(teamPosts.value.map(post => post.id))
+      pruneReplies()
     })
+  }
+
+  const syncTeamFeed = async (teamId) => {
+    if (!teamId || teamFeedOwner.value !== teamId || !teamPosts.value.length) {
+      await loadTeamFeed(teamId)
+      return
+    }
+    const ids = teamPosts.value.map(post => post.id)
+    const { data, error } = await supabase.rpc('get_team_feed', {
+      team_uuid: teamId,
+      ...homeFeedArgs({ postIds: ids })
+    })
+    if (teamFeedOwner.value !== teamId) return
+    if (error) {
+      console.error('Error refreshing team feed posts:', error)
+      return
+    }
+    const kept = new Set((data || []).map(post => post.id))
+    teamPosts.value = sortHomePosts((data || []).filter(post => kept.has(post.id)))
+    await loadDescendants(teamPosts.value.map(post => post.id))
+    pruneReplies()
+  }
+
+  const loadOlderTeamFeed = async (teamId) => {
+    if (!teamId || teamFeedOwner.value !== teamId || !teamFeedHasOlder.value || teamFeedLoadingOlder.value) return
+    const oldest = teamPosts.value[teamPosts.value.length - 1]
+    if (!oldest) return
+    teamFeedLoadingOlder.value = true
+    const { data, error } = await supabase.rpc('get_team_feed', {
+      team_uuid: teamId,
+      ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE, before: oldest })
+    })
+    teamFeedLoadingOlder.value = false
+    if (teamFeedOwner.value !== teamId) return
+    if (error) {
+      console.error('Error loading older team posts:', error)
+      return
+    }
+    const incoming = data || []
+    const merged = mergeHomePosts(teamPosts.value, incoming)
+    const trimmed = trimHomeWindow(merged, 'older')
+    teamPosts.value = trimmed.posts
+    teamFeedHasOlder.value = incoming.length === HOME_FEED_PAGE_SIZE
+    if (trimmed.trimmed) teamFeedHasNewer.value = true
+    await loadDescendants(incoming.map(post => post.id))
+    pruneReplies()
+  }
+
+  const refreshNewerTeamFeed = async (teamId) => {
+    if (!teamId) return
+    if (teamFeedOwner.value !== teamId || !teamPosts.value.length) {
+      await loadTeamFeed(teamId)
+      return
+    }
+    const newest = teamPosts.value[0]
+    teamFeedRefreshing.value = true
+    const { data, error } = await supabase.rpc('get_team_feed', {
+      team_uuid: teamId,
+      ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE, after: newest })
+    })
+    teamFeedRefreshing.value = false
+    if (teamFeedOwner.value !== teamId) return
+    if (error) {
+      console.error('Error loading newer team posts:', error)
+      return
+    }
+    const incoming = newestFirst(data, true)
+    const merged = mergeHomePosts(teamPosts.value, incoming)
+    const trimmed = trimHomeWindow(merged, 'newer')
+    teamPosts.value = trimmed.posts
+    teamFeedHasNewer.value = incoming.length === HOME_FEED_PAGE_SIZE
+    if (trimmed.trimmed) teamFeedHasOlder.value = true
+    await loadDescendants(incoming.map(post => post.id))
+    pruneReplies()
+  }
+
+  const ensureTeamHomePost = async (teamId, postId) => {
+    if (!teamId || !postId) return false
+    if (teamFeedOwner.value === teamId && teamPosts.value.some(post => post.id === postId)) return true
+    const { data, error } = await supabase.rpc('get_team_feed', {
+      team_uuid: teamId,
+      ...homeFeedArgs({ postIds: [postId] })
+    })
+    const post = data?.[0]
+    if (error || !post || teamFeedOwner.value !== teamId) return false
+    const merged = mergeHomePosts(teamPosts.value, [post])
+    teamPosts.value = merged.length > HOME_FEED_WINDOW && !merged.slice(0, HOME_FEED_WINDOW).some(item => item.id === postId)
+      ? sortHomePosts([...merged.slice(0, HOME_FEED_WINDOW - 1), post])
+      : merged.slice(0, Math.max(HOME_FEED_WINDOW, merged.length))
+    if (teamPosts.value.length > HOME_FEED_WINDOW) teamFeedHasOlder.value = true
+    await loadDescendants([postId])
+    pruneReplies()
+    return teamPosts.value.some(item => item.id === postId)
   }
 
   const loadPublicPosts = async (teamId) => {
@@ -271,7 +466,12 @@ export const useFeedStore = defineStore('feeds', () => {
     await trackLoad('tournament', async (isLatest) => {
       if (!tournamentId) {
         tournamentPosts.value = []
+        pruneReplies()
         return
+      }
+      if (tournamentPosts.value.some(post => post.owner_id !== tournamentId)) {
+        tournamentPosts.value = []
+        pruneReplies()
       }
       const { data, error } = await supabase.rpc('get_tournament_feed', { tournament_uuid: tournamentId })
       if (!isLatest()) return
@@ -282,7 +482,142 @@ export const useFeedStore = defineStore('feeds', () => {
       }
       tournamentPosts.value = data || []
       await loadDescendants(tournamentPosts.value.map(post => post.id))
+      pruneReplies()
     })
+  }
+
+  const clearTournamentHomeFeed = () => {
+    tournamentHomePosts.value = []
+    tournamentHomeOwner.value = null
+    tournamentHomeHasOlder.value = false
+    tournamentHomeHasNewer.value = false
+    tournamentHomeLoadingOlder.value = false
+    tournamentHomeRefreshing.value = false
+    pruneReplies()
+  }
+
+  const loadTournamentHomeFeed = async (tournamentId) => {
+    await trackLoad('tournamentHome', async (isLatest) => {
+      if (!tournamentId) {
+        clearTournamentHomeFeed()
+        return
+      }
+      if (tournamentHomeOwner.value !== tournamentId) {
+        tournamentHomePosts.value = []
+        tournamentHomeHasOlder.value = false
+        tournamentHomeHasNewer.value = false
+        pruneReplies()
+      }
+      const { data, error } = await supabase.rpc('get_tournament_feed', {
+        tournament_uuid: tournamentId,
+        ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE })
+      })
+      if (!isLatest()) return
+      tournamentHomeOwner.value = tournamentId
+      if (error) {
+        console.error('Error loading tournament home feed:', error)
+        tournamentHomePosts.value = []
+        tournamentHomeHasOlder.value = false
+        return
+      }
+      tournamentHomePosts.value = data || []
+      tournamentHomeHasOlder.value = (data || []).length === HOME_FEED_PAGE_SIZE
+      tournamentHomeHasNewer.value = false
+      await loadDescendants(tournamentHomePosts.value.map(post => post.id))
+      pruneReplies()
+    })
+  }
+
+  const syncTournamentHomeFeed = async (tournamentId) => {
+    if (!tournamentId || tournamentHomeOwner.value !== tournamentId || !tournamentHomePosts.value.length) {
+      await loadTournamentHomeFeed(tournamentId)
+      return
+    }
+    const ids = tournamentHomePosts.value.map(post => post.id)
+    const { data, error } = await supabase.rpc('get_tournament_feed', {
+      tournament_uuid: tournamentId,
+      ...homeFeedArgs({ postIds: ids })
+    })
+    if (tournamentHomeOwner.value !== tournamentId) return
+    if (error) {
+      console.error('Error refreshing tournament home posts:', error)
+      return
+    }
+    tournamentHomePosts.value = sortHomePosts(data || [])
+    await loadDescendants(tournamentHomePosts.value.map(post => post.id))
+    pruneReplies()
+  }
+
+  const loadOlderTournamentHomeFeed = async (tournamentId) => {
+    if (!tournamentId || tournamentHomeOwner.value !== tournamentId || !tournamentHomeHasOlder.value || tournamentHomeLoadingOlder.value) return
+    const oldest = tournamentHomePosts.value[tournamentHomePosts.value.length - 1]
+    if (!oldest) return
+    tournamentHomeLoadingOlder.value = true
+    const { data, error } = await supabase.rpc('get_tournament_feed', {
+      tournament_uuid: tournamentId,
+      ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE, before: oldest })
+    })
+    tournamentHomeLoadingOlder.value = false
+    if (tournamentHomeOwner.value !== tournamentId) return
+    if (error) {
+      console.error('Error loading older tournament posts:', error)
+      return
+    }
+    const incoming = data || []
+    const merged = mergeHomePosts(tournamentHomePosts.value, incoming)
+    const trimmed = trimHomeWindow(merged, 'older')
+    tournamentHomePosts.value = trimmed.posts
+    tournamentHomeHasOlder.value = incoming.length === HOME_FEED_PAGE_SIZE
+    if (trimmed.trimmed) tournamentHomeHasNewer.value = true
+    await loadDescendants(incoming.map(post => post.id))
+    pruneReplies()
+  }
+
+  const refreshNewerTournamentHomeFeed = async (tournamentId) => {
+    if (!tournamentId) return
+    if (tournamentHomeOwner.value !== tournamentId || !tournamentHomePosts.value.length) {
+      await loadTournamentHomeFeed(tournamentId)
+      return
+    }
+    const newest = tournamentHomePosts.value[0]
+    tournamentHomeRefreshing.value = true
+    const { data, error } = await supabase.rpc('get_tournament_feed', {
+      tournament_uuid: tournamentId,
+      ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE, after: newest })
+    })
+    tournamentHomeRefreshing.value = false
+    if (tournamentHomeOwner.value !== tournamentId) return
+    if (error) {
+      console.error('Error loading newer tournament posts:', error)
+      return
+    }
+    const incoming = newestFirst(data, true)
+    const merged = mergeHomePosts(tournamentHomePosts.value, incoming)
+    const trimmed = trimHomeWindow(merged, 'newer')
+    tournamentHomePosts.value = trimmed.posts
+    tournamentHomeHasNewer.value = incoming.length === HOME_FEED_PAGE_SIZE
+    if (trimmed.trimmed) tournamentHomeHasOlder.value = true
+    await loadDescendants(incoming.map(post => post.id))
+    pruneReplies()
+  }
+
+  const ensureTournamentHomePost = async (tournamentId, postId) => {
+    if (!tournamentId || !postId) return false
+    if (tournamentHomeOwner.value === tournamentId && tournamentHomePosts.value.some(post => post.id === postId)) return true
+    const { data, error } = await supabase.rpc('get_tournament_feed', {
+      tournament_uuid: tournamentId,
+      ...homeFeedArgs({ postIds: [postId] })
+    })
+    const post = data?.[0]
+    if (error || !post || tournamentHomeOwner.value !== tournamentId) return false
+    const merged = mergeHomePosts(tournamentHomePosts.value, [post])
+    tournamentHomePosts.value = merged.length > HOME_FEED_WINDOW && !merged.slice(0, HOME_FEED_WINDOW).some(item => item.id === postId)
+      ? sortHomePosts([...merged.slice(0, HOME_FEED_WINDOW - 1), post])
+      : merged.slice(0, Math.max(HOME_FEED_WINDOW, merged.length))
+    if (tournamentHomePosts.value.length > HOME_FEED_WINDOW) tournamentHomeHasOlder.value = true
+    await loadDescendants([postId])
+    pruneReplies()
+    return tournamentHomePosts.value.some(item => item.id === postId)
   }
 
   const loadInquiries = async (kind, id) => {
@@ -333,7 +668,10 @@ export const useFeedStore = defineStore('feeds', () => {
       notificationStore.error('Could not post', error.message)
       return { error }
     }
-    await loadTournamentFeed(tournamentId)
+    await loadTournamentHomeFeed(tournamentId)
+    if (tournamentPosts.value.some(post => post.owner_id === tournamentId)) {
+      await loadTournamentFeed(tournamentId)
+    }
     await loadUnread()
     return { data, error: null }
   }
@@ -442,10 +780,17 @@ export const useFeedStore = defineStore('feeds', () => {
     forYou.value = []
     teamPosts.value = []
     tournamentPosts.value = []
+    tournamentHomePosts.value = []
     publicPosts.value = []
     inquiries.value = []
     promotions.value = []
     repliesByParent.value = {}
+    teamFeedOwner.value = null
+    teamFeedHasOlder.value = false
+    teamFeedHasNewer.value = false
+    tournamentHomeOwner.value = null
+    tournamentHomeHasOlder.value = false
+    tournamentHomeHasNewer.value = false
     unread.value = { forYou: 0, assignments: {} }
     target.value = null
     pinnedForYou = null
@@ -456,6 +801,17 @@ export const useFeedStore = defineStore('feeds', () => {
     forYou,
     teamPosts,
     tournamentPosts,
+    tournamentHomePosts,
+    teamFeedOwner,
+    teamFeedHasOlder,
+    teamFeedHasNewer,
+    teamFeedLoadingOlder,
+    teamFeedRefreshing,
+    tournamentHomeOwner,
+    tournamentHomeHasOlder,
+    tournamentHomeHasNewer,
+    tournamentHomeLoadingOlder,
+    tournamentHomeRefreshing,
     publicPosts,
     inquiries,
     promotions,
@@ -479,8 +835,19 @@ export const useFeedStore = defineStore('feeds', () => {
     markRead,
     loadForYou,
     loadTeamFeed,
+    syncTeamFeed,
+    loadOlderTeamFeed,
+    refreshNewerTeamFeed,
+    ensureTeamHomePost,
+    clearTeamHomeFeed,
     loadPublicPosts,
     loadTournamentFeed,
+    loadTournamentHomeFeed,
+    syncTournamentHomeFeed,
+    loadOlderTournamentHomeFeed,
+    refreshNewerTournamentHomeFeed,
+    ensureTournamentHomePost,
+    clearTournamentHomeFeed,
     loadInquiries,
     createTeamPost,
     createTournamentPost,

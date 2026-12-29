@@ -448,7 +448,7 @@ const inquiryTeamId = (post) => (post?.from_kind === 'team' ? post.from_id : (po
 
 const registerInquiryTeam = async (teamId) => {
   const result = await manage.registerTeam(tournament.value.id, teamId, registerAge[teamId])
-  if (!result.error) await feedStore.loadTournamentFeed(tournament.value.id)
+  if (!result.error) await feedStore.loadTournamentHomeFeed(tournament.value.id)
 }
 
 const scrollTabIntoView = async (tabId) => {
