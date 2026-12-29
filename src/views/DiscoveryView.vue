@@ -30,7 +30,7 @@
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Age group</label>
             <select v-model="advancedFilters.ageGroup" @change="loadTeams" class="input-field">
-              <option value="">All ages</option>
+              <option value="">{{ tournamentAges.length ? 'Tournament ages' : 'All ages' }}</option>
               <option v-for="ageGroup in discoverAgeGroups" :key="ageGroup" :value="ageGroup">{{ ageGroup }}</option>
             </select>
           </div>
@@ -48,7 +48,7 @@
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Level</label>
             <select v-model="advancedFilters.skillLevel" @change="loadTeams" class="input-field">
-              <option value="">All levels</option>
+              <option value="">{{ tournamentLevels.length ? 'Tournament levels' : 'All levels' }}</option>
               <option v-for="level in discoverLevels" :key="level" :value="level">{{ level }}</option>
             </select>
           </div>
@@ -110,14 +110,14 @@
       </div>
 
       <div v-else class="bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
-        <div class="hidden xl:grid grid-cols-[minmax(0,1.4fr)_4.5rem_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
+        <div :class="rowGrid" class="hidden xl:grid gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
           <span class="min-w-0 truncate">Team</span>
           <span>Age</span>
           <span>Gender</span>
           <span>Level</span>
           <span class="min-w-0 truncate">Place</span>
           <span>Distance</span>
-          <span>Open date</span>
+          <span>{{ viewingAsTeamStore.discoveringAsTournament ? 'Availability' : 'Open date' }}</span>
           <span></span>
         </div>
         <div
@@ -126,7 +126,7 @@
           class="border-b border-gray-100 dark:border-slate-700 last:border-b-0 px-4 py-3"
           data-testid="discover-row"
         >
-          <div class="hidden xl:grid grid-cols-[minmax(0,1.4fr)_4.5rem_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 items-center">
+          <div :class="rowGrid" class="hidden xl:grid gap-3 items-center">
             <div class="flex items-center gap-3 min-w-0 overflow-hidden">
               <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
                 <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
@@ -137,12 +137,16 @@
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
               </div>
             </div>
-            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.age_group || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200" :class="team.scheduleStatus ? 'break-words' : 'whitespace-nowrap'">{{ team.age_group || '—' }}</p>
             <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ genderLabel(team.gender) || '—' }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.skill_level || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200" :class="team.scheduleStatus ? 'break-words' : 'whitespace-nowrap'">{{ team.skill_level || '—' }}</p>
             <p class="min-w-0 text-sm text-gray-700 dark:text-gray-200 truncate" :title="placeLabel(team)">{{ placeLabel(team) }}</p>
             <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ distanceLabel(team) }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ openDateLabel(team) }}</p>
+            <div v-if="team.scheduleStatus" class="min-w-0" data-testid="discover-schedule">
+              <p class="text-sm" :class="scheduleTone(team)">{{ scheduleLabel(team) }}</p>
+              <p v-if="team.availableDates?.length" class="text-xs text-gray-500 dark:text-gray-400">{{ availabilityDateLabel(team) }}</p>
+            </div>
+            <p v-else class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ openDateLabel(team) }}</p>
             <div class="flex items-center justify-end gap-2 shrink-0 whitespace-nowrap">
               <FollowButton :kind="team.kind === 'tournament' ? 'tournament' : 'team'" :target-id="team.id" />
               <button
@@ -169,7 +173,10 @@
                 <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.skill_level }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ placeLabel(team) }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300">{{ distanceLabel(team) }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ openDateLabel(team) }}</p>
+                <p v-if="team.scheduleStatus" class="text-sm break-words" :class="scheduleTone(team)" data-testid="discover-schedule">
+                  {{ scheduleLabel(team) }}<span v-if="team.availableDates?.length" class="text-gray-600 dark:text-gray-300"> · {{ availabilityDateLabel(team) }}</span>
+                </p>
+                <p v-else class="text-sm text-gray-600 dark:text-gray-300">{{ openDateLabel(team) }}</p>
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -412,7 +419,10 @@ const resolveViewingTeam = async () => {
 
 const emptySearchMessage = computed(() => {
   if (viewingAsTeamStore.discoveringAsTournament) {
-    return 'No teams have host or travel availability on this tournament’s dates.'
+    if (advancedFilters.value.availability) {
+      return 'No matching teams have that host or travel availability on this tournament’s dates. Try adjusting your filters.'
+    }
+    return 'No teams match this tournament’s sport, age groups, and levels. Try adjusting your filters or check back later for new teams.'
   }
   if (searchUsesOpenDates.value) {
     return 'No teams or tournaments share an open date with this team. Add host or travel dates on Calendar, or adjust the filters.'
@@ -429,21 +439,51 @@ const openDateLabel = (team) => {
   return '—'
 }
 
+const rowGrid = computed(() => viewingAsTeamStore.discoveringAsTournament
+  ? 'grid-cols-[minmax(9rem,1.4fr)_4rem_3.5rem_4.5rem_minmax(0,1fr)_4.5rem_7.5rem_12.5rem] 2xl:grid-cols-[minmax(9rem,1.4fr)_4.5rem_4.5rem_5rem_minmax(0,1fr)_5rem_10rem_13rem]'
+  : 'grid-cols-[minmax(0,1.4fr)_4.5rem_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem]')
+
+const scheduleLabel = (team) => {
+  if (team.scheduleStatus === 'available') {
+    const types = new Set((team.availableDates || []).map(slot => slot.type))
+    if (types.has('available') && types.has('travel')) return 'Can host and travel'
+    return types.has('travel') ? 'Can travel' : 'Can host'
+  }
+  if (team.scheduleStatus === 'open') return 'No events scheduled'
+  if (team.scheduleStatus === 'unavailable') return 'Unavailable'
+  return 'Events scheduled'
+}
+
+const scheduleTone = (team) => {
+  if (team.scheduleStatus === 'available') return 'font-medium text-green-700 dark:text-green-400'
+  if (team.scheduleStatus === 'open') return 'text-gray-700 dark:text-gray-200'
+  return 'text-gray-500 dark:text-gray-400'
+}
+
+const availabilityDateLabel = (team) => {
+  const dates = team.availableDates || []
+  if (!dates.length) return ''
+  const [year, month, day] = dates[0].date.split('-').map(Number)
+  const first = new Date(year, month - 1, day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return dates.length > 1 ? `${first} +${dates.length - 1} more` : first
+}
+
 const overlapDescription = (slot) => {
   const you = slot.viewerType === 'travel' ? 'travel' : 'host'
   const them = slot.otherType === 'travel' ? 'travel' : 'host'
   return `Open on ${slot.date}: you can ${you}, they can ${them}`
 }
 
-const discoverAgeGroups = computed(() =>
-  withCurrentValue(
+const tournamentAges = computed(() => viewingAsTeamStore.selectedTournament?.age_groups || [])
+const tournamentLevels = computed(() => viewingAsTeamStore.selectedTournament?.skill_levels || [])
+
+const discoverAgeGroups = computed(() => tournamentAges.value.length ? tournamentAges.value : withCurrentValue(
     getSportAgeGroups(viewingSportName.value),
     viewingAsTeamStore.selectedTeam?.age_group || resolvedViewingTeam.value?.age_group
   )
 )
 
-const discoverLevels = computed(() =>
-  withCurrentValue(
+const discoverLevels = computed(() => tournamentLevels.value.length ? tournamentLevels.value : withCurrentValue(
     getSportLevels(viewingSportName.value),
     viewingAsTeamStore.selectedTeam?.skill_level || resolvedViewingTeam.value?.skill_level
   )
@@ -875,6 +915,12 @@ const loadTeams = async () => {
     if (viewingAsTeamStore.selectedTournamentId) {
       if (!viewingAsTeamStore.selectedTournament) await useTournamentStore().loadMyTournaments()
       applyDiscoverGenderDefault()
+      if (tournamentAges.value.length && !tournamentAges.value.includes(advancedFilters.value.ageGroup)) {
+        advancedFilters.value.ageGroup = ''
+      }
+      if (tournamentLevels.value.length && !tournamentLevels.value.includes(advancedFilters.value.skillLevel)) {
+        advancedFilters.value.skillLevel = ''
+      }
       const rolesPromise = tournamentMembership.roles.length ? Promise.resolve() : tournamentMembership.loadRoles()
       const followsPromise = followStore.loadFollows()
       const result = await teamStore.discoverForTournament(viewingAsTeamStore.selectedTournamentId, advancedFilters.value)
@@ -888,15 +934,16 @@ const loadTeams = async () => {
 
       }))
 
-      if (advancedFilters.value.teamName) {
-        const searchTerm = advancedFilters.value.teamName.toLowerCase()
+      const searchTerm = advancedFilters.value.teamName.trim().toLowerCase()
+      if (searchTerm) {
         processedTeams = processedTeams.filter(team => team.name.toLowerCase().includes(searchTerm))
       }
 
       teams.value = processedTeams.sort((a, b) => {
-        const aDistance = a.distance ?? 999999
-        const bDistance = b.distance ?? 999999
-        if (aDistance !== bDistance) return aDistance - bDistance
+        if (a.scheduleTier !== b.scheduleTier) return a.scheduleTier - b.scheduleTier
+        const aDistance = a.distance ?? Infinity
+        const bDistance = b.distance ?? Infinity
+        if (aDistance !== bDistance) return aDistance < bDistance ? -1 : 1
         return a.name.localeCompare(b.name)
       })
       return
@@ -1063,7 +1110,7 @@ const closeMessageModal = () => {
   selectedDates.value = []
 }
 
-watch(viewingSportName, () => {
+watch(() => [viewingSportName.value, tournamentAges.value.join(), tournamentLevels.value.join()], () => {
   if (advancedFilters.value.ageGroup && !discoverAgeGroups.value.includes(advancedFilters.value.ageGroup)) {
     advancedFilters.value.ageGroup = ''
   }

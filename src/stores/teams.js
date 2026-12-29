@@ -1091,7 +1091,8 @@ export const useTeamStore = defineStore('teams', () => {
       p_skill_level: filters.skillLevel || null,
       p_distance_miles: filters.distance ? parseInt(filters.distance, 10) : null,
       p_availability: filters.availability || null,
-      p_gender: filters.gender || null
+      p_gender: filters.gender || null,
+      p_team_name: filters.teamName?.trim() || null
     })
     if (error) return { data: null, error }
     return { data, error: null }
