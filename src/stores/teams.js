@@ -415,11 +415,11 @@ export const useTeamStore = defineStore('teams', () => {
       if (!allowedSeasonYears(existingTeam?.season_year).includes(seasonYear)) {
         throw new Error('Season year must be the current year or next year')
       }
+      const sportName = updateData.sport || getSportById(updateData.sport_id)?.name || existingTeam?.sport?.name
       if (!resolvedTeamGender(sportName, updateData.gender)) {
         throw new Error('Gender is required')
       }
 
-      const sportName = updateData.sport || getSportById(updateData.sport_id)?.name || existingTeam?.sport?.name
       const sportDetails = normalizeSportDetails(sportName, updateData.sportDetails)
 
       const dbUpdateData = {
