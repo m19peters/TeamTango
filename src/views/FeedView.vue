@@ -23,6 +23,10 @@
           :subtitle="itemLabel(item)"
           :can-interact="true"
           :testid="`for-you-${item.item_kind}`"
+          :show-avatar="true"
+          :avatar-src="item.owner_kind === 'tournament' ? '' : (item.payload?.owner_avatar_url || '')"
+          :avatar-name="item.owner_name"
+          :avatar-to="item.owner_kind === 'tournament' ? `/tournaments/${item.owner_id}` : ''"
           @changed="reload"
         />
         <FeedPostCard
@@ -40,7 +44,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedPostCard from '../components/FeedPostCard.vue'
@@ -49,6 +53,7 @@ import FollowingModal from '../components/FollowingModal.vue'
 import { useFollowStore } from '../stores/follows.js'
 
 const feedStore = useFeedStore()
+provide('feedTeamLinkContext', { pageTeamId: null, backLabel: 'Feed', ancestors: [] })
 
 const publicItems = computed(() => feedStore.forYou.filter((item) => {
   if (item.item_kind === 'score' || item.item_kind === 'availability') return true
@@ -80,7 +85,10 @@ const postFromItem = (item) => ({
   my_reaction_down: Boolean(item.payload?.my_reaction_down),
   my_reaction_heart: Boolean(item.payload?.my_reaction_heart),
   reply_count: item.payload?.reply_count || 0,
-  author_id: item.payload?.author_id
+  author_id: item.payload?.author_id,
+  author_avatar_url: item.payload?.author_avatar_url || '',
+  owner_kind: item.owner_kind,
+  owner_id: item.owner_id
 })
 
 const reload = async () => {

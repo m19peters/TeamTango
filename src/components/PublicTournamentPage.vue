@@ -62,7 +62,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFollowStore } from '../stores/follows.js'
@@ -98,6 +98,11 @@ const props = defineProps({
 const authStore = useAuthStore()
 const followStore = useFollowStore()
 const feedStore = useFeedStore()
+provide('feedTeamLinkContext', {
+  pageTeamId: null,
+  backLabel: 'Tournament',
+  ancestors: []
+})
 
 const loading = ref(true)
 const errorMessage = ref('')

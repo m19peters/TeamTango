@@ -13,9 +13,28 @@
     :data-audience-shade="compact ? undefined : shade"
   >
     <div class="flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <p class="font-medium text-gray-900 dark:text-gray-100 truncate" :class="compact ? 'text-xs' : 'text-sm'">{{ title }}</p>
-        <p class="text-xs text-gray-500">{{ subtitle }}<span v-if="subtitle && timeLabel"> · </span>{{ timeLabel }}</p>
+      <div class="flex items-start gap-2 min-w-0">
+        <router-link
+          v-if="avatarTo"
+          :to="avatarTo"
+          class="shrink-0"
+          data-testid="feed-post-tournament-avatar"
+          :aria-label="`Open ${avatarName || title}`"
+          @click.stop
+        >
+          <UserAvatar :src="avatarSrc" :name="avatarName || title" :size="compact ? 'sm' : 'md'" />
+        </router-link>
+        <UserAvatar
+          v-else-if="showAvatar"
+          :src="avatarSrc"
+          :name="avatarName || title"
+          :size="compact ? 'sm' : 'md'"
+          data-testid="feed-post-user-avatar"
+        />
+        <div class="min-w-0">
+          <p class="font-medium text-gray-900 dark:text-gray-100 truncate" :class="compact ? 'text-xs' : 'text-sm'">{{ title }}</p>
+          <p class="text-xs text-gray-500">{{ subtitle }}<span v-if="subtitle && timeLabel"> · </span>{{ timeLabel }}</p>
+        </div>
       </div>
       <slot name="menu" />
     </div>
@@ -31,6 +50,11 @@
           data-testid="feed-post-link"
           @click.stop
         >{{ part.text }}</router-link>
+        <TeamNameLink
+          v-else-if="part.teamId"
+          :team-id="part.teamId"
+          :name="part.text"
+        />
         <template v-else>{{ part.text }}</template>
       </template>
     </p>
@@ -45,6 +69,8 @@
 import { computed } from 'vue'
 import { audienceShade, audienceShadeClass } from '../utils/feedAudience.js'
 import { parseFeedBody } from '../utils/feedBody.js'
+import TeamNameLink from './TeamNameLink.vue'
+import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps({
   title: { type: String, default: '' },
@@ -56,7 +82,11 @@ const props = defineProps({
   testid: { type: String, default: 'feed-post' },
   post: { type: Object, default: null },
   compact: { type: Boolean, default: false },
-  highlighted: { type: Boolean, default: false }
+  highlighted: { type: Boolean, default: false },
+  showAvatar: { type: Boolean, default: false },
+  avatarSrc: { type: String, default: '' },
+  avatarName: { type: String, default: '' },
+  avatarTo: { type: String, default: '' }
 })
 
 const shade = computed(() => audienceShade(props.post))

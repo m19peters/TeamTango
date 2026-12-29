@@ -47,6 +47,9 @@
       :title="outcomePostTitle(post, post.author_name)"
       :subtitle="outcomePostSubtitle(post, audienceLabel(post))"
       :created-at="post.created_at"
+      :show-avatar="Boolean(post.author_id)"
+      :avatar-src="post.author_avatar_url || ''"
+      :avatar-name="post.author_id ? post.author_name : ''"
       :can-interact="true"
       :editing="editingId === post.id"
       :can-manage-comments="isStaff"
@@ -122,13 +125,15 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useAssignmentStore } from '../stores/assignments.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { isOutcomePost, outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
+import { feedBodyPlain } from '../utils/feedBody.js'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 
 const props = defineProps({
   teamId: { type: String, required: true },
@@ -138,6 +143,12 @@ const props = defineProps({
 const assignmentStore = useAssignmentStore()
 const authStore = useAuthStore()
 const feedStore = useFeedStore()
+const { assignmentCrumbs, teamsCrumb } = usePageBreadcrumbs()
+provide('feedTeamLinkContext', reactive({
+  get pageTeamId() { return props.teamId },
+  get backLabel() { return assignmentCrumbs.value[1]?.label || 'Team' },
+  ancestors: [teamsCrumb]
+}))
 
 const draft = ref('')
 const saving = ref(false)
@@ -210,7 +221,7 @@ const submit = async () => {
 
 const startEdit = (post) => {
   editingId.value = post.id
-  editDraft.value = post.body
+  editDraft.value = feedBodyPlain(post.body)
 }
 
 const saveEdit = async (post) => {

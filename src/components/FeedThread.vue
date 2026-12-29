@@ -10,6 +10,10 @@
     :post="post"
     :compact="compact"
     :highlighted="highlighted"
+    :show-avatar="showAvatar"
+    :avatar-src="avatarTo ? avatarSrc : (avatarSrc || post.author_avatar_url || '')"
+    :avatar-name="avatarName || post.author_name || title"
+    :avatar-to="avatarTo"
   >
     <template #menu>
       <div v-if="hasMenu" class="relative shrink-0" data-testid="feed-post-menu" @click.stop>
@@ -165,7 +169,11 @@ const props = defineProps({
   canInteract: { type: Boolean, default: false },
   editing: { type: Boolean, default: false },
   canManageComments: { type: Boolean, default: false },
-  compact: { type: Boolean, default: false }
+  compact: { type: Boolean, default: false },
+  showAvatar: { type: Boolean, default: true },
+  avatarSrc: { type: String, default: '' },
+  avatarName: { type: String, default: '' },
+  avatarTo: { type: String, default: '' }
 })
 
 const emit = defineEmits(['changed', 'delete-reply'])
