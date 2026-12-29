@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
+import { useAuthStore } from './auth.js'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from './notifications.js'
@@ -27,12 +29,14 @@ const scheduledEventLabel = (event) => {
 export const useScheduleStore = defineStore('schedule', () => {
   const games = ref([])
   const notificationStore = useNotificationStore()
+  const authStore = useAuthStore()
 
   const loadTeamSchedule = async (teamId) => {
-    if (!teamId) {
+    if (!teamId || !authStore.user?.id) {
       games.value = []
       return { error: null }
     }
+    const isCurrent = startSessionCheck()
 
     try {
       const { data: gameRows, error: gameError } = await supabase
@@ -43,9 +47,11 @@ export const useScheduleStore = defineStore('schedule', () => {
 
       if (gameError) throw gameError
 
+      if (!isCurrent()) return { error: null }
       games.value = gameRows || []
       return { error: null }
     } catch (error) {
+      if (!isCurrent()) return { error: null }
       console.error('Error loading team schedule:', error)
       notificationStore.error('Loading Failed', 'Failed to load the schedule.')
       return { error }
@@ -184,7 +190,12 @@ export const useScheduleStore = defineStore('schedule', () => {
 
   const opponentInviteLink = (token) => `${window.location.origin}/opponent-invite/${token}`
 
+  const clear = () => {
+    games.value = []
+  }
+
   return {
+    clear,
     games,
     loadTeamSchedule,
     saveGame,

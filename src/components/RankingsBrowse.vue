@@ -313,12 +313,15 @@ onMounted(async () => {
   ready.value = true
   if (openGroup.value) browseSportId.value = openGroup.value.sportId
   await loadBrowse()
+  if (unmounted) return
   rankingsStore.subscribeToRankingUpdates(() => {
     loadBrowse({ quiet: true })
   })
 })
 
+let unmounted = false
 onUnmounted(() => {
+  unmounted = true
   clearTimeout(nameTimer)
   rankingsStore.unsubscribeFromRankingUpdates()
 })

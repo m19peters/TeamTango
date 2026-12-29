@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { computed, ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -65,7 +66,9 @@ export const useAssignmentStore = defineStore('assignments', () => {
       roles.value = []
       return
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('get_my_assignment_roles')
+    if (!isCurrent()) return
     if (error) {
       console.error('Error loading assignment roles:', error)
       roles.value = []
@@ -79,10 +82,12 @@ export const useAssignmentStore = defineStore('assignments', () => {
       hides.value = []
       return
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('assignment_hides')
       .select('assignment_kind, assignment_id')
       .eq('user_id', authStore.user.id)
+    if (!isCurrent()) return
     if (error) {
       console.error('Error loading hidden assignments:', error)
       hides.value = []
@@ -92,15 +97,17 @@ export const useAssignmentStore = defineStore('assignments', () => {
   }
 
   const loadStaffForTeam = async (teamId) => {
-    if (!teamId) {
+    if (!teamId || !authStore.user?.id) {
       staff.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('team_staff')
       .select('id, team_id, user_id, role, created_at')
       .eq('team_id', teamId)
       .order('created_at', { ascending: true })
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading team staff:', error)
       staff.value = []
@@ -119,20 +126,23 @@ export const useAssignmentStore = defineStore('assignments', () => {
         avatar_url: avatarUrl || null
       })
     }
+    if (!isCurrent()) return []
     staff.value = rows
     return rows
   }
 
   const loadStaffForTournament = async (tournamentId) => {
-    if (!tournamentId) {
+    if (!tournamentId || !authStore.user?.id) {
       tournamentStaff.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('tournament_staff')
       .select('id, tournament_id, user_id, role, created_at')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: true })
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading tournament staff:', error)
       tournamentStaff.value = []
@@ -150,21 +160,24 @@ export const useAssignmentStore = defineStore('assignments', () => {
         avatar_url: avatarUrl || null
       })
     }
+    if (!isCurrent()) return []
     tournamentStaff.value = rows
     return rows
   }
 
   const loadJoinRequests = async (teamId) => {
-    if (!teamId) {
+    if (!teamId || !authStore.user?.id) {
       joinRequests.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('team_join_requests')
       .select('*')
       .eq('team_id', teamId)
       .eq('status', 'pending')
       .order('created_at', { ascending: true })
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading join requests:', error)
       joinRequests.value = []
@@ -175,10 +188,14 @@ export const useAssignmentStore = defineStore('assignments', () => {
   }
 
   const loadAll = async () => {
+    if (!authStore.user?.id) return
+    const isCurrent = startSessionCheck()
     loading.value = true
     try {
       await supabase.rpc('claim_pending_staff_invites')
+      if (!isCurrent()) return
       await supabase.rpc('claim_pending_opponent_invites')
+      if (!isCurrent()) return
       await Promise.all([
         loadRoles(),
         loadHides(),
@@ -187,7 +204,7 @@ export const useAssignmentStore = defineStore('assignments', () => {
         tournamentStore.loadMyTournaments()
       ])
     } finally {
-      loading.value = false
+      if (isCurrent()) loading.value = false
     }
   }
 
@@ -294,6 +311,7 @@ export const useAssignmentStore = defineStore('assignments', () => {
     tournamentStaff.value = []
     hides.value = []
     joinRequests.value = []
+    loading.value = false
   }
 
   return {

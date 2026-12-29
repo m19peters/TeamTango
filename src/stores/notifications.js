@@ -1,10 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { isDrainingSession } from '../utils/session.js'
 
 export const useNotificationStore = defineStore('notifications', () => {
   const notifications = ref([])
   
   const addNotification = (notification) => {
+    if (isDrainingSession() && !notification.afterSignOut) return null
     const id = Date.now() + Math.random()
     const toast = {
       id,

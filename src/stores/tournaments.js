@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -66,16 +67,19 @@ export const useTournamentStore = defineStore('tournaments', () => {
       viewedTournament.value = existing
       return { data: existing, error: null }
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('tournaments')
       .select('*')
       .eq('id', tournamentId)
       .maybeSingle()
+    if (!isCurrent()) return { data: null, error: null }
     if (error || !data) {
       viewedTournament.value = null
       return { data: null, error: error || new Error('Tournament not found') }
     }
     const row = await attachSport(data)
+    if (!isCurrent()) return { data: null, error: null }
     viewedTournament.value = row
     return { data: row, error: null }
   }
@@ -88,6 +92,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
       return { error: null }
     }
 
+    const isCurrent = startSessionCheck()
     loading.value = true
     try {
       const { data, error } = await supabase.rpc('get_my_open_tournaments')
@@ -99,9 +104,11 @@ export const useTournamentStore = defineStore('tournaments', () => {
         const { data: sports } = await supabase.from('sports').select('id, name').in('id', sportIds)
         sportsById = Object.fromEntries((sports || []).map(sport => [sport.id, sport]))
       }
+      if (!isCurrent()) return { error: null }
       tournaments.value = rows.map(row => ({ ...row, sports: sportsById[row.sport_id] || null }))
       return { error: null }
     } catch (error) {
+      if (!isCurrent()) return { error: null }
       console.error('Error loading tournaments:', error)
       notificationStore.error('Loading Failed', 'Failed to load tournaments.')
       return { error }
@@ -267,7 +274,14 @@ export const useTournamentStore = defineStore('tournaments', () => {
     }
   }
 
+  const clear = () => {
+    tournaments.value = []
+    viewedTournament.value = null
+    loading.value = false
+  }
+
   return {
+    clear,
     tournaments,
     viewedTournament,
     loading,

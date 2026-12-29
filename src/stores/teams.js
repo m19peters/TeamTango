@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { ref, computed } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -95,7 +96,9 @@ export const useTeamStore = defineStore('teams', () => {
   const attachOwnPrivateFields = async (teamRows) => {
     if (!teamRows?.length) return teamRows || []
 
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('get_own_team_private_fields')
+    if (!isCurrent()) return teamRows
     if (error) {
       console.warn('Could not load private team fields:', error)
       return teamRows
@@ -533,13 +536,17 @@ export const useTeamStore = defineStore('teams', () => {
   }
 
   const loadInactiveTeams = async () => {
+    const userId = authStore.user?.id
+    if (!userId) return { data: [], error: null }
+    const isCurrent = startSessionCheck()
     try {
       loading.value = true
 
       const { data: staffRows, error: staffError } = await supabase
         .from('team_staff')
         .select('team_id')
-        .eq('user_id', authStore.user.id)
+        .eq('user_id', userId)
+      if (!isCurrent()) return { data: [], error: null }
       if (staffError) throw staffError
       const staffTeamIds = (staffRows || []).map(row => row.team_id)
       if (!staffTeamIds.length) {
@@ -558,8 +565,11 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (error) throw error
 
-      return { data: await attachOwnPrivateFields(data || []), error: null }
+      if (!isCurrent()) return { data: [], error: null }
+      const rows = await attachOwnPrivateFields(data || [])
+      return { data: isCurrent() ? rows : [], error: null }
     } catch (error) {
+      if (!isCurrent()) return { data: [], error: null }
       console.error('Error loading inactive teams:', error)
       notificationStore.error('Loading Failed', 'Failed to load inactive teams.')
       return { data: null, error }
@@ -569,6 +579,12 @@ export const useTeamStore = defineStore('teams', () => {
   }
 
   const loadUserTeams = async () => {
+    const userId = authStore.user?.id
+    if (!userId) {
+      teams.value = []
+      return { data: [], error: null }
+    }
+    const isCurrent = startSessionCheck()
     const version = teamsWriteVersion
     try {
       loading.value = true
@@ -576,7 +592,8 @@ export const useTeamStore = defineStore('teams', () => {
       const { data: staffRows, error: staffError } = await supabase
         .from('team_staff')
         .select('team_id')
-        .eq('user_id', authStore.user.id)
+        .eq('user_id', userId)
+      if (!isCurrent()) return { data: [], error: null }
       if (staffError) throw staffError
       const staffTeamIds = (staffRows || []).map(row => row.team_id)
       if (!staffTeamIds.length) {
@@ -598,7 +615,9 @@ export const useTeamStore = defineStore('teams', () => {
 
       if (error) throw error
 
+      if (!isCurrent()) return { data: [], error: null }
       const teamsWithPrivateFields = await attachOwnPrivateFields(data || [])
+      if (!isCurrent()) return { data: [], error: null }
       // A team saved while this load was running would be replaced by older data.
       if (version !== teamsWriteVersion) return loadUserTeams()
       teams.value = teamsWithPrivateFields.map(team => ({
@@ -609,6 +628,7 @@ export const useTeamStore = defineStore('teams', () => {
 
       return { data: teams.value, error: null }
     } catch (error) {
+      if (!isCurrent()) return { data: [], error: null }
       console.error('Error loading teams:', error)
       notificationStore.error('Loading Failed', 'Failed to load your teams.')
       return { data: null, error }
@@ -1463,6 +1483,8 @@ export const useTeamStore = defineStore('teams', () => {
 
   const clearTeams = () => {
     teams.value = []
+    selectedTeam.value = null
+    loading.value = false
   }
 
   // Auto-load sports when store is created

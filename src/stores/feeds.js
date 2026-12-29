@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
 import { computed, ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
@@ -36,8 +37,9 @@ export const useFeedStore = defineStore('feeds', () => {
 
   const trackLoad = async (key, run) => {
     const entry = {}
+    const isCurrent = startSessionCheck()
     latestLoads[key] = entry
-    entry.promise = run(() => latestLoads[key] === entry)
+    entry.promise = run(() => latestLoads[key] === entry && isCurrent())
     await entry.promise
     while (latestLoads[key] !== entry && latestLoads[key]) {
       const next = latestLoads[key]
@@ -120,7 +122,9 @@ export const useFeedStore = defineStore('feeds', () => {
   const loadDescendants = async (rootIds) => {
     const ids = [...new Set((rootIds || []).filter(Boolean))]
     if (!ids.length) return
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('get_feed_descendants', { p_root_ids: ids })
+    if (!isCurrent()) return
     if (error) {
       console.error('Error loading feed replies:', error)
       return
@@ -210,7 +214,9 @@ export const useFeedStore = defineStore('feeds', () => {
       unread.value = { forYou: 0, assignments: {} }
       return
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('get_feed_unread_counts')
+    if (!isCurrent()) return
     if (error) {
       console.error('Error loading feed unread counts:', error)
       return
@@ -227,11 +233,13 @@ export const useFeedStore = defineStore('feeds', () => {
 
   const markRead = async (itemKind, ids) => {
     const unique = [...new Set((ids || []).filter(Boolean))]
-    if (!unique.length) return
+    if (!unique.length || !authStore.user?.id) return
+    const isCurrent = startSessionCheck()
     const { error } = await supabase.rpc('mark_feed_items_read', {
       p_item_kind: itemKind,
       p_item_ids: unique
     })
+    if (!isCurrent()) return
     if (error) console.error('Error marking feed items read:', error)
     else await loadUnread()
   }
@@ -318,6 +326,7 @@ export const useFeedStore = defineStore('feeds', () => {
   }
 
   const loadTeamFeed = async (teamId) => {
+    if (!authStore.user?.id) return
     await trackLoad('team', async (isLatest) => {
       if (!teamId) {
         clearTeamHomeFeed()
@@ -452,7 +461,9 @@ export const useFeedStore = defineStore('feeds', () => {
       publicPosts.value = []
       return
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('get_public_team_posts', { team_uuid: teamId })
+    if (!isCurrent()) return
     if (error) {
       console.error('Error loading public posts:', error)
       publicPosts.value = []
@@ -463,6 +474,7 @@ export const useFeedStore = defineStore('feeds', () => {
   }
 
   const loadTournamentFeed = async (tournamentId) => {
+    if (!authStore.user?.id) return
     await trackLoad('tournament', async (isLatest) => {
       if (!tournamentId) {
         tournamentPosts.value = []
@@ -497,6 +509,7 @@ export const useFeedStore = defineStore('feeds', () => {
   }
 
   const loadTournamentHomeFeed = async (tournamentId) => {
+    if (!authStore.user?.id) return
     await trackLoad('tournamentHome', async (isLatest) => {
       if (!tournamentId) {
         clearTournamentHomeFeed()
@@ -621,6 +634,7 @@ export const useFeedStore = defineStore('feeds', () => {
   }
 
   const loadInquiries = async (kind, id) => {
+    if (!authStore.user?.id) return
     await trackLoad('inquiries', async (isLatest) => {
       if (!kind || !id) {
         inquiries.value = []
@@ -776,7 +790,27 @@ export const useFeedStore = defineStore('feeds', () => {
     return { error: null }
   }
 
+  const clearPrivate = () => {
+    forYou.value = []
+    clearTeamHomeFeed()
+    clearTournamentHomeFeed()
+    tournamentPosts.value = []
+    inquiries.value = []
+    promotions.value = []
+    unread.value = { forYou: 0, assignments: {} }
+    loading.value = false
+    target.value = null
+    pinnedForYou = null
+    pruneReplies()
+  }
+
   const clear = () => {
+    for (const key of Object.keys(latestLoads)) delete latestLoads[key]
+    loading.value = false
+    teamFeedLoadingOlder.value = false
+    teamFeedRefreshing.value = false
+    tournamentHomeLoadingOlder.value = false
+    tournamentHomeRefreshing.value = false
     forYou.value = []
     teamPosts.value = []
     tournamentPosts.value = []
@@ -859,6 +893,7 @@ export const useFeedStore = defineStore('feeds', () => {
     unpublishPost,
     deletePost,
     updatePost,
+    clearPrivate,
     clear
   }
 })

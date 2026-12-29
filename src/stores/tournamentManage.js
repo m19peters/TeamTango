@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia'
+import { startSessionCheck } from '../utils/session.js'
+import { useAuthStore } from './auth.js'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from './notifications.js'
@@ -28,18 +30,21 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
   const events = ref([])
   const standings = ref([])
   const notificationStore = useNotificationStore()
+  const authStore = useAuthStore()
 
   const loadDivisions = async (tournamentId) => {
-    if (!tournamentId) {
+    if (!tournamentId || !authStore.user?.id) {
       divisions.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('tournament_divisions')
       .select('*')
       .eq('tournament_id', tournamentId)
       .order('age_group')
       .order('division_name')
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading divisions:', error)
       divisions.value = []
@@ -50,15 +55,17 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
   }
 
   const loadRegistrations = async (tournamentId) => {
-    if (!tournamentId) {
+    if (!tournamentId || !authStore.user?.id) {
       registrations.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('tournament_registrations')
       .select('*, teams(id, name, join_code, age_group, gender, skill_level, city, state), tournament_divisions(*)')
       .eq('tournament_id', tournamentId)
       .order('created_at')
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading registrations:', error)
       registrations.value = []
@@ -69,16 +76,18 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
   }
 
   const loadEvents = async (tournamentId) => {
-    if (!tournamentId) {
+    if (!tournamentId || !authStore.user?.id) {
       events.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase
       .from('tournament_events')
       .select('*, tournament_divisions(*), home_team:teams!tournament_events_home_team_id_fkey(id, name), away_team:teams!tournament_events_away_team_id_fkey(id, name)')
       .eq('tournament_id', tournamentId)
       .order('event_date')
       .order('event_time')
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading tournament events:', error)
       events.value = []
@@ -89,11 +98,13 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
   }
 
   const loadStandings = async (tournamentId) => {
-    if (!tournamentId) {
+    if (!tournamentId || !authStore.user?.id) {
       standings.value = []
       return []
     }
+    const isCurrent = startSessionCheck()
     const { data, error } = await supabase.rpc('get_tournament_standings', { p_tournament_id: tournamentId })
+    if (!isCurrent()) return []
     if (error) {
       console.error('Error loading standings:', error)
       standings.value = []
@@ -306,7 +317,15 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     return data || []
   }
 
+  const clear = () => {
+    divisions.value = []
+    registrations.value = []
+    events.value = []
+    standings.value = []
+  }
+
   return {
+    clear,
     divisions,
     registrations,
     events,

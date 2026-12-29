@@ -927,6 +927,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useTeamStore } from '../stores/teams.js'
 import { useScheduleStore } from '../stores/schedule.js'
+import { startSessionCheck } from '../utils/session.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import ScheduleExportModal from '../components/ScheduleExportModal.vue'
@@ -1720,6 +1721,7 @@ const downloadPlayerCalendar = () => {
 }
 
 const loadTeamCalendar = async () => {
+  const isCurrent = startSessionCheck()
   try {
     loading.value = true
     events.value = []
@@ -1735,6 +1737,7 @@ const loadTeamCalendar = async () => {
       teamStore.getTeamAvailability(teamId),
       scheduleStore.loadTeamSchedule(teamId)
     ])
+    if (!isCurrent()) return
     if (result.error) {
       console.error('Error loading calendar for team:', teamId, result.error)
       loading.value = false
@@ -1752,6 +1755,7 @@ const loadTeamCalendar = async () => {
     
     events.value = [...teamEvents, ...gameEvents]
   } catch (error) {
+    if (!isCurrent()) return
     console.error('Error loading team calendar:', error)
     notificationStore.error('Loading Failed', 'Failed to load calendar data')
   } finally {

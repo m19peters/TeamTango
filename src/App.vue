@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from './stores/auth.js'
 import { useThemeStore } from './stores/theme.js'
@@ -21,6 +21,8 @@ import UserAvatar from './components/UserAvatar.vue'
 import BrandLogo from './components/BrandLogo.vue'
 import Breadcrumbs from './components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from './composables/usePageBreadcrumbs.js'
+import { clearSessionStores } from './stores/sessionCleanup.js'
+import { startSessionCheck, waitForStaleActions } from './utils/session.js'
 import homeIconDark from './assets/bottom-nav-icons/home.png'
 import discoverIconDark from './assets/bottom-nav-icons/discover.png'
 import rosterIconDark from './assets/bottom-nav-icons/roster.png'
@@ -46,11 +48,13 @@ const inboxStore = useInboxNotificationStore()
 const feedStore = useFeedStore()
 const router = useRouter()
 const route = useRoute()
-const { currentPageLabel } = usePageBreadcrumbs()
+const { currentPageLabel, openProfile } = usePageBreadcrumbs()
 
 const menuOpen = ref(false)
 const railOpen = ref(false)
 const showLogoutConfirmation = ref(false)
+const endingSession = ref(false)
+const shellBusy = computed(() => authStore.loading || authStore.signingOut || endingSession.value)
 
 
 const assignmentTitle = computed(() => {
@@ -100,8 +104,7 @@ const bottomNavIcons = computed(() => themeStore.isDark
 const siteNav = [
   { to: '/assignments', label: 'Teams' },
   { to: '/feed', label: 'Feed' },
-  { to: '/rankings', label: 'Rankings' },
-  { to: '/profile', label: 'Profile' }
+  { to: '/rankings', label: 'Rankings' }
 ]
 
 const homeUnread = computed(() => {
@@ -118,54 +121,87 @@ const clearAssignmentAndGo = (path) => {
   router.push(path)
 }
 
-const confirmLogout = async () => {
+let announceSignOut = false
+
+const signOutOfApp = async () => {
   showLogoutConfirmation.value = false
+  railOpen.value = false
+  if (authStore.signingOut) return
+  announceSignOut = true
   const result = await authStore.signOut()
-  if (!result.error) {
-    notificationStore.info('Signed Out', 'You have been successfully signed out.')
-    router.push('/')
+  if (result.error) {
+    announceSignOut = false
+    notificationStore.error('Could not sign out', result.error.message || 'Please try again.')
   }
 }
 
+provide('signOutOfApp', signOutOfApp)
+
+const goToProfile = () => {
+  railOpen.value = false
+  openProfile()
+}
+
 watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
+  const isCurrent = startSessionCheck()
   if (isAuthenticated) {
-    await profileStore.loadProfile()
-    await rosterStore.claimPendingInvites()
-    await assignmentStore.loadAll()
-    await followStore.loadFollows()
-    await inboxStore.loadNotifications()
-    inboxStore.subscribe()
-    await feedStore.loadUnread()
-    await themeStore.initializeTheme()
+    endingSession.value = false
+    const steps = [
+      () => waitForStaleActions(),
+      () => profileStore.loadProfile(),
+      () => rosterStore.claimPendingInvites(),
+      () => assignmentStore.loadAll(),
+      () => followStore.loadFollows(),
+      () => inboxStore.loadNotifications(),
+      () => inboxStore.subscribe(),
+      () => feedStore.loadUnread(),
+      () => themeStore.initializeTheme()
+    ]
+    for (const step of steps) {
+      await step()
+      if (!isCurrent()) return
+    }
     viewingAsTeamStore.initializeViewingAsTeam()
     interactionsStore.initialize()
     dashboardStore.initialize()
   } else {
-    rosterStore.clearRoster()
-    profileStore.clearProfile()
-    assignmentStore.clear()
-    followStore.clear()
-    inboxStore.clear()
-    feedStore.clear()
-    interactionsStore.clearInteractions()
-    dashboardStore.clearDashboard()
-    viewingAsTeamStore.clearViewingAsTeam()
+    endingSession.value = true
+    railOpen.value = false
+    menuOpen.value = false
+    showLogoutConfirmation.value = false
+    inboxStore.unsubscribe()
+    // Let the signed-in page unmount before its data is cleared.
+    await nextTick()
+    if (!isCurrent()) return
+    clearSessionStores()
+    notificationStore.clearAll()
     await themeStore.setTheme('system')
+    if (route.meta.requiresAuth) await router.replace('/')
+    if (!isCurrent()) return
+    endingSession.value = false
+    if (announceSignOut) {
+      announceSignOut = false
+      notificationStore.info('Signed Out', 'You have been successfully signed out.', { afterSignOut: true })
+    }
   }
 }, { immediate: false })
+
+watch(() => route.fullPath, () => {
+  if (!shellBusy.value && !authStore.isAuthenticated && route.meta.requiresAuth) router.replace('/')
+})
 
 watch(() => teamStore.userTeams, () => viewingAsTeamStore.validateSelection(), { deep: true })
 watch(() => rosterStore.rosterTeams, () => viewingAsTeamStore.validateSelection(), { deep: true })
 watch(() => tournamentStore.tournaments, () => viewingAsTeamStore.validateSelection(), { deep: true })
 
 const syncSignedInShell = () => {
-  const locked = authStore.isAuthenticated && !authStore.loading
+  const locked = authStore.isAuthenticated && !shellBusy.value
   document.documentElement.classList.toggle('signed-in-shell', locked)
   document.body.classList.toggle('signed-in-shell', locked)
   if (locked) window.scrollTo(0, 0)
 }
 
-watch([() => authStore.isAuthenticated, () => authStore.loading], syncSignedInShell, { immediate: true })
+watch([() => authStore.isAuthenticated, shellBusy], syncSignedInShell, { immediate: true })
 
 onMounted(async () => {
   authStore.initialize()
@@ -184,12 +220,12 @@ onUnmounted(() => {
   <div
     id="app"
     class="bg-gray-50 dark:bg-slate-900 transition-colors duration-300"
-    :class="authStore.isAuthenticated && !authStore.loading ? 'h-[100dvh] min-h-0 overflow-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]' : 'min-h-screen'"
+    :class="authStore.isAuthenticated && !shellBusy ? 'h-[100dvh] min-h-0 overflow-hidden flex flex-col pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]' : 'min-h-screen'"
   >
-    <div v-if="authStore.loading" class="flex items-center justify-center min-h-screen">
+    <div v-if="shellBusy" class="flex items-center justify-center min-h-screen">
       <div class="text-center space-y-4">
         <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto"></div>
-        <p class="text-gray-600 dark:text-gray-400">Loading TeamTango...</p>
+        <p class="text-gray-600 dark:text-gray-400">{{ authStore.loading ? 'Loading TeamTango...' : 'Signing out...' }}</p>
       </div>
     </div>
 
@@ -260,15 +296,13 @@ onUnmounted(() => {
             <span>{{ item.label }}</span>
             <span v-if="item.to === '/feed' && feedStore.forYouUnread" class="min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center">{{ feedStore.forYouUnread > 99 ? '99+' : feedStore.forYouUnread }}</span>
           </button>
-          <button type="button" class="w-full text-left px-3 py-3 rounded-lg text-sm" @click="showLogoutConfirmation = true; menuOpen = false">Sign out</button>
-          <p class="px-3 pt-6 text-xs text-gray-500">{{ authStore.userEmail }}</p>
         </div>
       </div>
     </div>
 
     <div v-else>
       <main>
-        <router-view />
+        <router-view v-if="!route.meta.requiresAuth" />
       </main>
     </div>
 
@@ -277,8 +311,8 @@ onUnmounted(() => {
         <Breadcrumbs
           class="mb-3"
           :parents="[
-            { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false } },
-            { label: 'Menu', onClick: () => { showLogoutConfirmation = false; menuOpen = true } }
+            { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false; railOpen = false } },
+            { label: 'Notifications', onClick: () => { showLogoutConfirmation = false; railOpen = true } }
           ]"
           current="Sign out"
           testid="modal-breadcrumbs"
@@ -286,12 +320,17 @@ onUnmounted(() => {
         <h3 class="text-lg font-medium mb-4">Sign out?</h3>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="showLogoutConfirmation = false">Cancel</button>
-          <button type="button" class="btn flex-1 bg-red-600 text-white" @click="confirmLogout">Log Out</button>
+          <button type="button" class="btn flex-1 bg-red-600 text-white" @click="signOutOfApp">Log Out</button>
         </div>
       </div>
     </div>
 
-    <NotificationRail :open="railOpen" @close="railOpen = false" />
+    <NotificationRail
+      :open="railOpen && authStore.isAuthenticated && !shellBusy"
+      @close="railOpen = false"
+      @profile="goToProfile"
+      @sign-out="showLogoutConfirmation = true"
+    />
 
     <Toast />
   </div>
