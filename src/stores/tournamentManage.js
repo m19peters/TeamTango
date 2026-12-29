@@ -56,7 +56,7 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
     }
     const { data, error } = await supabase
       .from('tournament_registrations')
-      .select('*, teams(id, name, join_code, age_group, skill_level, city, state), tournament_divisions(*)')
+      .select('*, teams(id, name, join_code, age_group, gender, skill_level, city, state), tournament_divisions(*)')
       .eq('tournament_id', tournamentId)
       .order('created_at')
     if (error) {
@@ -155,6 +155,7 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
         name: row.team_name,
         join_code: row.team_join_code,
         age_group: row.team_age_group,
+        gender: row.team_gender,
         skill_level: row.team_skill_level,
         city: row.team_city,
         state: row.team_state

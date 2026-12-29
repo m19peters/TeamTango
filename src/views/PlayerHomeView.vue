@@ -60,6 +60,7 @@
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
                 <div><span class="font-medium text-gray-500 dark:text-gray-400">Sport:</span> <span class="ml-1">{{ team.sport?.name }}</span></div>
                 <div><span class="font-medium text-gray-500 dark:text-gray-400">Age Group:</span> <span class="ml-1">{{ team.age_group }}</span></div>
+                <div><span class="font-medium text-gray-500 dark:text-gray-400">Gender:</span> <span class="ml-1">{{ genderLabel(team.gender) }}</span></div>
                 <div><span class="font-medium text-gray-500 dark:text-gray-400">Level:</span> <span class="ml-1">{{ team.skill_level }}</span></div>
                 <div><span class="font-medium text-gray-500 dark:text-gray-400">Location:</span> <span class="ml-1">{{ team.city }}, {{ team.state }}</span></div>
                 <div><span class="font-medium text-gray-500 dark:text-gray-400">Home Venue:</span> <span class="ml-1">{{ team.home_venue }}</span></div>
@@ -102,6 +103,7 @@ import { useRosterStore } from '../stores/roster.js'
 import { useThemeStore } from '../stores/theme.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { genderLabel } from '../data/teamGender.js'
 import ProfileEditor from '../components/ProfileEditor.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import { useProfileStore } from '../stores/profile.js'

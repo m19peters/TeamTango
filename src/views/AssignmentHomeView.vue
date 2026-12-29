@@ -18,6 +18,7 @@
             <div>
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ tournament.name }}</h1>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.sports?.name || 'Sport not set' }}</p>
+              <p v-if="tournament.event_kind !== 'training' && genderLabel(tournament.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(tournament.gender) }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.start_date }} to {{ tournament.end_date }}</p>
             </div>
             <button v-if="assignmentStore.isTournamentStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
@@ -75,7 +76,8 @@
             <p class="text-sm text-gray-600 dark:text-gray-300">Reply in the staff thread, then register the team into an age group. The team's level stays visible when a division is assigned later.</p>
             <InquiryList kind="tournament" :owner-id="tournament.id" event-kind="tournament" pre-registration-only />
             <div v-for="post in inquiryTeams" :key="post.id" class="card flex flex-col sm:flex-row sm:items-center gap-2">
-              <p class="text-sm flex-1">{{ post.teamName }} · {{ post.ageGroup || 'Age not set' }} {{ post.skillLevel || '' }}</p>
+              <p class="text-sm flex-1">{{ post.teamName }} · {{ post.ageGroup || 'Age not set' }} {{ genderLabel(post.gender) }} {{ post.skillLevel || '' }}</p>
+              <p v-if="registrationGenderMismatch(tournament.gender, post.gender)" class="text-xs text-amber-700 dark:text-amber-300">Gender does not match this tournament.</p>
               <select v-model="registerAge[post.teamId]" class="input-field sm:w-40">
                 <option value="">Age group</option>
                 <option v-for="age in inquiryAgeChoices(post)" :key="age" :value="age">{{ age }}</option>
@@ -90,6 +92,7 @@
           :tournament-name="tournament.name"
           :sport-name="tournament.sports?.name || ''"
           :age-groups="tournament.age_groups || []"
+          :tournament-gender="tournament.gender || ''"
           :can-manage="assignmentStore.isTournamentStaff"
         />
       </template>
@@ -109,6 +112,7 @@
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ team.name }}</h1>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group }}</p>
+              <p v-if="genderLabel(team.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(team.gender) }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ seasonLabel(team) }}</p>
               <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
@@ -341,6 +345,7 @@ import TournamentTeamThreads from '../components/TournamentTeamThreads.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { useTournamentManageStore } from '../stores/tournamentManage.js'
 import { getSportAgeGroups } from '../data/sportOptions.js'
+import { genderLabel, registrationGenderMismatch } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
@@ -410,6 +415,7 @@ const inquiryTeams = computed(() => {
       teamId,
       teamName: teamName || 'Team',
       ageGroup: details.age_group || '',
+      gender: details.gender || '',
       skillLevel: details.skill_level || ''
     })
   }
@@ -430,7 +436,7 @@ const loadInquiryTeamDetails = async () => {
   }
   const { data, error } = await supabase
     .from('teams')
-    .select('id, age_group, skill_level')
+    .select('id, age_group, gender, skill_level')
     .in('id', ids)
   if (error) {
     console.error('Error loading inquiry teams:', error)

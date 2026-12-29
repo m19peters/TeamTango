@@ -31,6 +31,17 @@
                 <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
               </select>
             </div>
+            <div v-if="sportSetsGender(form.sport)">
+              <p class="block text-sm font-medium mb-1">Gender</p>
+              <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-gender-fixed">{{ genderLabel(sportGender(form.sport)) }}</p>
+            </div>
+            <div v-else>
+              <label class="block text-sm font-medium mb-1" for="team-gender">Gender</label>
+              <select id="team-gender" v-model="form.gender" class="input-field" required :disabled="!form.sport" data-testid="team-gender">
+                <option value="">Choose boys, girls, or co-ed</option>
+                <option v-for="gender in genderOptions" :key="gender" :value="gender">{{ genderLabel(gender) }}</option>
+              </select>
+            </div>
             <div>
               <label class="block text-sm font-medium mb-1" for="team-level">Level</label>
               <select id="team-level" v-model="form.skillLevel" class="input-field" required :disabled="!form.sport">
@@ -118,6 +129,7 @@ import { useTeamStore } from '../stores/teams.js'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
 import { getSportDetailFields } from '../data/sportDetailFields.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
+import { genderChoicesForSport, genderLabel, sportGender, sportSetsGender } from '../data/teamGender.js'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import Breadcrumbs from './Breadcrumbs.vue'
@@ -148,6 +160,7 @@ const form = reactive({
   name: '',
   sport: '',
   ageGroup: '',
+  gender: '',
   skillLevel: '',
   phone: '',
   city: '',
@@ -168,12 +181,16 @@ const form = reactive({
 const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
 const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
 const levelOptions = computed(() => withCurrentValue(getSportLevels(form.sport), form.skillLevel))
+const genderOptions = computed(() => genderChoicesForSport(form.sport))
 const sportFields = computed(() => getSportDetailFields(form.sport))
 const showPublicMessage = computed(() => Boolean(props.team) && !props.deferSave)
 
 const onSportChanged = () => {
   if (!getSportAgeGroups(form.sport).includes(form.ageGroup)) form.ageGroup = ''
   if (!getSportLevels(form.sport).includes(form.skillLevel)) form.skillLevel = ''
+  const fixedGender = sportGender(form.sport)
+  if (fixedGender) form.gender = fixedGender
+  else if (!genderChoicesForSport(form.sport).includes(form.gender)) form.gender = ''
   const next = {}
   for (const field of getSportDetailFields(form.sport)) {
     if (form.sportDetails[field.key] != null) next[field.key] = form.sportDetails[field.key]
@@ -190,6 +207,7 @@ const save = async () => {
   const sport = teamStore.getSportByName(form.sport)
   const payload = {
     ...form,
+    gender: sportGender(form.sport) || form.gender,
     sport_id: sport?.id
   }
   if (props.deferSave) {
@@ -222,6 +240,7 @@ onMounted(async () => {
   form.name = props.team.name || ''
   form.sport = props.team.sport?.name || ''
   form.ageGroup = props.team.age_group || ''
+  form.gender = sportGender(form.sport) || props.team.gender || ''
   form.skillLevel = props.team.skill_level || ''
   form.phone = props.team.phone || ''
   form.city = props.team.city || ''

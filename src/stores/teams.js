@@ -8,6 +8,7 @@ import { geocodeAddress } from '../services/geocoding.js'
 import { skillDistance } from '../data/sportOptions.js'
 import { allowedSeasonYears } from '../data/seasonOptions.js'
 import { normalizeSportDetails } from '../data/sportDetailFields.js'
+import { resolvedTeamGender, storedGendersForMapped } from '../data/teamGender.js'
 
 const PUBLIC_TEAM_COLUMNS = `
   id,
@@ -15,6 +16,7 @@ const PUBLIC_TEAM_COLUMNS = `
   name,
   sport_id,
   age_group,
+  gender,
   skill_level,
   city,
   state,
@@ -275,6 +277,9 @@ export const useTeamStore = defineStore('teams', () => {
       if (!allowedSeasonYears().includes(seasonYear)) {
         throw new Error('Season year must be the current year or next year')
       }
+      if (!resolvedTeamGender(teamData.sport, teamData.gender)) {
+        throw new Error('Gender is required')
+      }
 
       const sportDetails = normalizeSportDetails(teamData.sport, teamData.sportDetails)
 
@@ -283,6 +288,7 @@ export const useTeamStore = defineStore('teams', () => {
         name: teamData.name,
         sport_id: sport.id,
         age_group: teamData.ageGroup,
+        gender: resolvedTeamGender(teamData.sport, teamData.gender) || null,
         skill_level: teamData.skillLevel,
         season,
         season_year: seasonYear,
@@ -409,14 +415,18 @@ export const useTeamStore = defineStore('teams', () => {
       if (!allowedSeasonYears(existingTeam?.season_year).includes(seasonYear)) {
         throw new Error('Season year must be the current year or next year')
       }
-
       const sportName = updateData.sport || getSportById(updateData.sport_id)?.name || existingTeam?.sport?.name
+      if (!resolvedTeamGender(sportName, updateData.gender)) {
+        throw new Error('Gender is required')
+      }
+
       const sportDetails = normalizeSportDetails(sportName, updateData.sportDetails)
 
       const dbUpdateData = {
         name: updateData.name,
         sport_id: updateData.sport_id,
         age_group: updateData.ageGroup,
+        gender: resolvedTeamGender(sportName, updateData.gender) || null,
         skill_level: updateData.skillLevel,
         season,
         season_year: seasonYear,
@@ -1040,7 +1050,8 @@ export const useTeamStore = defineStore('teams', () => {
       p_age_group: filters.ageGroup || null,
       p_skill_level: filters.skillLevel || null,
       p_distance_miles: filters.distance ? parseInt(filters.distance, 10) : null,
-      p_availability: filters.availability || null
+      p_availability: filters.availability || null,
+      p_gender: filters.gender || null
     })
     if (error) return { data: null, error }
     return { data, error: null }
@@ -1052,7 +1063,8 @@ export const useTeamStore = defineStore('teams', () => {
       p_age_group: filters.ageGroup || null,
       p_skill_level: filters.skillLevel || null,
       p_distance_miles: filters.distance ? parseInt(filters.distance, 10) : null,
-      p_availability: filters.availability || null
+      p_availability: filters.availability || null,
+      p_gender: filters.gender || null
     })
     if (error) return { data: null, error }
     return { data, error: null }
@@ -1103,6 +1115,11 @@ export const useTeamStore = defineStore('teams', () => {
         query = query.eq('age_group', filters.ageGroup)
       }
 
+      const searchGenders = storedGendersForMapped(filters.gender)
+      if (searchGenders) {
+        query = query.in('gender', searchGenders)
+      }
+
       if (filters.skillLevel) {
         query = query.eq('skill_level', filters.skillLevel)
       }
@@ -1140,7 +1157,8 @@ export const useTeamStore = defineStore('teams', () => {
             state_filter: filters.state || null,
             sport_name_filter: filters.sport || null,
             availability_filter: filters.availability || null,
-            team_id_filter: filters.teamIds || null
+            team_id_filter: filters.teamIds || null,
+            gender_filter: filters.gender || null
           })
         
         if (distanceError) {
@@ -1246,6 +1264,10 @@ export const useTeamStore = defineStore('teams', () => {
       }
       if (filters.ageGroup) {
         query = query.eq('age_group', filters.ageGroup)
+      }
+      const tournamentGenders = storedGendersForMapped(filters.gender)
+      if (tournamentGenders) {
+        query = query.in('gender', tournamentGenders)
       }
       if (filters.skillLevel) {
         query = query.eq('skill_level', filters.skillLevel)

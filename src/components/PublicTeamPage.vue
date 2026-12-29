@@ -18,6 +18,7 @@
             </div>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.sport?.name }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.age_group }}</p>
+            <p v-if="genderLabel(team.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(team.gender) }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ team.skill_level }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ seasonLabel(team) }}</p>
             <p v-for="detail in teamSportDetails" :key="detail" class="text-sm text-gray-600 dark:text-gray-300">{{ detail }}</p>
@@ -92,6 +93,7 @@ import { useAuthStore } from '../stores/auth.js'
 import { useFollowStore } from '../stores/follows.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { sportDetailSummary } from '../data/sportDetailFields.js'
+import { genderLabel } from '../data/teamGender.js'
 import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
 import { useFeedStore } from '../stores/feeds.js'
@@ -102,6 +104,7 @@ const PUBLIC_TEAM_SELECT = `
   name,
   sport_id,
   age_group,
+  gender,
   skill_level,
   city,
   state,

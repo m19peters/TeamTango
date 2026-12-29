@@ -27,7 +27,8 @@
         <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
           <div>
             <p class="font-medium text-gray-900 dark:text-gray-100">{{ row.teams?.name }}</p>
-            <p class="text-xs text-gray-500">{{ row.age_group }} · {{ row.teams?.skill_level || 'Level not set' }} · {{ row.tournament_divisions ? divisionLabel(row.tournament_divisions) : 'Not assigned' }}</p>
+            <p class="text-xs text-gray-500">{{ row.age_group }} · {{ genderLabel(row.teams?.gender) || 'Gender not set' }} · {{ row.teams?.skill_level || 'Level not set' }} · {{ row.tournament_divisions ? divisionLabel(row.tournament_divisions) : 'Not assigned' }}</p>
+            <p v-if="registrationGenderMismatch(tournamentGender, row.teams?.gender)" class="text-xs text-amber-700 dark:text-amber-300">Gender does not match this tournament.</p>
           </div>
           <button v-if="canManage && row.status === 'registered'" type="button" class="btn btn-secondary text-xs" @click="withdraw(row)">Withdraw</button>
           <p v-else-if="row.status === 'withdrawn'" class="text-xs text-gray-500">Withdrawn</p>
@@ -50,7 +51,10 @@
           <button type="submit" class="btn btn-secondary text-sm">Search</button>
         </div>
         <div v-for="team in lookupRows" :key="team.id" class="flex flex-col sm:flex-row sm:items-center gap-2">
-          <p class="text-sm flex-1">{{ team.name }} · {{ team.age_group }} {{ team.skill_level }}</p>
+          <div class="flex-1">
+            <p class="text-sm">{{ team.name }} · {{ team.age_group }} {{ genderLabel(team.gender) }} {{ team.skill_level }}</p>
+            <p v-if="registrationGenderMismatch(tournamentGender, team.gender)" class="text-xs text-amber-700 dark:text-amber-300">Gender does not match this tournament.</p>
+          </div>
           <select v-model="registerAge[team.id]" class="input-field sm:w-40">
             <option value="">Age group</option>
             <option v-for="age in ageChoices(team)" :key="age" :value="age">{{ age }}</option>
@@ -67,12 +71,14 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
 import { useFeedStore } from '../stores/feeds.js'
 import { getSportAgeGroups } from '../data/sportOptions.js'
+import { genderLabel, registrationGenderMismatch } from '../data/teamGender.js'
 
 const props = defineProps({
   tournamentId: { type: String, required: true },
   tournamentName: { type: String, default: 'Tournament' },
   sportName: { type: String, default: '' },
   ageGroups: { type: Array, default: () => [] },
+  tournamentGender: { type: String, default: '' },
   canManage: { type: Boolean, default: false }
 })
 

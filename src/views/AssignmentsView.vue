@@ -295,6 +295,7 @@ import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { genderLabel } from '../data/teamGender.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 
 const router = useRouter()
@@ -355,7 +356,7 @@ const assignments = computed(() => {
       code: team.join_code || team.id,
       inactive: false,
       canManageActive: staffRole(team.id),
-      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
+      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, genderLabel(team.gender), team.skill_level, seasonLabel(team), rosterCounts.value[team.id] != null ? `${rosterCounts.value[team.id]} ${rosterCounts.value[team.id] === 1 ? 'player' : 'players'}` : ''].filter(Boolean)
     })
   }
 
@@ -371,7 +372,7 @@ const assignments = computed(() => {
       code: team.join_code || team.id,
       inactive: team.active === false,
       canManageActive: staffRole(team.id),
-      lines: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, seasonLabel(team)].filter(Boolean)
+      lines: [players.length ? players.join(', ') : (assignmentStore.roleForTeam(team.id) || 'roster'), team.sport?.name, team.age_group, genderLabel(team.gender), seasonLabel(team)].filter(Boolean)
     })
   }
 
@@ -388,7 +389,7 @@ const assignments = computed(() => {
       code: team.join_code || team.id,
       inactive: true,
       canManageActive: staffRole(team.id),
-      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, team.skill_level, seasonLabel(team)].filter(Boolean)
+      lines: [assignmentStore.roleForTeam(team.id) || 'staff', team.sport?.name, team.age_group, genderLabel(team.gender), team.skill_level, seasonLabel(team)].filter(Boolean)
     })
   }
 

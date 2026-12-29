@@ -114,7 +114,7 @@
                   {{ team.name }}
                 </div>
                 <div class="text-xs text-gray-500 dark:text-gray-400 truncate">
-                  {{ team.sport?.name }} • {{ team.age_group }}<template v-if="team.season"> • {{ team.season }}</template> • {{ team.city }}, {{ team.state }}
+                  {{ team.sport?.name }} • {{ team.age_group }}<template v-if="genderLabel(team.gender)"> • {{ genderLabel(team.gender) }}</template><template v-if="team.season"> • {{ team.season }}</template> • {{ team.city }}, {{ team.state }}
                 </div>
               </div>
               
@@ -182,6 +182,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { eventKindLabel } from '../utils/eventKind.js'
+import { genderLabel } from '../data/teamGender.js'
 
 const props = defineProps({
   includeTournaments: {
@@ -226,7 +227,7 @@ const singleDetail = computed(() => {
   }
   const team = viewingAsTeamStore.selectedTeam
   if (!team) return ''
-  return `${team.sport?.name || ''} • ${team.age_group}${team.season ? ` • ${team.season}` : ''}`
+  return `${team.sport?.name || ''} • ${team.age_group}${genderLabel(team.gender) ? ` • ${genderLabel(team.gender)}` : ''}${team.season ? ` • ${team.season}` : ''}`
 })
 
 // Computed position for teleported dropdown

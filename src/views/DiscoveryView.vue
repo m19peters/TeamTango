@@ -57,6 +57,15 @@
             </select>
           </div>
 
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="discover-gender">Gender</label>
+            <select id="discover-gender" v-model="advancedFilters.gender" @change="loadTeams" class="input-field" data-testid="discover-gender">
+              <option value="">All genders</option>
+              <option value="boys">boys</option>
+              <option value="girls">girls</option>
+            </select>
+          </div>
+
           <!-- Skill Level -->
           <div>
             <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Level</label>
@@ -123,9 +132,10 @@
       </div>
 
       <div v-else class="bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
-        <div class="hidden xl:grid grid-cols-[minmax(0,1.6fr)_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
+        <div class="hidden xl:grid grid-cols-[minmax(0,1.4fr)_4.5rem_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 px-4 py-2 text-xs text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-slate-700">
           <span class="min-w-0 truncate">Team</span>
           <span>Age</span>
+          <span>Gender</span>
           <span>Level</span>
           <span class="min-w-0 truncate">Place</span>
           <span>Distance</span>
@@ -138,7 +148,7 @@
           class="border-b border-gray-100 dark:border-slate-700 last:border-b-0 px-4 py-3"
           data-testid="discover-row"
         >
-          <div class="hidden xl:grid grid-cols-[minmax(0,1.6fr)_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 items-center">
+          <div class="hidden xl:grid grid-cols-[minmax(0,1.4fr)_4.5rem_4.5rem_5rem_minmax(0,1fr)_5.5rem_6.75rem_13rem] gap-3 items-center">
             <div class="flex items-center gap-3 min-w-0 overflow-hidden">
               <div class="w-10 h-10 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-bold shrink-0">
                 <img v-if="team.logo_url" :src="team.logo_url" :alt="`${team.name} logo`" class="w-full h-full object-cover">
@@ -150,6 +160,7 @@
               </div>
             </div>
             <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.age_group || '—' }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ genderLabel(team.gender) || '—' }}</p>
             <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ team.skill_level || '—' }}</p>
             <p class="min-w-0 text-sm text-gray-700 dark:text-gray-200 truncate" :title="placeLabel(team)">{{ placeLabel(team) }}</p>
             <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">{{ distanceLabel(team) }}</p>
@@ -176,7 +187,7 @@
               <div class="min-w-0 overflow-hidden">
                 <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ team.name }}</p>
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.age_group || team.sport?.name }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ [team.age_group || team.sport?.name, genderLabel(team.gender)].filter(Boolean).join(' · ') }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ team.skill_level }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300 break-words">{{ placeLabel(team) }}</p>
                 <p class="text-sm text-gray-600 dark:text-gray-300">{{ distanceLabel(team) }}</p>
@@ -246,7 +257,7 @@
                 <div>
                   <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTeam.name }}</div>
                   <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ [viewingAsTeamStore.selectedTeam.sport?.name, viewingAsTeamStore.selectedTeam.age_group].filter(Boolean).join(', ') }}
+                    {{ [viewingAsTeamStore.selectedTeam.sport?.name, viewingAsTeamStore.selectedTeam.age_group, genderLabel(viewingAsTeamStore.selectedTeam.gender)].filter(Boolean).join(', ') }}
                   </div>
                 </div>
               </div>
@@ -358,6 +369,7 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 const { assignmentCrumbs } = usePageBreadcrumbs()
 import { formatMessageWithDates, createMessagePreview } from '../utils/messageUtils.js'
 import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
+import { discoverGenderForTeam, discoverGenderForTournament, genderLabel } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 
 const authStore = useAuthStore()
@@ -408,7 +420,7 @@ const resolveViewingTeam = async () => {
   }
   const { data, error } = await supabase
     .from('teams')
-    .select('id, user_id, name, sport_id, age_group, skill_level, city, state, zip, home_venue, description, logo_url, status, active, latitude, longitude, geocoded_at, geocoding_failed, created_at, updated_at, season, season_year, sport_details, sports(name)')
+    .select('id, user_id, name, sport_id, age_group, gender, skill_level, city, state, zip, home_venue, description, logo_url, status, active, latitude, longitude, geocoded_at, geocoding_failed, created_at, updated_at, season, season_year, sport_details, sports(name)')
     .eq('id', viewingAsTeamStore.selectedTeamId)
     .maybeSingle()
   if (error) throw error
@@ -463,6 +475,7 @@ const primaryFilters = ref({
 // Advanced Filters (Less Visible)
 const advancedFilters = ref({
   ageGroup: '',
+  gender: '',
   skillLevel: '',
   distance: '',
   availability: '',
@@ -862,7 +875,24 @@ const toggleNewTeamsOnly = () => {
 }
 
 // Load teams with filtering and sorting
+let discoverGenderContext = ''
+const applyDiscoverGenderDefault = () => {
+  const tournamentId = viewingAsTeamStore.selectedTournamentId
+  const teamId = viewingAsTeamStore.selectedTeamId
+  const context = tournamentId || teamId || ''
+  const record = tournamentId
+    ? viewingAsTeamStore.selectedTournament
+    : (viewingAsTeamStore.selectedTeam || resolvedViewingTeam.value)
+  if (!context || !record || context === discoverGenderContext) return false
+  discoverGenderContext = context
+  advancedFilters.value.gender = tournamentId
+    ? discoverGenderForTournament(record)
+    : discoverGenderForTeam(record)
+  return true
+}
+
 const loadTeams = async () => {
+  applyDiscoverGenderDefault()
   if (viewingAsTeamStore.selectedTeam?.listing_status === 'unofficial') {
     teams.value = []
     loading.value = false
@@ -872,6 +902,8 @@ const loadTeams = async () => {
     loading.value = true
     
     if (viewingAsTeamStore.selectedTournamentId) {
+      if (!viewingAsTeamStore.selectedTournament) await useTournamentStore().loadMyTournaments()
+      applyDiscoverGenderDefault()
       const assignmentStore = useAssignmentStore()
       const rolesPromise = assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadRoles()
       const followsPromise = followStore.loadFollows()
@@ -908,11 +940,12 @@ const loadTeams = async () => {
     }
     
     const assignmentStore = useAssignmentStore()
-    const viewingTeamPromise = resolveViewingTeam()
+    await resolveViewingTeam()
+    applyDiscoverGenderDefault()
     const rolesPromise = assignmentStore.roles.length ? Promise.resolve() : assignmentStore.loadRoles()
     const followsPromise = followStore.loadFollows()
     const result = await teamStore.discoverForTeam(viewingAsTeamStore.selectedTeamId, advancedFilters.value)
-    await Promise.all([viewingTeamPromise, rolesPromise, followsPromise])
+    await Promise.all([rolesPromise, followsPromise])
     
     if (result.error) throw result.error
 
@@ -1097,6 +1130,7 @@ onMounted(async () => {
     followStore.loadFollows(),
     search
   ])
+  if (applyDiscoverGenderDefault()) await loadTeams()
   if (!viewingAsTeamStore.selectedTournamentId && teams.value.length) {
     teams.value = sortTeams([...teams.value])
   }
@@ -1110,6 +1144,7 @@ const messagePreview = computed(() => {
 
 // Watch for viewing team changes and reload teams
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], () => {
+  discoverGenderContext = ''
   loadTeams()
 }, { immediate: false })
 </script>

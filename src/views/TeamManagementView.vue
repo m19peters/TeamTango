@@ -133,6 +133,10 @@
                   <span class="ml-1 text-gray-900 dark:text-gray-100">{{ team.age_group }}</span>
                 </div>
                 <div>
+                  <span class="font-medium text-gray-500 dark:text-gray-400">Gender:</span>
+                  <span class="ml-1 text-gray-900 dark:text-gray-100">{{ genderLabel(team.gender) }}</span>
+                </div>
+                <div>
                   <span class="font-medium text-gray-500 dark:text-gray-400">Level:</span>
                   <span class="ml-1 text-gray-900 dark:text-gray-100">{{ team.skillLevel }}</span>
                 </div>
@@ -536,6 +540,18 @@
                 <p v-if="validationErrors.ageGroup" class="mt-1 text-sm text-red-600">
                   {{ validationErrors.ageGroup }}
                 </p>
+              </div>
+
+              <div v-if="sportSetsGender(teamForm.sport)">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Gender</label>
+                <p class="text-sm text-gray-900 dark:text-gray-100">{{ genderLabel(sportGender(teamForm.sport)) }}</p>
+              </div>
+              <div v-else>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Gender</label>
+                <select v-model="teamForm.gender" required :disabled="!teamForm.sport" class="input-field">
+                  <option value="">{{ teamForm.sport ? 'Choose boys, girls, or co-ed' : 'Select a sport first' }}</option>
+                  <option v-for="gender in genderChoicesForSport(teamForm.sport)" :key="gender" :value="gender">{{ genderLabel(gender) }}</option>
+                </select>
               </div>
 
               <div>
@@ -950,6 +966,7 @@ import MessageView from './MessageView.vue'
 import ManagerRosterModal from '../components/ManagerRosterModal.vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
 import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/sportOptions.js'
+import { genderChoicesForSport, genderLabel, sportGender, sportSetsGender } from '../data/teamGender.js'
 import { allowedSeasonYears, seasonLabel } from '../data/seasonOptions.js'
 
 const teamStore = useTeamStore()
@@ -1035,12 +1052,16 @@ const onSportChanged = () => {
   if (!getSportLevels(teamForm.sport).includes(teamForm.skillLevel)) {
     teamForm.skillLevel = ''
   }
+  const fixedGender = sportGender(teamForm.sport)
+  if (fixedGender) teamForm.gender = fixedGender
+  else if (!genderChoicesForSport(teamForm.sport).includes(teamForm.gender)) teamForm.gender = ''
 }
 
 const teamForm = reactive({
   name: '',
   sport: '',
   ageGroup: '',
+  gender: '',
   skillLevel: '',
   phone: '',
   city: '',
@@ -1167,6 +1188,7 @@ const validateForm = () => {
   
   // Required fields validation
   const requiredFields = ['name', 'sport', 'ageGroup', 'skillLevel', 'phone', 'city', 'state', 'zip', 'homeVenue', 'season']
+  if (!sportSetsGender(teamForm.sport)) requiredFields.push('gender')
   
   requiredFields.forEach(field => {
     if (!validateField(field, teamForm[field])) {
@@ -1329,6 +1351,7 @@ const editTeam = (team) => {
     name: team.name || '',
     sport: team.sport?.name || team.sport || '',
     ageGroup: team.age_group || '',
+    gender: sportGender(team.sport?.name || team.sport) || team.gender || '',
     skillLevel: team.skill_level || '',
     phone: formatPhoneNumber(team.phone || ''), // Format phone number when editing
     city: team.city || '',

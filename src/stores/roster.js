@@ -11,6 +11,7 @@ const PUBLIC_TEAM_SELECT = `
   name,
   sport_id,
   age_group,
+  gender,
   skill_level,
   city,
   state,

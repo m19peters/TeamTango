@@ -541,7 +541,7 @@
                 <div>
                   <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTeam.name }}</div>
                   <div class="text-xs text-gray-500 dark:text-gray-400">
-                    {{ [viewingAsTeamStore.selectedTeam.sport?.name, viewingAsTeamStore.selectedTeam.age_group].filter(Boolean).join(', ') }}
+                    {{ [viewingAsTeamStore.selectedTeam.sport?.name, viewingAsTeamStore.selectedTeam.age_group, genderLabel(viewingAsTeamStore.selectedTeam.gender)].filter(Boolean).join(', ') }}
                   </div>
                 </div>
               </div>
@@ -940,6 +940,7 @@ import { gameTypeLabel } from '../stores/tournamentManage.js'
 import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
 import { directionsUrl } from '../utils/mapsNavigation.js'
 import { useRosterStore } from '../stores/roster.js'
+import { genderLabel } from '../data/teamGender.js'
 
 const teamStore = useTeamStore()
 const scheduleStore = useScheduleStore()

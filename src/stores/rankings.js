@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
+import { storedGendersForMapped } from '../data/teamGender.js'
 
 // Public team fields, including the stored follower count and follower rank.
 const RANKING_TEAM_SELECT = `
@@ -9,6 +10,7 @@ const RANKING_TEAM_SELECT = `
   name,
   sport_id,
   age_group,
+  gender,
   skill_level,
   city,
   state,
@@ -32,8 +34,10 @@ export const useRankingsStore = defineStore('rankings', () => {
   let channel = null
   let reloadTimer = null
   let reloadHandler = null
+  let browseRequest = 0
 
-  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', skillLevel = '', teamName = '', quiet = false } = {}) => {
+  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', gender = '', skillLevel = '', teamName = '', quiet = false } = {}) => {
+    const request = ++browseRequest
     if (!quiet) loading.value = true
     error.value = null
 
@@ -51,6 +55,10 @@ export const useRankingsStore = defineStore('rankings', () => {
       if (ageGroup) {
         query = query.eq('age_group', ageGroup)
       }
+      const mappedGenders = storedGendersForMapped(gender)
+      if (mappedGenders) {
+        query = query.in('gender', mappedGenders)
+      }
       if (skillLevel) {
         query = query.eq('skill_level', skillLevel)
       }
@@ -59,7 +67,7 @@ export const useRankingsStore = defineStore('rankings', () => {
         query = query.ilike('name', `%${nameTerm}%`)
       }
 
-      if (ageGroup) {
+      if (ageGroup && gender) {
         query = query
           .order('follower_rank', { ascending: true })
           .order('name', { ascending: true })
@@ -70,19 +78,21 @@ export const useRankingsStore = defineStore('rankings', () => {
       }
 
       const { data, error: queryError, count } = await query.limit(100)
+      if (request !== browseRequest) return { data: browseTeams.value, error: null }
       if (queryError) throw queryError
 
       browseTeams.value = data || []
       browseTotal.value = count || browseTeams.value.length
       return { data: browseTeams.value, error: null }
     } catch (loadError) {
+      if (request !== browseRequest) return { data: browseTeams.value, error: null }
       console.error('Error loading ranking browse teams:', loadError)
       error.value = loadError
       browseTeams.value = []
       browseTotal.value = 0
       return { data: [], error: loadError }
     } finally {
-      if (!quiet) loading.value = false
+      if (!quiet && request === browseRequest) loading.value = false
     }
   }
 
@@ -94,7 +104,7 @@ export const useRankingsStore = defineStore('rankings', () => {
 
     const { data, error: queryError } = await supabase
       .from('teams')
-      .select('id, name, sport_id, age_group, status, active, follower_count, follower_rank')
+      .select('id, name, sport_id, age_group, gender, status, active, follower_count, follower_rank')
       .eq('id', teamId)
       .maybeSingle()
 

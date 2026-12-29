@@ -12564,3 +12564,1488 @@ JOIN (
 WHERE r.status = 'registered'
 ON CONFLICT (user_id, target_kind, target_id)
 DO UPDATE SET is_assignment = TRUE;
+
+-- ---------------------------------------------------------------------------
+-- Team and tournament gender.
+-- Stored values: boys, girls, coed on teams. Tournaments: girls, boys, mix.
+-- Co-ed maps to boys for search, discovery, ranking, lookup, and matching.
+-- Safe to re-run. Does not wipe team, tournament, or account data.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.teams ADD COLUMN IF NOT EXISTS gender VARCHAR(10);
+ALTER TABLE public.tournaments ADD COLUMN IF NOT EXISTS gender VARCHAR(10);
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS rankings_gender TEXT;
+
+CREATE OR REPLACE FUNCTION public.sport_team_gender(p_sport_name TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE p_sport_name
+    WHEN 'Field Hockey' THEN 'girls'
+    WHEN 'Softball' THEN 'girls'
+    WHEN 'Football' THEN 'boys'
+    WHEN 'Baseball' THEN 'boys'
+    ELSE NULL
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mapped_team_gender(p_gender TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_gender = 'girls' THEN 'girls'
+    WHEN p_gender IN ('boys', 'coed') THEN 'boys'
+    ELSE NULL
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.gender_post_label(p_gender TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE p_gender
+    WHEN 'girls' THEN 'girls'
+    WHEN 'boys' THEN 'boys'
+    WHEN 'coed' THEN 'co-ed'
+    ELSE NULL
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.assign_team_gender()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  sport_name TEXT;
+  fixed TEXT;
+BEGIN
+  SELECT name INTO sport_name FROM public.sports WHERE id = NEW.sport_id;
+  fixed := public.sport_team_gender(sport_name);
+  IF fixed IS NOT NULL THEN
+    NEW.gender := fixed;
+  ELSIF NEW.gender IS NULL OR NEW.gender NOT IN ('boys', 'girls', 'coed') THEN
+    NEW.gender := 'coed';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS teams_assign_gender ON public.teams;
+CREATE TRIGGER teams_assign_gender
+BEFORE INSERT OR UPDATE OF sport_id, gender ON public.teams
+FOR EACH ROW
+EXECUTE FUNCTION public.assign_team_gender();
+
+CREATE OR REPLACE FUNCTION public.assign_tournament_gender()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  sport_name TEXT;
+  fixed TEXT;
+BEGIN
+  IF COALESCE(NEW.event_kind, 'tournament') = 'training' THEN
+    NEW.gender := NULL;
+    RETURN NEW;
+  END IF;
+  SELECT name INTO sport_name FROM public.sports WHERE id = NEW.sport_id;
+  fixed := public.sport_team_gender(sport_name);
+  IF fixed = 'girls' THEN
+    NEW.gender := 'girls';
+  ELSIF fixed = 'boys' THEN
+    IF NEW.gender IS DISTINCT FROM 'mix' THEN
+      NEW.gender := 'boys';
+    END IF;
+  ELSIF NEW.gender IS NOT NULL AND NEW.gender NOT IN ('girls', 'boys', 'mix') THEN
+    NEW.gender := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tournaments_assign_gender ON public.tournaments;
+CREATE TRIGGER tournaments_assign_gender
+BEFORE INSERT OR UPDATE OF sport_id, gender, event_kind ON public.tournaments
+FOR EACH ROW
+EXECUTE FUNCTION public.assign_tournament_gender();
+
+UPDATE public.teams AS t
+SET gender = public.sport_team_gender(s.name)
+FROM public.sports s
+WHERE t.sport_id = s.id
+  AND public.sport_team_gender(s.name) IS NOT NULL
+  AND t.gender IS DISTINCT FROM public.sport_team_gender(s.name);
+
+UPDATE public.teams
+SET gender = 'coed'
+WHERE gender IS NULL OR gender NOT IN ('boys', 'girls', 'coed');
+
+UPDATE public.tournaments AS tr
+SET gender = public.sport_team_gender(s.name)
+FROM public.sports s
+WHERE tr.sport_id = s.id
+  AND COALESCE(tr.event_kind, 'tournament') = 'tournament'
+  AND public.sport_team_gender(s.name) IS NOT NULL
+  AND (
+    tr.gender IS NULL
+    OR (public.sport_team_gender(s.name) = 'girls' AND tr.gender IS DISTINCT FROM 'girls')
+    OR (public.sport_team_gender(s.name) = 'boys' AND tr.gender NOT IN ('boys', 'mix'))
+  );
+
+ALTER TABLE public.teams DROP CONSTRAINT IF EXISTS teams_gender_check;
+ALTER TABLE public.teams
+  ADD CONSTRAINT teams_gender_check CHECK (gender IN ('boys', 'girls', 'coed'));
+
+ALTER TABLE public.tournaments DROP CONSTRAINT IF EXISTS tournaments_gender_check;
+ALTER TABLE public.tournaments
+  ADD CONSTRAINT tournaments_gender_check CHECK (
+    gender IS NULL OR gender IN ('girls', 'boys', 'mix')
+  );
+
+GRANT SELECT (gender) ON public.teams TO anon, authenticated;
+
+-- Rank pool is sport, age, and mapped gender. Co-ed ranks with boys.
+DROP TRIGGER IF EXISTS teams_sync_follower_rank_pool ON public.teams;
+
+DROP FUNCTION IF EXISTS public.refresh_team_follower_ranks(UUID, TEXT);
+DROP FUNCTION IF EXISTS public.refresh_team_follower_ranks(UUID, TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.refresh_team_follower_ranks(p_sport_id UUID, p_age_group TEXT, p_mapped_gender TEXT)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_sport_id IS NULL OR p_age_group IS NULL OR p_age_group = '' OR p_mapped_gender IS NULL OR p_mapped_gender = '' THEN
+    RETURN;
+  END IF;
+
+  UPDATE public.teams
+  SET follower_rank = NULL
+  WHERE sport_id = p_sport_id
+    AND age_group = p_age_group
+    AND public.mapped_team_gender(gender) = p_mapped_gender
+    AND (
+      active IS DISTINCT FROM TRUE
+      OR status IS DISTINCT FROM 'Active'
+      OR listing_status IS DISTINCT FROM 'official'
+    )
+    AND follower_rank IS NOT NULL;
+
+  WITH ranked AS (
+    SELECT
+      id,
+      ROW_NUMBER() OVER (
+        ORDER BY follower_count DESC, name ASC, id ASC
+      ) AS next_rank
+    FROM public.teams
+    WHERE sport_id = p_sport_id
+      AND age_group = p_age_group
+      AND public.mapped_team_gender(gender) = p_mapped_gender
+      AND active = TRUE
+      AND status = 'Active'
+      AND listing_status = 'official'
+  )
+  UPDATE public.teams AS teams
+  SET follower_rank = ranked.next_rank
+  FROM ranked
+  WHERE teams.id = ranked.id
+    AND teams.follower_rank IS DISTINCT FROM ranked.next_rank;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.refresh_all_team_follower_ranks()
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  pool RECORD;
+BEGIN
+  UPDATE public.teams
+  SET follower_rank = NULL
+  WHERE follower_rank IS NOT NULL
+    AND (
+      active IS DISTINCT FROM TRUE
+      OR status IS DISTINCT FROM 'Active'
+      OR listing_status IS DISTINCT FROM 'official'
+      OR sport_id IS NULL
+      OR age_group IS NULL
+      OR age_group = ''
+      OR public.mapped_team_gender(gender) IS NULL
+    );
+
+  FOR pool IN
+    SELECT DISTINCT sport_id, age_group, public.mapped_team_gender(gender) AS mapped_gender
+    FROM public.teams
+    WHERE sport_id IS NOT NULL
+      AND age_group IS NOT NULL
+      AND age_group <> ''
+      AND public.mapped_team_gender(gender) IS NOT NULL
+  LOOP
+    PERFORM public.refresh_team_follower_ranks(pool.sport_id, pool.age_group, pool.mapped_gender);
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_team_follower_count()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  team_row RECORD;
+BEGIN
+  IF TG_OP IN ('UPDATE', 'DELETE') AND OLD.target_kind = 'team' THEN
+    UPDATE public.teams
+    SET follower_count = (
+      SELECT COUNT(*)::INTEGER
+      FROM public.follows
+      WHERE target_kind = 'team'
+        AND target_id = OLD.target_id
+        AND is_assignment = FALSE
+    )
+    WHERE id = OLD.target_id;
+
+    SELECT sport_id, age_group, gender INTO team_row
+    FROM public.teams
+    WHERE id = OLD.target_id;
+
+    IF FOUND THEN
+      PERFORM public.refresh_team_follower_ranks(team_row.sport_id, team_row.age_group, public.mapped_team_gender(team_row.gender));
+    END IF;
+  END IF;
+
+  IF TG_OP IN ('INSERT', 'UPDATE') AND NEW.target_kind = 'team' THEN
+    IF TG_OP = 'INSERT'
+       OR OLD.target_kind IS DISTINCT FROM NEW.target_kind
+       OR OLD.target_id IS DISTINCT FROM NEW.target_id
+       OR OLD.is_assignment IS DISTINCT FROM NEW.is_assignment THEN
+      UPDATE public.teams
+      SET follower_count = (
+        SELECT COUNT(*)::INTEGER
+        FROM public.follows
+        WHERE target_kind = 'team'
+          AND target_id = NEW.target_id
+          AND is_assignment = FALSE
+      )
+      WHERE id = NEW.target_id;
+
+      SELECT sport_id, age_group, gender INTO team_row
+      FROM public.teams
+      WHERE id = NEW.target_id;
+
+      IF FOUND THEN
+        PERFORM public.refresh_team_follower_ranks(team_row.sport_id, team_row.age_group, public.mapped_team_gender(team_row.gender));
+      END IF;
+    END IF;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_team_follower_rank_pool()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    UPDATE public.teams
+    SET follower_count = (
+      SELECT COUNT(*)::INTEGER
+      FROM public.follows
+      WHERE target_kind = 'team'
+        AND target_id = NEW.id
+    )
+    WHERE id = NEW.id;
+    PERFORM public.refresh_team_follower_ranks(NEW.sport_id, NEW.age_group, public.mapped_team_gender(NEW.gender));
+    RETURN NEW;
+  END IF;
+
+  IF OLD.sport_id IS DISTINCT FROM NEW.sport_id
+     OR OLD.age_group IS DISTINCT FROM NEW.age_group
+     OR public.mapped_team_gender(OLD.gender) IS DISTINCT FROM public.mapped_team_gender(NEW.gender)
+     OR OLD.name IS DISTINCT FROM NEW.name
+     OR OLD.status IS DISTINCT FROM NEW.status
+     OR OLD.active IS DISTINCT FROM NEW.active
+     OR OLD.listing_status IS DISTINCT FROM NEW.listing_status THEN
+    PERFORM public.refresh_team_follower_ranks(OLD.sport_id, OLD.age_group, public.mapped_team_gender(OLD.gender));
+    IF NEW.sport_id IS DISTINCT FROM OLD.sport_id
+       OR NEW.age_group IS DISTINCT FROM OLD.age_group
+       OR public.mapped_team_gender(NEW.gender) IS DISTINCT FROM public.mapped_team_gender(OLD.gender) THEN
+      PERFORM public.refresh_team_follower_ranks(NEW.sport_id, NEW.age_group, public.mapped_team_gender(NEW.gender));
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER teams_sync_follower_rank_pool
+AFTER INSERT OR UPDATE OF name, sport_id, age_group, gender, status, active, listing_status ON public.teams
+FOR EACH ROW
+EXECUTE FUNCTION public.sync_team_follower_rank_pool();
+
+DROP INDEX IF EXISTS idx_teams_follower_rank;
+CREATE INDEX IF NOT EXISTS idx_teams_follower_rank
+  ON public.teams (sport_id, age_group, follower_rank)
+  WHERE active = TRUE AND status = 'Active';
+
+REVOKE ALL ON FUNCTION public.refresh_team_follower_ranks(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sport_team_gender(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.mapped_team_gender(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.mapped_team_gender(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sport_team_gender(TEXT) TO anon, authenticated;
+
+SELECT public.refresh_all_team_follower_ranks();
+
+
+DROP FUNCTION IF EXISTS public.teams_within_distance(
+  DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, UUID[], UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID[]
+);
+DROP FUNCTION IF EXISTS public.teams_within_distance(
+  DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, UUID[], UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID[], TEXT
+);
+
+CREATE FUNCTION public.teams_within_distance(
+  user_lat DOUBLE PRECISION,
+  user_lng DOUBLE PRECISION,
+  max_distance_miles DOUBLE PRECISION,
+  sport_ids UUID[] DEFAULT NULL,
+  user_id_to_exclude UUID DEFAULT NULL,
+  age_group_filter TEXT DEFAULT NULL,
+  skill_level_filter TEXT DEFAULT NULL,
+  city_filter TEXT DEFAULT NULL,
+  state_filter TEXT DEFAULT NULL,
+  sport_name_filter TEXT DEFAULT NULL,
+  availability_filter TEXT DEFAULT NULL,
+  team_id_filter UUID[] DEFAULT NULL,
+  gender_filter TEXT DEFAULT NULL
+)
+RETURNS TABLE (
+  id UUID,
+  user_id UUID,
+  name VARCHAR,
+  sport_id UUID,
+  age_group VARCHAR,
+  skill_level VARCHAR,
+  city VARCHAR,
+  state VARCHAR,
+  zip VARCHAR,
+  home_venue VARCHAR,
+  description TEXT,
+  logo_url TEXT,
+  status VARCHAR,
+  active BOOLEAN,
+  latitude DECIMAL,
+  longitude DECIMAL,
+  geocoded_at TIMESTAMPTZ,
+  geocoding_failed BOOLEAN,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  season VARCHAR,
+  season_year INTEGER,
+  sport_name TEXT,
+  distance DOUBLE PRECISION,
+  gender VARCHAR
+)
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT
+    t.id, t.user_id, t.name, t.sport_id, t.age_group, t.skill_level, t.city, t.state, t.zip,
+    t.home_venue, t.description, t.logo_url, t.status, t.active, t.latitude, t.longitude,
+    t.geocoded_at, t.geocoding_failed, t.created_at, t.updated_at, t.season, t.season_year,
+    s.name::TEXT AS sport_name,
+    (
+      3959 * ACOS(
+        LEAST(1, GREATEST(-1,
+          COS(RADIANS(user_lat)) * COS(RADIANS(t.latitude::DOUBLE PRECISION)) *
+          COS(RADIANS(t.longitude::DOUBLE PRECISION) - RADIANS(user_lng)) +
+          SIN(RADIANS(user_lat)) * SIN(RADIANS(t.latitude::DOUBLE PRECISION))
+        ))
+      )
+    ) AS distance,
+    t.gender
+  FROM public.teams t
+  LEFT JOIN public.sports s ON s.id = t.sport_id
+  WHERE t.active = TRUE
+    AND t.status = 'Active'
+    AND t.listing_status = 'official'
+    AND t.latitude IS NOT NULL
+    AND t.longitude IS NOT NULL
+    AND (user_id_to_exclude IS NULL OR t.user_id <> user_id_to_exclude)
+    AND (sport_ids IS NULL OR t.sport_id = ANY (sport_ids))
+    AND (age_group_filter IS NULL OR t.age_group = age_group_filter)
+    AND (skill_level_filter IS NULL OR t.skill_level = skill_level_filter)
+    AND (city_filter IS NULL OR t.city ILIKE '%' || city_filter || '%')
+    AND (state_filter IS NULL OR t.state ILIKE '%' || state_filter || '%')
+    AND (sport_name_filter IS NULL OR s.name = sport_name_filter)
+    AND (team_id_filter IS NULL OR t.id = ANY (team_id_filter))
+    AND (gender_filter IS NULL OR public.mapped_team_gender(t.gender) = gender_filter)
+    AND (
+      availability_filter IS NULL
+      OR (availability_filter = 'host' AND EXISTS (
+        SELECT 1 FROM public.team_availability a
+        WHERE a.team_id = t.id AND a.type = 'available' AND a.date >= CURRENT_DATE
+      ))
+      OR (availability_filter = 'travel' AND EXISTS (
+        SELECT 1 FROM public.team_availability a
+        WHERE a.team_id = t.id AND a.type = 'travel' AND a.date >= CURRENT_DATE
+      ))
+      OR (availability_filter = 'both'
+        AND EXISTS (SELECT 1 FROM public.team_availability a WHERE a.team_id = t.id AND a.type = 'available' AND a.date >= CURRENT_DATE)
+        AND EXISTS (SELECT 1 FROM public.team_availability a WHERE a.team_id = t.id AND a.type = 'travel' AND a.date >= CURRENT_DATE)
+      )
+    )
+    AND (
+      3959 * ACOS(
+        LEAST(1, GREATEST(-1,
+          COS(RADIANS(user_lat)) * COS(RADIANS(t.latitude::DOUBLE PRECISION)) *
+          COS(RADIANS(t.longitude::DOUBLE PRECISION) - RADIANS(user_lng)) +
+          SIN(RADIANS(user_lat)) * SIN(RADIANS(t.latitude::DOUBLE PRECISION))
+        ))
+      )
+    ) <= max_distance_miles
+  ORDER BY distance ASC
+  LIMIT 50;
+$$;
+
+REVOKE ALL ON FUNCTION public.teams_within_distance(
+  DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, UUID[], UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID[], TEXT
+) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.teams_within_distance(
+  DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, UUID[], UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID[], TEXT
+) TO authenticated;
+
+
+DROP FUNCTION IF EXISTS public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT);
+DROP FUNCTION IF EXISTS public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.discover_for_team(
+  p_team_id UUID,
+  p_age_group TEXT DEFAULT NULL,
+  p_skill_level TEXT DEFAULT NULL,
+  p_distance_miles DOUBLE PRECISION DEFAULT NULL,
+  p_availability TEXT DEFAULT NULL,
+  p_gender TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  has_open BOOLEAN := FALSE;
+  overlap_ids UUID[];
+  team_rows JSONB := '[]'::JSONB;
+  tournament_rows JSONB := '[]'::JSONB;
+  use_distance BOOLEAN := FALSE;
+  gender_filter TEXT := NULLIF(p_gender, '');
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Discover requires a team staff assignment';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE id = p_team_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+  IF viewing.listing_status IS DISTINCT FROM 'official' THEN
+    RAISE EXCEPTION 'Unofficial teams are not listed in Discover';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.team_availability a
+    WHERE a.team_id = p_team_id AND a.date >= CURRENT_DATE AND a.type IN ('available', 'travel')
+  ) INTO has_open;
+
+  IF has_open THEN
+    SELECT COALESCE(array_agg(DISTINCT other.team_id), ARRAY[]::UUID[])
+    INTO overlap_ids
+    FROM public.team_availability viewer
+    JOIN public.team_availability other
+      ON other.date = viewer.date
+     AND other.team_id <> p_team_id
+     AND other.type IN ('available', 'travel')
+    WHERE viewer.team_id = p_team_id
+      AND viewer.date >= CURRENT_DATE
+      AND viewer.type IN ('available', 'travel')
+      AND (
+        (viewer.type = 'available' AND other.type = 'travel')
+        OR (viewer.type = 'travel' AND other.type = 'available')
+      );
+  END IF;
+
+  use_distance := p_distance_miles IS NOT NULL
+    AND viewing.latitude IS NOT NULL
+    AND viewing.longitude IS NOT NULL;
+
+  IF use_distance THEN
+    SELECT COALESCE(jsonb_agg(team_json), '[]'::JSONB)
+    INTO team_rows
+    FROM (
+      SELECT jsonb_build_object(
+        'id', d.id, 'user_id', d.user_id, 'name', d.name, 'sport_id', d.sport_id,
+        'age_group', d.age_group, 'gender', d.gender, 'skill_level', d.skill_level,
+        'city', d.city, 'state', d.state, 'zip', d.zip, 'home_venue', d.home_venue,
+        'description', d.description, 'logo_url', d.logo_url, 'status', d.status, 'active', d.active,
+        'latitude', d.latitude, 'longitude', d.longitude, 'geocoded_at', d.geocoded_at,
+        'geocoding_failed', d.geocoding_failed, 'created_at', d.created_at, 'updated_at', d.updated_at,
+        'season', d.season, 'season_year', d.season_year,
+        'sport', jsonb_build_object('name', COALESCE(d.sport_name, 'Unknown')),
+        'distance', d.distance,
+        'overlapCount', COALESCE(overlap.overlap_count, 0),
+        'sharedDate', COALESCE(overlap.shared_date::TEXT, '')
+      ) AS team_json
+      FROM public.teams_within_distance(
+        viewing.latitude::DOUBLE PRECISION,
+        viewing.longitude::DOUBLE PRECISION,
+        p_distance_miles,
+        CASE WHEN viewing.sport_id IS NULL THEN NULL ELSE ARRAY[viewing.sport_id] END,
+        auth.uid(),
+        NULLIF(p_age_group, ''),
+        NULLIF(p_skill_level, ''),
+        NULL, NULL, NULL,
+        NULLIF(p_availability, ''),
+        CASE WHEN has_open THEN overlap_ids ELSE NULL END,
+        gender_filter
+      ) d
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*)::INTEGER AS overlap_count, MIN(other.date) AS shared_date
+        FROM public.team_availability viewer
+        JOIN public.team_availability other
+          ON other.date = viewer.date AND other.team_id = d.id AND other.type IN ('available', 'travel')
+        WHERE viewer.team_id = p_team_id
+          AND viewer.date >= CURRENT_DATE
+          AND viewer.type IN ('available', 'travel')
+          AND (
+            (viewer.type = 'available' AND other.type = 'travel')
+            OR (viewer.type = 'travel' AND other.type = 'available')
+          )
+      ) overlap ON TRUE
+    ) listed;
+  ELSE
+    SELECT COALESCE(jsonb_agg(team_json), '[]'::JSONB)
+    INTO team_rows
+    FROM (
+      SELECT jsonb_build_object(
+        'id', t.id, 'user_id', t.user_id, 'name', t.name, 'sport_id', t.sport_id,
+        'age_group', t.age_group, 'gender', t.gender, 'skill_level', t.skill_level,
+        'city', t.city, 'state', t.state, 'zip', t.zip, 'home_venue', t.home_venue,
+        'description', t.description, 'logo_url', t.logo_url, 'status', t.status, 'active', t.active,
+        'latitude', t.latitude, 'longitude', t.longitude, 'geocoded_at', t.geocoded_at,
+        'geocoding_failed', t.geocoding_failed, 'created_at', t.created_at, 'updated_at', t.updated_at,
+        'season', t.season, 'season_year', t.season_year,
+        'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
+        'sport_details', t.sport_details,
+        'distance', public.discover_miles(
+          viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+          t.latitude::DOUBLE PRECISION, t.longitude::DOUBLE PRECISION
+        ),
+        'overlapCount', COALESCE(overlap.overlap_count, 0),
+        'sharedDate', COALESCE(overlap.shared_date::TEXT, '')
+      ) AS team_json
+      FROM public.teams t
+      LEFT JOIN public.sports s ON s.id = t.sport_id
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*)::INTEGER AS overlap_count, MIN(other.date) AS shared_date
+        FROM public.team_availability viewer
+        JOIN public.team_availability other
+          ON other.date = viewer.date AND other.team_id = t.id AND other.type IN ('available', 'travel')
+        WHERE viewer.team_id = p_team_id
+          AND viewer.date >= CURRENT_DATE
+          AND viewer.type IN ('available', 'travel')
+          AND (
+            (viewer.type = 'available' AND other.type = 'travel')
+            OR (viewer.type = 'travel' AND other.type = 'available')
+          )
+      ) overlap ON TRUE
+      WHERE t.active = TRUE
+        AND t.status = 'Active'
+        AND t.listing_status = 'official'
+        AND t.user_id <> auth.uid()
+        AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
+        AND (NULLIF(p_age_group, '') IS NULL OR t.age_group = p_age_group)
+        AND (NULLIF(p_skill_level, '') IS NULL OR t.skill_level = p_skill_level)
+        AND (gender_filter IS NULL OR public.mapped_team_gender(t.gender) = gender_filter)
+        AND public.team_matches_availability(t.id, NULLIF(p_availability, ''))
+        AND (NOT has_open OR t.id = ANY (overlap_ids))
+      LIMIT 50
+    ) listed;
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(tournament_json), '[]'::JSONB)
+  INTO tournament_rows
+  FROM (
+    SELECT jsonb_build_object(
+      'id', tr.id, 'user_id', tr.user_id, 'name', tr.name, 'sport_id', tr.sport_id,
+      'start_date', tr.start_date, 'end_date', tr.end_date, 'city', tr.city, 'state', tr.state,
+      'venue', tr.venue, 'registration', tr.registration, 'details', tr.details,
+      'published', tr.published, 'latitude', tr.latitude, 'longitude', tr.longitude,
+      'created_at', tr.created_at, 'updated_at', tr.updated_at,
+      'gender', tr.gender,
+      'age_groups', tr.age_groups,
+      'sports', jsonb_build_object('name', s.name),
+      'distance', public.discover_miles(
+        viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+        tr.latitude::DOUBLE PRECISION, tr.longitude::DOUBLE PRECISION
+      ),
+      'overlappingDates', CASE WHEN has_open THEN COALESCE(overlap_dates.dates, '[]'::JSONB) ELSE NULL END
+    ) AS tournament_json
+    FROM public.tournaments tr
+    LEFT JOIN public.sports s ON s.id = tr.sport_id
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(viewer.date ORDER BY viewer.date) AS dates
+      FROM public.team_availability viewer
+      WHERE viewer.team_id = p_team_id
+        AND viewer.date >= CURRENT_DATE
+        AND viewer.type IN ('available', 'travel')
+        AND viewer.date BETWEEN tr.start_date AND tr.end_date
+    ) overlap_dates ON TRUE
+    WHERE tr.published = TRUE
+      AND COALESCE(tr.event_kind, 'tournament') = 'tournament'
+      AND tr.user_id <> auth.uid()
+      AND tr.end_date >= CURRENT_DATE
+      AND (viewing.sport_id IS NULL OR tr.sport_id = viewing.sport_id OR tr.sport_id IS NULL)
+      AND (
+        gender_filter IS NULL
+        OR tr.gender IS NULL
+        OR tr.gender = 'mix'
+        OR tr.gender = gender_filter
+      )
+      AND (
+        NOT has_open
+        OR EXISTS (
+          SELECT 1 FROM public.team_availability viewer
+          WHERE viewer.team_id = p_team_id
+            AND viewer.date >= CURRENT_DATE
+            AND viewer.type IN ('available', 'travel')
+            AND viewer.date BETWEEN tr.start_date AND tr.end_date
+        )
+      )
+      AND (
+        p_distance_miles IS NULL
+        OR viewing.latitude IS NULL
+        OR viewing.longitude IS NULL
+        OR (
+          public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+            tr.latitude::DOUBLE PRECISION, tr.longitude::DOUBLE PRECISION
+          ) IS NOT NULL
+          AND public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+            tr.latitude::DOUBLE PRECISION, tr.longitude::DOUBLE PRECISION
+          ) <= p_distance_miles
+        )
+      )
+    ORDER BY tr.start_date
+    LIMIT 50
+  ) listed;
+
+  RETURN jsonb_build_object(
+    'hasOpenDates', has_open,
+    'teams', team_rows,
+    'tournaments', tournament_rows
+  );
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT);
+DROP FUNCTION IF EXISTS public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.discover_for_tournament(
+  p_tournament_id UUID,
+  p_age_group TEXT DEFAULT NULL,
+  p_skill_level TEXT DEFAULT NULL,
+  p_distance_miles DOUBLE PRECISION DEFAULT NULL,
+  p_availability TEXT DEFAULT NULL,
+  p_gender TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.tournaments%ROWTYPE;
+  team_rows JSONB := '[]'::JSONB;
+  types TEXT[];
+  gender_filter TEXT := NULLIF(p_gender, '');
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Discover requires a tournament staff assignment';
+  END IF;
+
+  SELECT * INTO viewing FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tournament not found';
+  END IF;
+  IF viewing.start_date IS NULL OR viewing.end_date IS NULL THEN
+    RETURN jsonb_build_object('teams', '[]'::JSONB);
+  END IF;
+
+  types := CASE
+    WHEN p_availability = 'host' THEN ARRAY['available']
+    WHEN p_availability = 'travel' THEN ARRAY['travel']
+    ELSE ARRAY['available', 'travel']
+  END;
+
+  SELECT COALESCE(jsonb_agg(team_json), '[]'::JSONB)
+  INTO team_rows
+  FROM (
+    SELECT jsonb_build_object(
+      'id', t.id, 'user_id', t.user_id, 'name', t.name, 'sport_id', t.sport_id,
+      'age_group', t.age_group, 'gender', t.gender, 'skill_level', t.skill_level,
+      'city', t.city, 'state', t.state, 'zip', t.zip, 'home_venue', t.home_venue,
+      'description', t.description, 'logo_url', t.logo_url, 'status', t.status, 'active', t.active,
+      'latitude', t.latitude, 'longitude', t.longitude, 'created_at', t.created_at, 'updated_at', t.updated_at,
+      'season', t.season, 'season_year', t.season_year,
+      'sport', jsonb_build_object('name', COALESCE(s.name, 'Sport not set')),
+      'distance', public.discover_miles(
+        viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+        t.latitude::DOUBLE PRECISION, t.longitude::DOUBLE PRECISION
+      ),
+      'availableDates', dates.available_dates
+    ) AS team_json
+    FROM public.teams t
+    LEFT JOIN public.sports s ON s.id = t.sport_id
+    JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('date', a.date, 'type', a.type) ORDER BY a.date) AS available_dates,
+             BOOL_OR(a.type = 'available') AS has_host,
+             BOOL_OR(a.type = 'travel') AS has_travel
+      FROM public.team_availability a
+      WHERE a.team_id = t.id
+        AND a.date >= viewing.start_date
+        AND a.date <= viewing.end_date
+        AND a.type = ANY (types)
+    ) dates ON dates.available_dates IS NOT NULL
+    WHERE t.active = TRUE
+      AND t.status = 'Active'
+      AND t.listing_status = 'official'
+      AND t.user_id <> auth.uid()
+      AND (viewing.sport_id IS NULL OR t.sport_id = viewing.sport_id)
+      AND (NULLIF(p_age_group, '') IS NULL OR t.age_group = p_age_group)
+      AND (NULLIF(p_skill_level, '') IS NULL OR t.skill_level = p_skill_level)
+      AND (gender_filter IS NULL OR public.mapped_team_gender(t.gender) = gender_filter)
+      AND (p_availability IS DISTINCT FROM 'both' OR (dates.has_host AND dates.has_travel))
+      AND (
+        p_distance_miles IS NULL
+        OR viewing.latitude IS NULL
+        OR viewing.longitude IS NULL
+        OR (
+          public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+            t.latitude::DOUBLE PRECISION, t.longitude::DOUBLE PRECISION
+          ) IS NOT NULL
+          AND public.discover_miles(
+            viewing.latitude::DOUBLE PRECISION, viewing.longitude::DOUBLE PRECISION,
+            t.latitude::DOUBLE PRECISION, t.longitude::DOUBLE PRECISION
+          ) <= p_distance_miles
+        )
+      )
+    LIMIT 50
+  ) listed;
+
+  RETURN jsonb_build_object('teams', team_rows);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.discover_for_team(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT) TO authenticated;
+
+
+DROP FUNCTION IF EXISTS public.lookup_opponents(UUID, TEXT, BOOLEAN);
+DROP FUNCTION IF EXISTS public.lookup_opponents(UUID, TEXT, BOOLEAN, BOOLEAN);
+
+CREATE OR REPLACE FUNCTION public.lookup_opponents(
+  p_team_id UUID,
+  p_query TEXT DEFAULT '',
+  p_all_ages BOOLEAN DEFAULT FALSE,
+  p_all_genders BOOLEAN DEFAULT FALSE
+)
+RETURNS TABLE (
+  id UUID,
+  name VARCHAR,
+  age_group VARCHAR,
+  skill_level VARCHAR,
+  season VARCHAR,
+  season_year INTEGER,
+  sport VARCHAR,
+  listing_status VARCHAR,
+  gender VARCHAR
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  query_text TEXT := btrim(COALESCE(p_query, ''));
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to look up opponents';
+  END IF;
+  IF NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Only team staff can look up opponents';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE teams.id = p_team_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    t.id, t.name, t.age_group, t.skill_level, t.season, t.season_year, s.name, t.listing_status, t.gender
+  FROM public.teams t
+  LEFT JOIN public.sports s ON s.id = t.sport_id
+  WHERE t.id <> viewing.id
+    AND t.active = TRUE
+    AND t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+    AND t.season IS NOT DISTINCT FROM viewing.season
+    AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+    AND (p_all_ages OR t.age_group IS NOT DISTINCT FROM viewing.age_group)
+    AND (
+      p_all_genders
+      OR public.mapped_team_gender(t.gender) IS NOT DISTINCT FROM public.mapped_team_gender(viewing.gender)
+    )
+    AND (query_text = '' OR t.name ILIKE '%' || query_text || '%')
+  ORDER BY
+    CASE WHEN public.normalize_team_name(t.name) = public.normalize_team_name(query_text) THEN 0 ELSE 1 END,
+    t.listing_status ASC,
+    t.name ASC
+  LIMIT 25;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.find_or_create_unofficial_opponent(
+  p_scheduler_id UUID,
+  p_name TEXT
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  existing_id UUID;
+  created_id UUID;
+  clean_name TEXT := btrim(COALESCE(p_name, ''));
+BEGIN
+  IF clean_name = '' THEN
+    RAISE EXCEPTION 'Opponent name is required';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE id = p_scheduler_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  SELECT t.id INTO existing_id
+  FROM public.teams t
+  WHERE t.active = TRUE
+    AND t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+    AND t.season IS NOT DISTINCT FROM viewing.season
+    AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+    AND t.age_group IS NOT DISTINCT FROM viewing.age_group
+    AND public.mapped_team_gender(t.gender) IS NOT DISTINCT FROM public.mapped_team_gender(viewing.gender)
+    AND public.normalize_team_name(t.name) = public.normalize_team_name(clean_name)
+  ORDER BY CASE WHEN t.listing_status = 'official' THEN 0 ELSE 1 END, t.created_at ASC
+  LIMIT 1;
+
+  IF existing_id IS NOT NULL THEN
+    RETURN existing_id;
+  END IF;
+
+  INSERT INTO public.teams (
+    user_id, name, sport_id, age_group, gender, skill_level, listing_status, created_by,
+    season, season_year, status, active
+  ) VALUES (
+    NULL, clean_name, viewing.sport_id, viewing.age_group, viewing.gender, NULL, 'unofficial', viewing.user_id,
+    viewing.season, viewing.season_year, 'Active', TRUE
+  )
+  RETURNING id INTO created_id;
+
+  RETURN created_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.backfill_name_only_games()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  cal RECORD;
+  viewing public.teams%ROWTYPE;
+  stub_id UUID;
+  filled INTEGER := 0;
+BEGIN
+  FOR cal IN
+    SELECT * FROM public.team_games
+    WHERE event_type = 'game'
+      AND opponent_team_id IS NULL
+      AND opponent_name IS NOT NULL
+      AND length(btrim(opponent_name)) > 0
+  LOOP
+    SELECT * INTO viewing FROM public.teams WHERE id = cal.team_id;
+    IF NOT FOUND THEN
+      CONTINUE;
+    END IF;
+
+    SELECT t.id INTO stub_id
+    FROM public.teams t
+    WHERE t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+      AND t.season IS NOT DISTINCT FROM viewing.season
+      AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+      AND t.age_group IS NOT DISTINCT FROM viewing.age_group
+      AND t.gender IS NOT DISTINCT FROM viewing.gender
+      AND public.normalize_team_name(t.name) = public.normalize_team_name(cal.opponent_name)
+      AND t.listing_status = 'unofficial'
+      AND t.active = TRUE
+    ORDER BY t.created_at
+    LIMIT 1;
+
+    IF stub_id IS NULL THEN
+      INSERT INTO public.teams (
+        user_id, name, sport_id, age_group, gender, skill_level, listing_status, created_by,
+        season, season_year, status, active
+      ) VALUES (
+        NULL, btrim(cal.opponent_name), viewing.sport_id, viewing.age_group, viewing.gender, NULL, 'unofficial', viewing.user_id,
+        viewing.season, viewing.season_year, 'Active', TRUE
+      )
+      RETURNING id INTO stub_id;
+    END IF;
+
+    UPDATE public.team_games SET opponent_team_id = stub_id WHERE id = cal.id;
+    PERFORM public.match_calendar_game(cal.id);
+    filled := filled + 1;
+  END LOOP;
+
+  RETURN filled;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.lookup_opponents(UUID, TEXT, BOOLEAN, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.lookup_opponents(UUID, TEXT, BOOLEAN, BOOLEAN) TO authenticated;
+
+DROP FUNCTION IF EXISTS public.lookup_tournament_team(UUID, TEXT);
+CREATE FUNCTION public.lookup_tournament_team(
+  p_tournament_id UUID,
+  p_query TEXT
+)
+RETURNS TABLE (
+  team_id UUID,
+  team_name TEXT,
+  team_join_code TEXT,
+  team_age_group TEXT,
+  team_skill_level TEXT,
+  team_city TEXT,
+  team_state TEXT,
+  team_gender TEXT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  event_row public.tournaments%ROWTYPE;
+  query_text TEXT := btrim(COALESCE(p_query, ''));
+BEGIN
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can look up a team.';
+  END IF;
+  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
+  IF query_text = '' THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT t.id, t.name::TEXT, t.join_code::TEXT, t.age_group::TEXT, t.skill_level::TEXT, t.city::TEXT, t.state::TEXT, t.gender::TEXT
+  FROM public.teams t
+  WHERE t.active = TRUE
+    AND t.listing_status = 'official'
+    AND (event_row.sport_id IS NULL OR t.sport_id = event_row.sport_id)
+    AND (t.join_code = upper(query_text) OR t.name ILIKE '%' || query_text || '%')
+  ORDER BY CASE WHEN t.join_code = upper(query_text) THEN 0 ELSE 1 END, t.name
+  LIMIT 20;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.lookup_tournament_team(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.lookup_tournament_team(UUID, TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.register_tournament_team(
+  p_tournament_id UUID,
+  p_team_id UUID,
+  p_age_group TEXT
+)
+RETURNS public.tournament_registrations
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  event_row public.tournaments%ROWTYPE;
+  team_row public.teams%ROWTYPE;
+  saved public.tournament_registrations%ROWTYPE;
+  age_text TEXT := btrim(COALESCE(p_age_group, ''));
+  was_registered BOOLEAN := FALSE;
+  gender_text TEXT;
+BEGIN
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can register a team.';
+  END IF;
+  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND OR event_row.event_kind <> 'tournament' THEN
+    RAISE EXCEPTION 'Teams register for a tournament.';
+  END IF;
+  IF age_text = '' THEN
+    RAISE EXCEPTION 'Choose an age group.';
+  END IF;
+  SELECT * INTO team_row FROM public.teams WHERE id = p_team_id AND active = TRUE AND listing_status = 'official';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Choose an official team.';
+  END IF;
+  IF event_row.sport_id IS NOT NULL AND team_row.sport_id IS DISTINCT FROM event_row.sport_id THEN
+    RAISE EXCEPTION 'That team plays a different sport.';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.tournament_registrations
+    WHERE tournament_id = p_tournament_id AND team_id = p_team_id AND status = 'registered'
+  ) INTO was_registered;
+
+  INSERT INTO public.tournament_registrations (tournament_id, team_id, age_group, division_id, status, updated_at)
+  VALUES (p_tournament_id, p_team_id, age_text, NULL, 'registered', NOW())
+  ON CONFLICT (tournament_id, team_id) DO UPDATE
+    SET age_group = EXCLUDED.age_group,
+        division_id = CASE
+          WHEN public.tournament_registrations.status = 'withdrawn' THEN NULL
+          ELSE public.tournament_registrations.division_id
+        END,
+        status = 'registered',
+        updated_at = NOW()
+  RETURNING * INTO saved;
+
+  PERFORM public.ensure_tournament_team_thread(p_tournament_id, p_team_id);
+  PERFORM public.follow_registered_tournament_team(p_tournament_id, p_team_id);
+
+  gender_text := public.gender_post_label(team_row.gender);
+
+  IF NOT was_registered THEN
+    INSERT INTO public.feed_posts (
+      owner_kind, owner_id, author_id, author_role, post_kind, body,
+      audience_players, audience_guardians, audience_staff, is_public, promotion_status
+    ) VALUES (
+      'tournament', p_tournament_id, auth.uid(), 'staff', 'feed',
+      public.feed_team_tag(team_row.id, team_row.name) || ' is registered for ' || age_text
+        || CASE WHEN gender_text IS NULL THEN '' ELSE ' (' || gender_text || ')' END
+        || '.'
+        || E'\n[View tournament](/tournaments/' || p_tournament_id::TEXT || ')',
+      FALSE, FALSE, TRUE, TRUE, 'approved'
+    );
+  END IF;
+
+  RETURN saved;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN);
+
+CREATE OR REPLACE FUNCTION public.save_mapped_game(
+  p_team_id UUID,
+  p_team_game_id UUID DEFAULT NULL,
+  p_date DATE DEFAULT NULL,
+  p_time TIME DEFAULT NULL,
+  p_opponent_team_id UUID DEFAULT NULL,
+  p_create_unofficial BOOLEAN DEFAULT FALSE,
+  p_opponent_name TEXT DEFAULT NULL,
+  p_contact_email TEXT DEFAULT NULL,
+  p_home_or_away TEXT DEFAULT 'home',
+  p_duration_minutes INTEGER DEFAULT 60,
+  p_location TEXT DEFAULT NULL,
+  p_notes TEXT DEFAULT NULL,
+  p_outcome TEXT DEFAULT NULL,
+  p_team_score INTEGER DEFAULT NULL,
+  p_opponent_score INTEGER DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  viewing public.teams%ROWTYPE;
+  opponent public.teams%ROWTYPE;
+  opponent_id UUID := p_opponent_team_id;
+  saved public.team_games%ROWTYPE;
+  previous_game_id UUID;
+  invite_token UUID;
+  email_text TEXT := lower(btrim(COALESCE(p_contact_email, '')));
+  home_side TEXT := CASE WHEN p_home_or_away = 'away' THEN 'away' ELSE 'home' END;
+  outcome_text TEXT := NULLIF(btrim(COALESCE(p_outcome, '')), '');
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to save a game';
+  END IF;
+  IF NOT public.is_team_staff(p_team_id) THEN
+    RAISE EXCEPTION 'Only team staff can save a game';
+  END IF;
+  IF p_date IS NULL THEN
+    RAISE EXCEPTION 'Event date is required';
+  END IF;
+  IF p_duration_minutes IS NULL OR p_duration_minutes < 1 OR p_duration_minutes > 720 THEN
+    RAISE EXCEPTION 'Duration must be between 1 and 720 minutes';
+  END IF;
+  IF outcome_text IS NOT NULL AND outcome_text NOT IN ('win', 'loss', 'tie') THEN
+    RAISE EXCEPTION 'Outcome must be win, loss, or tie';
+  END IF;
+
+  SELECT * INTO viewing FROM public.teams WHERE id = p_team_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Team not found';
+  END IF;
+
+  IF p_team_game_id IS NOT NULL THEN
+    SELECT * INTO saved FROM public.team_games WHERE id = p_team_game_id AND team_id = p_team_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Scheduled game not found';
+    END IF;
+    previous_game_id := saved.game_id;
+    IF saved.tournament_event_id IS NOT NULL THEN
+      IF outcome_text IS NULL AND p_team_score IS NOT NULL AND p_opponent_score IS NOT NULL THEN
+        outcome_text := CASE
+          WHEN p_team_score > p_opponent_score THEN 'win'
+          WHEN p_team_score < p_opponent_score THEN 'loss'
+          ELSE 'tie'
+        END;
+      END IF;
+      UPDATE public.team_games
+      SET notes = NULLIF(btrim(COALESCE(p_notes, '')), ''),
+          outcome = outcome_text,
+          team_score = p_team_score,
+          opponent_score = p_opponent_score,
+          updated_at = NOW()
+      WHERE id = saved.id
+      RETURNING * INTO saved;
+      PERFORM public.apply_tournament_official_result(saved.tournament_event_id);
+      SELECT * INTO saved FROM public.team_games WHERE id = saved.id;
+      RETURN jsonb_build_object(
+        'game', to_jsonb(saved),
+        'invite_token', NULL,
+        'opponent_team_id', saved.opponent_team_id,
+        'opponent_listing_status', 'official'
+      );
+    END IF;
+    IF opponent_id IS NULL AND NOT COALESCE(p_create_unofficial, FALSE) THEN
+      opponent_id := saved.opponent_team_id;
+    END IF;
+  END IF;
+
+  IF opponent_id IS NULL AND COALESCE(p_create_unofficial, FALSE) THEN
+    opponent_id := public.find_or_create_unofficial_opponent(p_team_id, p_opponent_name);
+  END IF;
+
+  IF opponent_id IS NULL AND NULLIF(btrim(COALESCE(p_opponent_name, '')), '') IS NOT NULL THEN
+    SELECT t.id INTO opponent_id
+    FROM public.teams t
+    WHERE t.active = TRUE
+      AND t.sport_id IS NOT DISTINCT FROM viewing.sport_id
+      AND t.season IS NOT DISTINCT FROM viewing.season
+      AND t.season_year IS NOT DISTINCT FROM viewing.season_year
+      AND t.age_group IS NOT DISTINCT FROM viewing.age_group
+      AND public.mapped_team_gender(t.gender) IS NOT DISTINCT FROM public.mapped_team_gender(viewing.gender)
+      AND public.normalize_team_name(t.name) = public.normalize_team_name(p_opponent_name)
+    ORDER BY CASE WHEN t.listing_status = 'official' THEN 0 ELSE 1 END
+    LIMIT 1;
+  END IF;
+
+  IF opponent_id IS NULL THEN
+    RAISE EXCEPTION 'Choose an opponent or create a team';
+  END IF;
+  IF opponent_id = p_team_id THEN
+    RAISE EXCEPTION 'A team cannot play itself';
+  END IF;
+
+  SELECT * INTO opponent FROM public.teams WHERE id = opponent_id AND active = TRUE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Opponent team not found';
+  END IF;
+  IF opponent.sport_id IS DISTINCT FROM viewing.sport_id
+     OR opponent.season IS DISTINCT FROM viewing.season
+     OR opponent.season_year IS DISTINCT FROM viewing.season_year THEN
+    RAISE EXCEPTION 'Opponent must share this team''s sport and season';
+  END IF;
+
+  IF outcome_text IS NULL AND p_team_score IS NOT NULL AND p_opponent_score IS NOT NULL THEN
+    outcome_text := CASE
+      WHEN p_team_score > p_opponent_score THEN 'win'
+      WHEN p_team_score < p_opponent_score THEN 'loss'
+      ELSE 'tie'
+    END;
+  END IF;
+
+  IF p_team_game_id IS NULL THEN
+    INSERT INTO public.team_games (
+      team_id, date, time, event_type, opponent_name, opponent_team_id,
+      location, notes, home_or_away, duration_minutes, outcome, team_score, opponent_score
+    ) VALUES (
+      p_team_id, p_date, p_time, 'game', opponent.name, opponent.id,
+      NULLIF(btrim(COALESCE(p_location, '')), ''),
+      NULLIF(btrim(COALESCE(p_notes, '')), ''),
+      home_side, p_duration_minutes, outcome_text, p_team_score, p_opponent_score
+    )
+    RETURNING * INTO saved;
+  ELSE
+    UPDATE public.team_games
+    SET date = p_date,
+        time = p_time,
+        event_type = 'game',
+        opponent_name = opponent.name,
+        opponent_team_id = opponent.id,
+        location = NULLIF(btrim(COALESCE(p_location, '')), ''),
+        notes = NULLIF(btrim(COALESCE(p_notes, '')), ''),
+        home_or_away = home_side,
+        duration_minutes = p_duration_minutes,
+        outcome = outcome_text,
+        team_score = p_team_score,
+        opponent_score = p_opponent_score,
+        game_id = NULL,
+        updated_at = NOW()
+    WHERE id = p_team_game_id
+    RETURNING * INTO saved;
+  END IF;
+
+  PERFORM public.match_calendar_game(saved.id);
+  SELECT * INTO saved FROM public.team_games WHERE id = saved.id;
+
+  IF previous_game_id IS NOT NULL AND previous_game_id IS DISTINCT FROM saved.game_id THEN
+    PERFORM public.sync_shared_game_result(previous_game_id);
+  END IF;
+
+  IF email_text <> '' AND opponent.listing_status = 'unofficial' THEN
+    UPDATE public.opponent_invites
+    SET status = 'cancelled'
+    WHERE team_id = opponent.id
+      AND status = 'pending'
+      AND lower(email) <> email_text;
+
+    SELECT token INTO invite_token
+    FROM public.opponent_invites
+    WHERE team_id = opponent.id
+      AND status = 'pending'
+      AND lower(email) = email_text
+    LIMIT 1;
+
+    IF invite_token IS NULL THEN
+      INSERT INTO public.opponent_invites (
+        team_id, email, invited_by, scheduling_team_id, game_id, status
+      ) VALUES (
+        opponent.id, email_text, auth.uid(), p_team_id, saved.game_id, 'pending'
+      )
+      RETURNING token INTO invite_token;
+    ELSE
+      UPDATE public.opponent_invites
+      SET game_id = COALESCE(saved.game_id, game_id),
+          scheduling_team_id = COALESCE(scheduling_team_id, p_team_id)
+      WHERE token = invite_token;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'game', to_jsonb(saved),
+    'invite_token', invite_token,
+    'opponent_team_id', opponent.id,
+    'opponent_listing_status', opponent.listing_status
+  );
+END;
+$$;
+
+
+CREATE OR REPLACE FUNCTION public.resolve_unofficial_team(
+  p_stub_id UUID,
+  p_target_id UUID,
+  p_name TEXT,
+  p_sport_id UUID,
+  p_age_group TEXT,
+  p_skill_level TEXT,
+  p_phone TEXT,
+  p_city TEXT,
+  p_state TEXT,
+  p_zip TEXT,
+  p_home_venue TEXT,
+  p_venue_address TEXT DEFAULT NULL,
+  p_description TEXT DEFAULT NULL,
+  p_season TEXT DEFAULT NULL,
+  p_season_year INTEGER DEFAULT NULL,
+  p_sport_details JSONB DEFAULT '{}'::jsonb,
+  p_requires_guardian BOOLEAN DEFAULT TRUE,
+  p_gender TEXT DEFAULT NULL
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  stub public.teams%ROWTYPE;
+  target public.teams%ROWTYPE;
+  surviving UUID;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_team_manager(p_stub_id) THEN
+    RAISE EXCEPTION 'Only a manager of the unofficial team can resolve it';
+  END IF;
+
+  SELECT * INTO stub FROM public.teams WHERE id = p_stub_id;
+  IF NOT FOUND OR stub.listing_status <> 'unofficial' OR stub.active IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'Unofficial team not found';
+  END IF;
+
+  IF NULLIF(btrim(COALESCE(p_name, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_skill_level, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_phone, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_city, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_state, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_zip, '')), '') IS NULL
+     OR NULLIF(btrim(COALESCE(p_home_venue, '')), '') IS NULL THEN
+    RAISE EXCEPTION 'Fill the official team fields before resolving';
+  END IF;
+
+  IF p_target_id IS NULL OR p_target_id = p_stub_id THEN
+    UPDATE public.teams
+    SET name = btrim(p_name),
+        sport_id = COALESCE(p_sport_id, stub.sport_id),
+        age_group = COALESCE(NULLIF(btrim(p_age_group), ''), stub.age_group),
+        gender = COALESCE(NULLIF(btrim(p_gender), ''), stub.gender),
+        skill_level = btrim(p_skill_level),
+        phone = btrim(p_phone),
+        city = btrim(p_city),
+        state = btrim(p_state),
+        zip = btrim(p_zip),
+        home_venue = btrim(p_home_venue),
+        venue_address = NULLIF(btrim(COALESCE(p_venue_address, '')), ''),
+        description = NULLIF(btrim(COALESCE(p_description, '')), ''),
+        season = COALESCE(NULLIF(btrim(p_season), ''), stub.season),
+        season_year = COALESCE(p_season_year, stub.season_year),
+        sport_details = COALESCE(p_sport_details, '{}'::jsonb),
+        requires_guardian = COALESCE(p_requires_guardian, TRUE),
+        requires_guardian_confirmed = TRUE,
+        user_id = COALESCE(user_id, auth.uid()),
+        listing_status = 'official',
+        status = 'Active',
+        active = TRUE
+    WHERE id = p_stub_id;
+    surviving := p_stub_id;
+  ELSE
+    SELECT * INTO target FROM public.teams WHERE id = p_target_id;
+    IF NOT FOUND OR target.listing_status <> 'official' OR NOT public.is_team_manager(p_target_id) THEN
+      RAISE EXCEPTION 'Match this unofficial team to an official team you manage';
+    END IF;
+    IF target.sport_id IS DISTINCT FROM stub.sport_id
+       OR target.season IS DISTINCT FROM stub.season
+       OR target.season_year IS DISTINCT FROM stub.season_year THEN
+      RAISE EXCEPTION 'The official team must share this sport and season';
+    END IF;
+
+    UPDATE public.teams
+    SET name = btrim(p_name),
+        sport_id = COALESCE(p_sport_id, target.sport_id),
+        age_group = COALESCE(NULLIF(btrim(p_age_group), ''), target.age_group),
+        gender = COALESCE(NULLIF(btrim(p_gender), ''), target.gender),
+        skill_level = btrim(p_skill_level),
+        phone = btrim(p_phone),
+        city = btrim(p_city),
+        state = btrim(p_state),
+        zip = btrim(p_zip),
+        home_venue = btrim(p_home_venue),
+        venue_address = NULLIF(btrim(COALESCE(p_venue_address, '')), ''),
+        description = NULLIF(btrim(COALESCE(p_description, '')), ''),
+        season = COALESCE(NULLIF(btrim(p_season), ''), target.season),
+        season_year = COALESCE(p_season_year, target.season_year),
+        sport_details = COALESCE(p_sport_details, target.sport_details),
+        requires_guardian = COALESCE(p_requires_guardian, target.requires_guardian),
+        requires_guardian_confirmed = TRUE
+    WHERE id = p_target_id;
+
+    PERFORM public.rewrite_team_reference(p_stub_id, p_target_id);
+
+    INSERT INTO public.team_staff (team_id, user_id, role)
+    SELECT p_target_id, ts.user_id, ts.role
+    FROM public.team_staff ts
+    WHERE ts.team_id = p_stub_id
+    ON CONFLICT (team_id, user_id) DO NOTHING;
+
+    UPDATE public.teams
+    SET active = FALSE,
+        status = 'Inactive',
+        listing_status = 'unofficial',
+        follower_rank = NULL
+    WHERE id = p_stub_id;
+
+    surviving := p_target_id;
+  END IF;
+
+  UPDATE public.team_games tg
+  SET opponent_name = official.name
+  FROM public.teams official
+  WHERE official.id = surviving
+    AND tg.opponent_team_id = surviving;
+
+  PERFORM public.ensure_resolved_team_calendar_rows(surviving);
+  PERFORM public.rematch_games_for_team(surviving);
+  RETURN surviving;
+END;
+$$;
+
+
+
+REVOKE ALL ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN, TEXT) TO authenticated;
+
+UPDATE public.feed_posts post
+SET body = public.feed_team_tag(team.id, team.name)
+  || ' is registered for '
+  || COALESCE(registration.age_group, 'the tournament')
+  || CASE
+       WHEN public.gender_post_label(team.gender) IS NULL THEN ''
+       ELSE ' (' || public.gender_post_label(team.gender) || ')'
+     END
+  || '.'
+  || E'\n[View tournament](/tournaments/' || post.owner_id::TEXT || ')',
+    updated_at = NOW()
+FROM public.tournament_registrations registration
+JOIN public.teams team ON team.id = registration.team_id
+WHERE post.owner_kind = 'tournament'
+  AND post.owner_id = registration.tournament_id
+  AND post.post_kind = 'feed'
+  AND post.parent_id IS NULL
+  AND post.body LIKE '% is registered for %'
+  AND (
+    post.body LIKE team.name || ' is registered for %'
+    OR post.body LIKE public.feed_team_tag(team.id, team.name) || ' is registered for %'
+  );
+
