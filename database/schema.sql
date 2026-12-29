@@ -14176,3 +14176,24 @@ CREATE INDEX IF NOT EXISTS idx_teams_rating_rank
   WHERE active = TRUE AND status = 'Active' AND listing_status = 'official' AND follower_rank IS NOT NULL;
 
 SELECT public.refresh_all_team_follower_ranks();
+
+-- Ranked team counts for each age and mapped gender group of a sport.
+CREATE OR REPLACE FUNCTION public.ranking_groups(p_sport_id UUID)
+RETURNS TABLE (age_group TEXT, gender TEXT, team_count INTEGER)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  SELECT t.age_group::TEXT, public.mapped_team_gender(t.gender), COUNT(*)::INTEGER
+  FROM public.teams t
+  WHERE t.sport_id = p_sport_id
+    AND t.active = TRUE
+    AND t.status = 'Active'
+    AND t.listing_status = 'official'
+    AND t.follower_rank IS NOT NULL
+  GROUP BY 1, 2;
+$$;
+
+REVOKE ALL ON FUNCTION public.ranking_groups(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.ranking_groups(UUID) TO anon, authenticated;

@@ -27,6 +27,7 @@ const RANKING_TEAM_SELECT = `
 `
 
 export const useRankingsStore = defineStore('rankings', () => {
+  const browseGroups = ref([])
   const browseTeams = ref([])
   const browseTotal = ref(0)
   const ownRanking = ref(null)
@@ -37,7 +38,37 @@ export const useRankingsStore = defineStore('rankings', () => {
   let reloadHandler = null
   let browseRequest = 0
 
-  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', gender = '', skillLevel = '', teamName = '', quiet = false } = {}) => {
+  const loadBrowseGroups = async ({ sportId = '', quiet = false } = {}) => {
+    const request = ++browseRequest
+    if (!quiet) loading.value = true
+    error.value = null
+    browseTeams.value = []
+    browseTotal.value = 0
+
+    try {
+      if (!sportId) {
+        browseGroups.value = []
+        return { data: [], error: null }
+      }
+      const { data, error: queryError } = await supabase.rpc('ranking_groups', { p_sport_id: sportId })
+      if (request !== browseRequest) return { data: browseGroups.value, error: null }
+      if (queryError) throw queryError
+      browseGroups.value = data || []
+      return { data: browseGroups.value, error: null }
+    } catch (loadError) {
+      if (request !== browseRequest) return { data: browseGroups.value, error: null }
+      console.error('Error loading ranking groups:', loadError)
+      error.value = loadError
+      browseGroups.value = []
+      return { data: [], error: loadError }
+    } finally {
+      if (request === browseRequest) loading.value = false
+    }
+  }
+
+  // With an age group and gender, lists that group's ranked teams.
+  // Without them, searches every group of the sport by team name.
+  const loadBrowseTeams = async ({ sportId = '', ageGroup = '', gender = '', teamName = '', quiet = false } = {}) => {
     const request = ++browseRequest
     if (!quiet) loading.value = true
     error.value = null
@@ -50,31 +81,19 @@ export const useRankingsStore = defineStore('rankings', () => {
         .eq('active', true)
         .eq('listing_status', 'official')
         .not('follower_rank', 'is', null)
+        .eq('sport_id', sportId)
 
-      if (sportId) {
-        query = query.eq('sport_id', sportId)
-      }
-      if (ageGroup) {
-        query = query.eq('age_group', ageGroup)
-      }
       const mappedGenders = storedGendersForMapped(gender)
-      if (mappedGenders) {
-        query = query.in('gender', mappedGenders)
-      }
-      if (skillLevel) {
-        query = query.eq('skill_level', skillLevel)
-      }
-      const nameTerm = String(teamName || '').trim()
-      if (nameTerm) {
-        query = query.ilike('name', `%${nameTerm}%`)
-      }
-
-      if (ageGroup && gender) {
+      if (ageGroup && mappedGenders) {
         query = query
+          .eq('age_group', ageGroup)
+          .in('gender', mappedGenders)
           .order('follower_rank', { ascending: true })
           .order('name', { ascending: true })
       } else {
+        const nameTerm = String(teamName || '').trim()
         query = query
+          .ilike('name', `%${nameTerm}%`)
           .order('rating', { ascending: false })
           .order('follower_count', { ascending: false })
           .order('name', { ascending: true })
@@ -95,7 +114,7 @@ export const useRankingsStore = defineStore('rankings', () => {
       browseTotal.value = 0
       return { data: [], error: loadError }
     } finally {
-      if (!quiet && request === browseRequest) loading.value = false
+      if (request === browseRequest) loading.value = false
     }
   }
 
@@ -152,6 +171,8 @@ export const useRankingsStore = defineStore('rankings', () => {
   }
 
   const clearRankings = () => {
+    browseRequest += 1
+    browseGroups.value = []
     browseTeams.value = []
     browseTotal.value = 0
     ownRanking.value = null
@@ -160,11 +181,13 @@ export const useRankingsStore = defineStore('rankings', () => {
   }
 
   return {
+    browseGroups,
     browseTeams,
     browseTotal,
     ownRanking,
     loading,
     error,
+    loadBrowseGroups,
     loadBrowseTeams,
     loadOwnRanking,
     subscribeToRankingUpdates,
