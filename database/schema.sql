@@ -8006,7 +8006,7 @@ BEGIN
       SELECT staff.user_id,
              'inquiry',
              'Staff inquiry for ' || COALESCE(team_name, 'your team'),
-             left(post.body, 140),
+             left(public.feed_body_plain(post.body), 140),
              post.owner_id,
              jsonb_build_object(
                'post_id', post.id,
@@ -8024,7 +8024,7 @@ BEGIN
       SELECT staff.user_id,
              'inquiry',
              'Staff inquiry for ' || COALESCE(tournament_name, 'your tournament'),
-             left(post.body, 140),
+             left(public.feed_body_plain(post.body), 140),
              post.owner_id,
              jsonb_build_object(
                'post_id', post.id,
@@ -8046,7 +8046,7 @@ BEGIN
     SELECT DISTINCT follows.user_id,
            'feed',
            COALESCE(tournament_name, 'A tournament') || ' posted',
-           left(post.body, 140),
+           left(public.feed_body_plain(post.body), 140),
            post.owner_id,
            jsonb_build_object(
              'post_id', post.id,
@@ -8070,7 +8070,7 @@ BEGIN
            WHEN post.promotion_status = 'pending' THEN 'Promotion requested on ' || COALESCE(team_name, 'your team')
            ELSE COALESCE(team_name, 'A team') || ' posted'
          END,
-         left(post.body, 140),
+         left(public.feed_body_plain(post.body), 140),
          post.owner_id,
          jsonb_build_object(
            'post_id', post.id,
@@ -8107,7 +8107,7 @@ BEGIN
     SELECT follows.user_id,
            'feed',
            COALESCE(team_name, 'A team') || ' posted',
-           left(post.body, 140),
+           left(public.feed_body_plain(post.body), 140),
            post.owner_id,
            jsonb_build_object(
              'post_id', post.id,
@@ -8148,6 +8148,9 @@ BEGIN
   END IF;
   IF cleaned = '' THEN
     RAISE EXCEPTION 'Write a post first.';
+  END IF;
+  IF public.feed_body_has_team_tag(cleaned) THEN
+    RAISE EXCEPTION 'You cannot tag teams in a post.';
   END IF;
   IF length(cleaned) > 2000 THEN
     RAISE EXCEPTION 'Posts can be up to 2000 characters.';
@@ -8215,6 +8218,9 @@ BEGIN
   END IF;
   IF cleaned = '' THEN
     RAISE EXCEPTION 'Write a post first.';
+  END IF;
+  IF public.feed_body_has_team_tag(cleaned) THEN
+    RAISE EXCEPTION 'You cannot tag teams in a post.';
   END IF;
 
   IF post.parent_id IS NOT NULL OR post.owner_kind = 'tournament' OR post.post_kind = 'inquiry' THEN
@@ -8369,7 +8375,7 @@ BEGIN
       post.author_id,
       'promotion_result',
       CASE WHEN approve THEN 'Your post is public' ELSE 'Your promotion was declined' END,
-      COALESCE(team_name, 'Your team') || ': ' || left(post.body, 120),
+      COALESCE(team_name, 'Your team') || ': ' || left(public.feed_body_plain(post.body), 120),
       post.owner_id,
       jsonb_build_object(
         'post_id', post.id,
@@ -8438,6 +8444,9 @@ BEGIN
   IF cleaned = '' THEN
     RAISE EXCEPTION 'Write a post first.';
   END IF;
+  IF public.feed_body_has_team_tag(cleaned) THEN
+    RAISE EXCEPTION 'You cannot tag teams in a post.';
+  END IF;
   IF length(cleaned) > 2000 THEN
     RAISE EXCEPTION 'Posts can be up to 2000 characters.';
   END IF;
@@ -8477,6 +8486,9 @@ BEGIN
   END IF;
   IF cleaned = '' THEN
     RAISE EXCEPTION 'Write a post first.';
+  END IF;
+  IF public.feed_body_has_team_tag(cleaned) THEN
+    RAISE EXCEPTION 'You cannot tag teams in a post.';
   END IF;
   IF length(cleaned) > 2000 THEN
     RAISE EXCEPTION 'Posts can be up to 2000 characters.';
@@ -8556,7 +8568,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8569,7 +8582,8 @@ AS $$
     post.owner_id,
     post.author_id,
     CASE
-      WHEN post.team_game_id IS NOT NULL AND post.owner_kind = 'team' THEN COALESCE((SELECT name FROM public.teams WHERE id = post.owner_id), 'TeamTango user')
+      WHEN post.team_game_id IS NOT NULL AND post.owner_kind = 'team' AND post.author_id IS NULL
+        THEN COALESCE((SELECT name FROM public.teams WHERE id = post.owner_id), 'TeamTango user')
       ELSE COALESCE(public.user_display_name(post.author_id), 'TeamTango user')
     END,
     post.author_role::TEXT,
@@ -8615,7 +8629,8 @@ AS $$
       SELECT 1 FROM public.feed_reactions r
       WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart'
     ),
-    post.team_game_id;
+    post.team_game_id,
+    public.user_avatar_url(post.author_id);
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_team_feed(team_uuid UUID)
@@ -8647,7 +8662,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8694,7 +8710,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8742,7 +8759,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8790,7 +8808,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8839,7 +8858,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8887,7 +8907,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -8927,6 +8948,9 @@ BEGIN
   END IF;
   IF cleaned = '' THEN
     RAISE EXCEPTION 'Write a reply first.';
+  END IF;
+  IF public.feed_body_has_team_tag(cleaned) THEN
+    RAISE EXCEPTION 'You cannot tag teams in a post.';
   END IF;
   IF length(cleaned) > 2000 THEN
     RAISE EXCEPTION 'Replies can be up to 2000 characters.';
@@ -9174,7 +9198,9 @@ BEGIN
         'my_reaction_down', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'down'),
         'my_reaction_heart', EXISTS (SELECT 1 FROM public.feed_reactions r WHERE r.post_id = post.id AND r.user_id = auth.uid() AND r.emoji = 'heart'),
         'reply_count', (SELECT COUNT(*) FROM public.feed_posts reply WHERE reply.parent_id = post.id),
-        'author_id', post.author_id
+        'author_id', post.author_id,
+        'author_avatar_url', public.user_avatar_url(post.author_id),
+        'owner_avatar_url', CASE WHEN post.owner_kind = 'team' THEN teams.logo_url ELSE NULL END
       ) AS payload
     FROM public.feed_posts post
     LEFT JOIN public.teams ON post.owner_kind = 'team' AND teams.id = post.owner_id
@@ -9993,6 +10019,86 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.feed_team_tag(p_team_id UUID, p_name TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_team_id IS NULL THEN COALESCE(NULLIF(btrim(p_name), ''), 'A team')
+    ELSE '{{team:' || p_team_id::TEXT || '|'
+      || replace(replace(COALESCE(NULLIF(btrim(p_name), ''), 'A team'), '|', '/'), '}', '')
+      || '}}'
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.feed_body_has_team_tag(p_body TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT COALESCE(p_body, '') ~ '\{\{team:[0-9a-fA-F-]{36}\|';
+$$;
+
+CREATE OR REPLACE FUNCTION public.feed_body_plain(p_body TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  next_body TEXT := COALESCE(p_body, '');
+  previous TEXT;
+BEGIN
+  LOOP
+    previous := next_body;
+    next_body := regexp_replace(
+      next_body,
+      '\{\{team:[0-9a-fA-F-]{36}\|([^}]*)\}\}',
+      '\1',
+      'g'
+    );
+    EXIT WHEN next_body = previous;
+  END LOOP;
+  RETURN next_body;
+END;
+$$;
+
+-- Tag a team name only in the plain stretches of a post body, never inside an existing tag.
+CREATE OR REPLACE FUNCTION public.feed_body_tag_name(p_body TEXT, p_team_id UUID, p_name TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  source TEXT := COALESCE(p_body, '');
+  result TEXT := '';
+  tag_match TEXT;
+  plain TEXT;
+  tag TEXT;
+  match_at INTEGER;
+BEGIN
+  IF p_team_id IS NULL OR COALESCE(btrim(p_name), '') = '' THEN
+    RETURN source;
+  END IF;
+  tag := public.feed_team_tag(p_team_id, p_name);
+  LOOP
+    tag_match := substring(source FROM '\{\{team:[0-9a-fA-F-]{36}\|[^}]*\}\}');
+    IF tag_match IS NULL THEN
+      RETURN result || replace(source, p_name, tag);
+    END IF;
+    match_at := strpos(source, tag_match);
+    plain := substr(source, 1, match_at - 1);
+    result := result || replace(plain, p_name, tag) || tag_match;
+    source := substr(source, match_at + length(tag_match));
+  END LOOP;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.feed_team_tag(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.feed_body_has_team_tag(TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.feed_body_plain(TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.feed_body_tag_name(TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.format_outcome_post_body(p_team_game_id UUID)
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -10036,7 +10142,9 @@ BEGIN
     score_text := cal.team_score::TEXT || '-' || cal.opponent_score::TEXT;
   END IF;
 
-  body := team_name || ' ' || result_word || ' vs ' || COALESCE(NULLIF(btrim(cal.opponent_name), ''), 'Opponent');
+  body := public.feed_team_tag(cal.team_id, team_name)
+    || ' ' || result_word || ' vs '
+    || public.feed_team_tag(cal.opponent_team_id, COALESCE(NULLIF(btrim(cal.opponent_name), ''), 'Opponent'));
   IF score_text IS NOT NULL THEN
     body := body || '. ' || score_text;
   END IF;
@@ -10088,6 +10196,7 @@ BEGIN
   IF FOUND THEN
     UPDATE public.feed_posts
     SET body = next_body,
+        author_id = COALESCE(existing.author_id, auth.uid()),
         is_public = TRUE,
         audience_players = TRUE,
         audience_guardians = TRUE,
@@ -10102,7 +10211,7 @@ BEGIN
     audience_players, audience_guardians, audience_staff, is_public, promotion_status,
     team_game_id, created_at, updated_at
   ) VALUES (
-    'team', cal.team_id, NULL, 'staff', 'feed', next_body,
+    'team', cal.team_id, auth.uid(), 'staff', 'feed', next_body,
     TRUE, TRUE, TRUE, TRUE, 'none',
     cal.id, COALESCE(cal.updated_at, cal.created_at, NOW()), NOW()
   );
@@ -10784,7 +10893,7 @@ BEGIN
       audience_players, audience_guardians, audience_staff, is_public, promotion_status
     ) VALUES (
       'tournament', p_tournament_id, auth.uid(), 'staff', 'feed',
-      team_row.name || ' is registered for ' || age_text || '.'
+      public.feed_team_tag(team_row.id, team_row.name) || ' is registered for ' || age_text || '.'
         || E'\n[View tournament](/tournaments/' || p_tournament_id::TEXT || ')',
       FALSE, FALSE, TRUE, TRUE, 'approved'
     );
@@ -11509,9 +11618,12 @@ BEGIN
   SELECT name INTO home_name FROM public.teams WHERE id = event_row.home_team_id;
   SELECT name INTO away_name FROM public.teams WHERE id = event_row.away_team_id;
   result_word := CASE
-    WHEN p_home_score > p_away_score THEN home_name || ' win vs ' || away_name
-    WHEN p_home_score < p_away_score THEN away_name || ' win vs ' || home_name
-    ELSE home_name || ' tie vs ' || away_name
+    WHEN p_home_score > p_away_score THEN public.feed_team_tag(event_row.home_team_id, home_name)
+      || ' win vs ' || public.feed_team_tag(event_row.away_team_id, away_name)
+    WHEN p_home_score < p_away_score THEN public.feed_team_tag(event_row.away_team_id, away_name)
+      || ' win vs ' || public.feed_team_tag(event_row.home_team_id, home_name)
+    ELSE public.feed_team_tag(event_row.home_team_id, home_name)
+      || ' tie vs ' || public.feed_team_tag(event_row.away_team_id, away_name)
   END;
   body := 'Official: ' || result_word || '. ' || p_home_score::TEXT || '-' || p_away_score::TEXT
     || E'\n[View standings](/tournaments/' || event_row.tournament_id::TEXT || '/standings)';
@@ -12078,7 +12190,8 @@ RETURNS TABLE (
   my_reaction_up BOOLEAN,
   my_reaction_down BOOLEAN,
   my_reaction_heart BOOLEAN,
-  team_game_id UUID
+  team_game_id UUID,
+  author_avatar_url TEXT
 )
 LANGUAGE sql
 STABLE
@@ -12097,6 +12210,8 @@ AS $$
     AND public.can_select_feed_post(post.id)
   ORDER BY post.created_at DESC;
 $$;
+
+GRANT EXECUTE ON FUNCTION public.get_tournament_feed(UUID) TO authenticated;
 
 -- Existing tournament outcome posts used unofficial wording. Rewrite them as official
 -- results and add the standings link when it is missing.
@@ -12131,6 +12246,87 @@ WHERE post.owner_kind = 'tournament'
   AND post.post_kind = 'feed'
   AND post.parent_id IS NULL
   AND post.body LIKE 'Unofficial:%';
+
+-- Store team names in generated posts as tags so the feed can render the shared team link.
+UPDATE public.feed_posts post
+SET body = 'Official: '
+  || CASE
+    WHEN event.home_score > event.away_score THEN public.feed_team_tag(event.home_team_id, home_team.name)
+      || ' win vs ' || public.feed_team_tag(event.away_team_id, away_team.name)
+    WHEN event.home_score < event.away_score THEN public.feed_team_tag(event.away_team_id, away_team.name)
+      || ' win vs ' || public.feed_team_tag(event.home_team_id, home_team.name)
+    ELSE public.feed_team_tag(event.home_team_id, home_team.name)
+      || ' tie vs ' || public.feed_team_tag(event.away_team_id, away_team.name)
+  END
+  || '. ' || event.home_score::TEXT || '-' || event.away_score::TEXT
+  || E'\n[View standings](/tournaments/' || event.tournament_id::TEXT || '/standings)',
+    updated_at = NOW()
+FROM public.tournament_events event
+JOIN public.teams home_team ON home_team.id = event.home_team_id
+JOIN public.teams away_team ON away_team.id = event.away_team_id
+WHERE event.outcome_post_id = post.id
+  AND event.home_score IS NOT NULL
+  AND event.away_score IS NOT NULL
+  AND post.owner_kind = 'tournament';
+
+UPDATE public.feed_posts post
+SET body = public.feed_team_tag(team.id, team.name)
+  || ' is registered for '
+  || COALESCE(registration.age_group, 'the tournament')
+  || '.'
+  || E'\n[View tournament](/tournaments/' || post.owner_id::TEXT || ')',
+    updated_at = NOW()
+FROM public.tournament_registrations registration
+JOIN public.teams team ON team.id = registration.team_id
+WHERE post.owner_kind = 'tournament'
+  AND post.owner_id = registration.tournament_id
+  AND post.post_kind = 'feed'
+  AND post.parent_id IS NULL
+  AND post.body LIKE '% is registered for %'
+  AND (
+    post.body LIKE team.name || ' is registered for %'
+    OR post.body LIKE public.feed_team_tag(team.id, team.name) || ' is registered for %'
+  );
+
+-- Older tournament result posts can outlive the event row that created them.
+-- Unwrap tags, then tag registered team names from longest to shortest so a
+-- shorter name is not matched inside a longer one.
+DO $$
+DECLARE
+  post RECORD;
+  team RECORD;
+  next_body TEXT;
+BEGIN
+  FOR post IN
+    SELECT feed_posts.id, feed_posts.owner_id, feed_posts.body
+    FROM public.feed_posts
+    WHERE owner_kind = 'tournament'
+      AND post_kind = 'feed'
+      AND parent_id IS NULL
+      AND (
+        body LIKE 'Official:%'
+        OR body LIKE 'Unofficial:%'
+        OR body LIKE '% is registered for %'
+        OR body LIKE '%{{team:%'
+      )
+  LOOP
+    next_body := public.feed_body_plain(post.body);
+    FOR team IN
+      SELECT teams.id, teams.name
+      FROM public.tournament_registrations registration
+      JOIN public.teams ON teams.id = registration.team_id
+      WHERE registration.tournament_id = post.owner_id
+      ORDER BY length(teams.name) DESC, teams.name
+    LOOP
+      next_body := public.feed_body_tag_name(next_body, team.id, team.name);
+    END LOOP;
+    IF next_body IS DISTINCT FROM post.body THEN
+      UPDATE public.feed_posts
+      SET body = next_body, updated_at = NOW()
+      WHERE id = post.id;
+    END IF;
+  END LOOP;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.user_belongs_to_tournament(user_uuid UUID, tournament_uuid UUID)
 RETURNS BOOLEAN

@@ -15,6 +15,8 @@
       :post="post"
       :title="post.author_name"
       subtitle="Public"
+      :avatar-src="post.author_avatar_url || ''"
+      :avatar-name="post.author_name"
       :can-interact="true"
       :can-manage-comments="canPost"
       :editing="editingId === post.id"
@@ -54,11 +56,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, provide, reactive, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth.js'
 import { useFeedStore } from '../stores/feeds.js'
 import FeedThread from './FeedThread.vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
+import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
+import { feedBodyPlain } from '../utils/feedBody.js'
 
 const props = defineProps({
   tournamentId: { type: String, required: true },
@@ -70,6 +74,12 @@ const feedTitle = computed(() => (props.eventKind === 'training' ? 'Training fee
 
 const authStore = useAuthStore()
 const feedStore = useFeedStore()
+const { assignmentCrumbs, teamsCrumb } = usePageBreadcrumbs()
+provide('feedTeamLinkContext', reactive({
+  pageTeamId: null,
+  get backLabel() { return assignmentCrumbs.value[1]?.label || 'Tournament' },
+  ancestors: [teamsCrumb]
+}))
 const draft = ref('')
 const saving = ref(false)
 const editingId = ref(null)
@@ -81,7 +91,7 @@ const visiblePosts = computed(() => {
 
 const startEdit = (post) => {
   editingId.value = post.id
-  editDraft.value = post.body
+  editDraft.value = feedBodyPlain(post.body)
 }
 
 const saveEdit = async (post) => {

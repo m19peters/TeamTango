@@ -49,6 +49,9 @@
           :post="post"
           :title="outcomePostTitle(post, post.author_name)"
           :subtitle="outcomePostSubtitle(post, 'Public')"
+          :show-avatar="Boolean(post.author_id)"
+          :avatar-src="post.author_avatar_url || ''"
+          :avatar-name="post.author_id ? post.author_name : ''"
           :can-interact="authStore.isAuthenticated"
           testid="public-team-post"
           @changed="feedStore.loadPublicPosts(team.id)"
@@ -83,7 +86,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useFollowStore } from '../stores/follows.js'
@@ -123,6 +126,11 @@ const authStore = useAuthStore()
 const followStore = useFollowStore()
 const feedStore = useFeedStore()
 const publicPosts = computed(() => feedStore.publicPosts)
+provide('feedTeamLinkContext', {
+  pageTeamId: props.teamId,
+  backLabel: 'Team page',
+  ancestors: []
+})
 
 const loading = ref(true)
 const errorMessage = ref('')

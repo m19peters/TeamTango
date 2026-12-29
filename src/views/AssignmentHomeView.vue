@@ -208,7 +208,7 @@
             :data-feed-highlighted="promotionHighlighted(post.id) ? 'true' : undefined"
           >
             <p class="text-sm font-medium">{{ post.author_name }}</p>
-            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{{ post.body }}</p>
+            <p class="text-sm text-gray-700 dark:text-gray-200 whitespace-pre-wrap">{{ feedBodyPlain(post.body) }}</p>
             <div class="flex gap-2">
               <button type="button" class="btn btn-primary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, true)">Approve</button>
               <button type="button" class="btn btn-secondary text-sm" @click="feedStore.reviewPromotion(post.id, team.id, false)">Decline</button>
@@ -333,6 +333,7 @@ import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TournamentEditorModal from '../components/TournamentEditorModal.vue'
 import TeamFeed from '../components/TeamFeed.vue'
+import { feedBodyPlain } from '../utils/feedBody.js'
 import TeamFollowers from '../components/TeamFollowers.vue'
 import TournamentFeed from '../components/TournamentFeed.vue'
 import TournamentHomePanel from '../components/TournamentHomePanel.vue'
