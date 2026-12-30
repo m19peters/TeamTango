@@ -56,3 +56,26 @@ export const getCurrentUser = () => {
 export const signOut = () => {
   return supabase.auth.signOut()
 }
+
+// supabase.auth.signOut() leaves the stored session in place when the server
+// session is already gone, including with scope: 'local'. Clear it ourselves.
+export const clearPersistedSession = () => {
+  const key = supabase.auth.storageKey
+  if (!key) return
+  const stores = []
+  try {
+    if (globalThis.localStorage) stores.push(globalThis.localStorage)
+  } catch {
+    // Storage can throw when the browser blocks it.
+  }
+  try {
+    if (globalThis.sessionStorage) stores.push(globalThis.sessionStorage)
+  } catch {
+    // Same as localStorage.
+  }
+  for (const store of stores) {
+    store.removeItem(key)
+    store.removeItem(`${key}-code-verifier`)
+    store.removeItem(`${key}-user`)
+  }
+}

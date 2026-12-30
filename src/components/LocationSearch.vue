@@ -14,7 +14,15 @@
       @focus="onFocus"
       @keydown.escape="closeList"
     />
-    <p v-if="status" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ status }}</p>
+    <p v-if="status" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+      {{ status }}
+      <button
+        v-if="needsSignIn"
+        type="button"
+        class="ml-1 underline text-primary-700 dark:text-primary-300"
+        @click="goToSignIn"
+      >Sign in</button>
+    </p>
     <Teleport to="body">
       <ul
         v-if="open && suggestions.length"
@@ -35,7 +43,9 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '../config/supabase.js'
+import { useAuthStore } from '../stores/auth.js'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -44,11 +54,15 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:modelValue', 'place'])
 
+const authStore = useAuthStore()
+const router = useRouter()
+const route = useRoute()
 const input = ref(null)
 const list = ref(null)
 const suggestions = ref([])
 const open = ref(false)
 const status = ref('')
+const needsSignIn = ref(false)
 const listStyle = ref({})
 let timer = null
 let requestId = 0
@@ -86,6 +100,7 @@ const onInput = (event) => {
   const value = event.target.value
   emit('update:modelValue', value)
   status.value = ''
+  needsSignIn.value = false
   clearTimeout(timer)
   if (value.trim().length < 2 || props.disabled) {
     suggestions.value = []
@@ -95,11 +110,29 @@ const onInput = (event) => {
   timer = setTimeout(() => search(value), 300)
 }
 
+const askToSignIn = () => {
+  suggestions.value = []
+  open.value = false
+  needsSignIn.value = true
+  status.value = 'Your session ended. Sign in to search places.'
+}
+
+const goToSignIn = async () => {
+  await authStore.signOut()
+  const redirect = route.fullPath && route.fullPath !== '/login' ? route.fullPath : '/teams'
+  await router.push(`/login?redirect=${encodeURIComponent(redirect)}`)
+}
+
 const search = async (query) => {
   const current = ++requestId
-  const { data } = await supabase.auth.getSession()
+  needsSignIn.value = false
+  const { data, error: sessionError } = await supabase.auth.getSession()
   const token = data.session?.access_token
-  if (!token) return
+  if (sessionError || !token) {
+    if (current !== requestId) return
+    askToSignIn()
+    return
+  }
 
   try {
     const response = await fetch('/api/places', {
@@ -112,6 +145,10 @@ const search = async (query) => {
     })
     const payload = await response.json()
     if (current !== requestId) return
+    if (response.status === 401) {
+      askToSignIn()
+      return
+    }
     if (!response.ok) {
       suggestions.value = []
       open.value = false
@@ -135,6 +172,7 @@ const choose = (suggestion) => {
   suggestions.value = []
   open.value = false
   status.value = ''
+  needsSignIn.value = false
 }
 
 const onViewportChange = () => {
