@@ -15,6 +15,9 @@ import { useScheduleStore } from './schedule.js'
 import { useTeamStore } from './teams.js'
 import { useTournamentManageStore } from './tournamentManage.js'
 import { useTournamentStore } from './tournaments.js'
+import { useTrainingStore } from './trainings.js'
+import { useTrainingMembershipStore } from './trainingMembership.js'
+import { useTrainingManageStore } from './trainingManage.js'
 import { useViewingAsTeamStore } from './viewingAsTeam.js'
 
 // Clears the data each store holds for the signed-in user.
@@ -37,6 +40,9 @@ const SESSION_RESETS = {
   tournamentManage: store => store.clear(),
   tournamentMessages: store => store.clear(),
   tournaments: store => store.clear(),
+  trainings: store => store.clear(),
+  trainingMembership: store => store.clear(),
+  trainingManage: store => store.clear(),
   viewingAsTeam: store => store.clearViewingAsTeam()
 }
 
@@ -55,6 +61,9 @@ const SESSION_STORES = [
   useDashboardStore,
   useScheduleStore,
   useTournamentManageStore,
+  useTrainingStore,
+  useTrainingMembershipStore,
+  useTrainingManageStore,
   useRankingsStore
 ]
 

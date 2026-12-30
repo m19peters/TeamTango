@@ -1,0 +1,18 @@
+export const formatTrainingTime = (value) => (value ? String(value).slice(0, 5) : '')
+
+export const playerDisplayName = (player) => `${player?.first_name || ''} ${player?.last_name || ''}`.trim()
+
+export const eventCountLabel = (event) => {
+  const registered = Number(event?.registered_count) || 0
+  const max = Number(event?.max_players) || 0
+  return `${registered}/${max}`
+}
+
+export const eventIsFull = (event) => (Number(event?.registered_count) || 0) >= (Number(event?.max_players) || 0)
+
+export const statusLabel = (status) => {
+  if (status === 'waitlisted') return 'Wait list'
+  if (status === 'registered') return 'Registered'
+  if (status === 'cancelled') return 'Cancelled'
+  return status || ''
+}

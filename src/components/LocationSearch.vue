@@ -40,7 +40,7 @@ const props = defineProps({
   modelValue: { type: String, default: '' },
   disabled: { type: Boolean, default: false }
 })
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits(['update:modelValue', 'place'])
 
 const input = ref(null)
 const list = ref(null)
@@ -127,7 +127,9 @@ const search = async (query) => {
 }
 
 const choose = (suggestion) => {
-  emit('update:modelValue', suggestion.label.slice(0, 200))
+  const label = suggestion.label.slice(0, 200)
+  emit('update:modelValue', label)
+  emit('place', { label, placeId: suggestion.placeId || null })
   suggestions.value = []
   open.value = false
   status.value = ''

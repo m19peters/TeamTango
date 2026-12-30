@@ -20,7 +20,7 @@
           />
           <h3 id="follower-summary-title" class="text-lg font-semibold text-gray-900 dark:text-gray-100 break-words">{{ title }}</h3>
           <div v-if="assignments.length" class="space-y-2">
-            <label for="follower-summary-search" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Teams and tournaments</label>
+            <label for="follower-summary-search" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Teams, tournaments, and trainings</label>
             <input
               id="follower-summary-search"
               v-model="search"
@@ -82,7 +82,8 @@ const title = computed(() => summary.value?.display_name || props.name || 'Follo
 const assignments = computed(() => summary.value?.assignments || [])
 
 const assignmentLabel = (assignment) => {
-  const parts = [assignment.kind === 'tournament' ? 'Tournament' : 'Team', assignment.role]
+  const kindLabel = assignment.kind === 'tournament' ? 'Tournament' : assignment.kind === 'training' ? 'Training' : 'Team'
+  const parts = [kindLabel, assignment.role]
   if (assignment.kind === 'team') parts.push(seasonLabel(assignment))
   return parts.filter(Boolean).join(', ')
 }

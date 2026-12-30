@@ -6,6 +6,7 @@ import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 import { useTeamMembershipStore } from './teamMembership.js'
 import { useTournamentMembershipStore } from './tournamentMembership.js'
+import { useTrainingMembershipStore } from './trainingMembership.js'
 
 export const useFollowStore = defineStore('follows', () => {
   const follows = ref([])
@@ -15,6 +16,7 @@ export const useFollowStore = defineStore('follows', () => {
   const notificationStore = useNotificationStore()
   const teamMembership = useTeamMembershipStore()
   const tournamentMembership = useTournamentMembershipStore()
+  const trainingMembership = useTrainingMembershipStore()
 
   const followKey = (kind, id) => `${kind}:${id}`
 
@@ -55,6 +57,7 @@ export const useFollowStore = defineStore('follows', () => {
 
   const belongsTo = (kind, id) => {
     if (kind === 'tournament') return Boolean(tournamentMembership.roleFor(id))
+    if (kind === 'training') return Boolean(trainingMembership.roleFor(id))
     return Boolean(teamMembership.roleFor(id))
   }
 
@@ -81,11 +84,11 @@ export const useFollowStore = defineStore('follows', () => {
 
   const follow = async (kind, id) => {
     if (!authStore.user?.id) {
-      notificationStore.info('Sign in to follow', 'Log in, then follow this team or tournament.')
+      notificationStore.info('Sign in to follow', 'Log in, then follow this team, tournament, or training.')
       return { error: new Error('Sign in required') }
     }
     if (belongsTo(kind, id)) {
-      notificationStore.info('Already on this assignment', 'You cannot follow a team or tournament you belong to.')
+      notificationStore.info('Already on this assignment', 'You cannot follow a team, tournament, or training you belong to.')
       return { error: new Error('Already a member') }
     }
     const { data, error } = await supabase
@@ -106,6 +109,18 @@ export const useFollowStore = defineStore('follows', () => {
   }
 
   const unfollow = async (kind, id) => {
+    if (kind === 'training') {
+      const { error } = await supabase.rpc('unfollow_training', { p_training_id: id })
+      if (error) {
+        notificationStore.error('Could Not Unfollow', error.message)
+        return { error }
+      }
+      await loadFollows()
+      const current = followerCount(kind, id)
+      if (current != null) setFollowerCount(kind, id, current - 1)
+      else await loadFollowCounts(kind, [id])
+      return { error: null }
+    }
     const { error } = await supabase
       .from('follows')
       .delete()

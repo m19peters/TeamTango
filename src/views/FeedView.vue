@@ -24,7 +24,7 @@
           :can-interact="true"
           :testid="`for-you-${item.item_kind}`"
           :show-avatar="true"
-          :avatar-src="item.owner_kind === 'tournament' ? '' : (item.payload?.owner_avatar_url || '')"
+          :avatar-src="item.payload?.owner_avatar_url || ''"
           :avatar-name="item.owner_name"
           :avatar-to="item.owner_kind === 'tournament' ? `/tournaments/${item.owner_id}` : ''"
           @changed="reload"

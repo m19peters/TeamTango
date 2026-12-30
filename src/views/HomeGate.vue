@@ -1,5 +1,6 @@
 <template>
-  <TournamentHomeView v-if="viewingAsTeamStore.currentKind === 'tournament'" />
+  <TrainingHomeView v-if="viewingAsTeamStore.currentKind === 'training'" />
+  <TournamentHomeView v-else-if="viewingAsTeamStore.currentKind === 'tournament'" />
   <TeamHomeView v-else-if="viewingAsTeamStore.currentKind === 'team'" />
   <div v-else class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div class="max-w-3xl mx-auto px-4 py-2 md:py-6">
@@ -18,6 +19,7 @@
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import TeamHomeView from './TeamHomeView.vue'
 import TournamentHomeView from './TournamentHomeView.vue'
+import TrainingHomeView from './TrainingHomeView.vue'
 
 const viewingAsTeamStore = useViewingAsTeamStore()
 </script>

@@ -131,6 +131,16 @@ const teamItem = (team) => ({
   label: ['Team', team.sport?.name, team.age_group, genderLabel(team.gender), seasonLabel(team), location(team)].filter(Boolean).join(', ')
 })
 
+const trainingItem = (training) => ({
+  key: `training:${training.id}`,
+  id: training.id,
+  kind: 'training',
+  targetKind: 'training',
+  name: training.name || 'Training',
+  logoUrl: training.logo_url,
+  label: ['Training', training.sport?.name].filter(Boolean).join(', ')
+})
+
 const tournamentItem = (tournament) => ({
   key: `tournament:${tournament.id}`,
   id: tournament.id,
@@ -160,11 +170,12 @@ const load = async () => {
     // Own assignments are stored as follows for the Feed, but are not outside follows.
     const outside = followStore.follows.filter(row => !row.is_assignment && !followStore.belongsTo(row.target_kind, row.target_id))
     const idsFor = (kind) => outside.filter(row => row.target_kind === kind).map(row => row.target_id)
-    const [teams, tournaments] = await Promise.all([
+    const [teams, tournaments, trainings] = await Promise.all([
       loadRows('teams', 'id, name, logo_url, age_group, gender, season, season_year, city, state, sport:sports(name)', idsFor('team')),
-      loadRows('tournaments', 'id, name, event_kind, start_date, city, state, sport:sports(name)', idsFor('tournament'))
+      loadRows('tournaments', 'id, name, event_kind, start_date, city, state, sport:sports(name)', idsFor('tournament')),
+      loadRows('trainings', 'id, name, logo_url, sport:sports(name)', idsFor('training'))
     ])
-    loaded.value = [...teams.map(teamItem), ...tournaments.map(tournamentItem)]
+    loaded.value = [...teams.map(teamItem), ...tournaments.map(tournamentItem), ...trainings.map(trainingItem)]
       .sort((a, b) => a.name.localeCompare(b.name))
   } catch (error) {
     console.error('Error loading following list:', error)
