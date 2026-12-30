@@ -16332,6 +16332,42 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.delete_training(p_training_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to manage trainings.';
+  END IF;
+  IF NOT public.is_training_head(p_training_id) THEN
+    RAISE EXCEPTION 'Only a head trainer can delete this training.';
+  END IF;
+
+  DELETE FROM public.feed_posts
+  WHERE owner_kind = 'training' AND owner_id = p_training_id;
+  DELETE FROM public.follows
+  WHERE target_kind = 'training' AND target_id = p_training_id;
+  DELETE FROM public.assignment_hides
+  WHERE assignment_kind = 'training' AND assignment_id = p_training_id;
+  DELETE FROM public.trainings WHERE id = p_training_id;
+END;
+$$;
+
+-- Posts and follows have no foreign key to trainings, so a deleted training
+-- would otherwise leave them behind.
+DELETE FROM public.feed_posts post
+WHERE post.owner_kind = 'training'
+  AND NOT EXISTS (SELECT 1 FROM public.trainings training WHERE training.id = post.owner_id);
+DELETE FROM public.follows follow
+WHERE follow.target_kind = 'training'
+  AND NOT EXISTS (SELECT 1 FROM public.trainings training WHERE training.id = follow.target_id);
+DELETE FROM public.assignment_hides hide
+WHERE hide.assignment_kind = 'training'
+  AND NOT EXISTS (SELECT 1 FROM public.trainings training WHERE training.id = hide.assignment_id);
+
 CREATE OR REPLACE FUNCTION public.ensure_training_player(
   p_player_id UUID,
   p_first_name TEXT,
@@ -17057,6 +17093,7 @@ REVOKE ALL ON FUNCTION public.get_my_trainings() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_training(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[]) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_training_event(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_training(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.register_training_event(UUID, UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.staff_register_training_player(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.cancel_training_registration(UUID, UUID) FROM PUBLIC, anon;
@@ -17075,6 +17112,7 @@ GRANT EXECUTE ON FUNCTION public.get_my_trainings() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_training(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_training_event(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_training(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.register_training_event(UUID, UUID, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.staff_register_training_player(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.cancel_training_registration(UUID, UUID) TO authenticated;

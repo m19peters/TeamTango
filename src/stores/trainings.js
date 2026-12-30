@@ -83,7 +83,7 @@ export const useTrainingStore = defineStore('trainings', () => {
   }
 
   const deleteTraining = async (trainingId) => {
-    const { error } = await supabase.from('trainings').delete().eq('id', trainingId)
+    const { error } = await supabase.rpc('delete_training', { p_training_id: trainingId })
     if (error) {
       notificationStore.error('Could Not Delete Training', error.message)
       return { error }
