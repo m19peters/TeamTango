@@ -10,7 +10,7 @@
           <input v-model="form.time" type="time" class="input-field mt-1" data-testid="training-event-time" />
         </label>
         <label class="block text-sm">Location
-          <LocationSearch v-model="form.location" class="mt-1" @place="onPlace" />
+          <LocationSearch v-model="form.location" class="mt-1" required @place="onPlace" />
         </label>
         <label class="block text-sm">Age
           <select v-model="form.ageGroup" required class="input-field mt-1" data-testid="training-event-age">
@@ -25,6 +25,7 @@
         </label>
         <fieldset class="space-y-1">
           <legend class="text-sm">Skill range</legend>
+          <p class="text-xs text-gray-500 dark:text-gray-400">Choose at least one.</p>
           <label v-for="skill in TRAINING_SKILLS" :key="skill" class="flex items-center gap-2 text-sm">
             <input v-model="form.skills" type="checkbox" :value="skill" :data-testid="`training-skill-${skill}`" />
             {{ skill }}
@@ -66,6 +67,8 @@
         <p v-if="!roster.length" class="text-sm text-gray-500">No players on the master roster yet.</p>
       </div>
 
+      <p v-if="formError" class="text-sm text-red-700 dark:text-red-300" data-testid="training-event-error">{{ formError }}</p>
+
       <div class="flex gap-2">
         <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
         <button v-if="canEdit" type="submit" class="btn btn-primary flex-1" :disabled="saving" data-testid="training-event-save">{{ saving ? 'Saving...' : 'Save event' }}</button>
@@ -96,6 +99,7 @@ const trainingStore = useTrainingStore()
 const manage = useTrainingManageStore()
 const membership = useTrainingMembershipStore()
 const saving = ref(false)
+const formError = ref('')
 const placeId = ref(props.event?.place_id || null)
 const canEdit = computed(() => membership.isHeadTrainer)
 const staff = computed(() => membership.staff)
@@ -133,27 +137,49 @@ const rosterPlayer = async (playerId) => {
 }
 
 const save = async () => {
+  formError.value = ''
+  if (!form.location.trim()) {
+    formError.value = 'Location is required.'
+    return
+  }
+  if (!form.skills.length) {
+    formError.value = 'Choose a skill range.'
+    return
+  }
+  if (!form.trainerIds.length) {
+    formError.value = 'Choose a trainer.'
+    return
+  }
   saving.value = true
-  const coords = await trainingStore.resolveLocation(form.location, placeId.value)
-  const result = await manage.saveEvent({
-    p_training_id: props.training.id,
-    p_event_id: props.event?.id || null,
-    p_event_date: form.date,
-    p_event_time: form.time || null,
-    p_location: form.location,
-    p_place_id: coords.placeId,
-    p_latitude: coords.latitude,
-    p_longitude: coords.longitude,
-    p_age_group: form.ageGroup,
-    p_gender: form.gender,
-    p_skill_levels: form.skills,
-    p_cost: form.cost === '' ? null : Number(form.cost),
-    p_max_players: Number(form.maxPlayers),
-    p_description: form.description,
-    p_trainer_ids: form.trainerIds
-  })
-  saving.value = false
-  if (!result.error) emit('saved')
+  try {
+    const coords = await trainingStore.resolveLocation(form.location, placeId.value)
+    const result = await manage.saveEvent({
+      p_training_id: props.training.id,
+      p_event_id: props.event?.id || null,
+      p_event_date: form.date,
+      p_event_time: form.time || null,
+      p_location: form.location,
+      p_place_id: coords.placeId,
+      p_latitude: coords.latitude,
+      p_longitude: coords.longitude,
+      p_age_group: form.ageGroup,
+      p_gender: form.gender,
+      p_skill_levels: form.skills,
+      p_cost: form.cost === '' ? null : Number(form.cost),
+      p_max_players: Number(form.maxPlayers),
+      p_description: form.description,
+      p_trainer_ids: form.trainerIds
+    })
+    if (result.error) {
+      formError.value = result.error.message || 'Could not save event.'
+      return
+    }
+    emit('saved')
+  } catch (error) {
+    formError.value = error.message || 'Could not save event.'
+  } finally {
+    saving.value = false
+  }
 }
 
 onMounted(async () => {

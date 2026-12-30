@@ -8,6 +8,7 @@
       class="input-field"
       placeholder="Search a rink, field, or city"
       :disabled="disabled"
+      :required="required"
       autocomplete="off"
       @input="onInput"
       @focus="onFocus"
@@ -38,7 +39,8 @@ import { supabase } from '../config/supabase.js'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
-  disabled: { type: Boolean, default: false }
+  disabled: { type: Boolean, default: false },
+  required: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:modelValue', 'place'])
 
