@@ -41,6 +41,10 @@
       </div>
     </template>
 
+    <template v-if="slots.audience" #audience>
+      <slot name="audience" />
+    </template>
+
     <template #actions>
       <slot name="editor" />
       <div v-if="reactionTotal || commentCount" class="flex items-center justify-between gap-3 text-xs text-gray-500">
@@ -97,6 +101,7 @@
           </div>
         </div>
         <button
+          v-if="allowComments"
           type="button"
           class="inline-flex items-center px-2 py-1 rounded-lg text-sm text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10"
           data-testid="feed-comment-toggle"
@@ -104,9 +109,10 @@
         >
           Comment
         </button>
+        <slot name="action" />
       </div>
 
-      <div v-if="commentsOpen" class="space-y-2" data-testid="feed-comments">
+      <div v-if="allowComments && commentsOpen" class="space-y-2" data-testid="feed-comments">
         <div v-if="replies.length" class="space-y-1 pl-2" data-testid="feed-replies">
           <FeedThread
             v-for="reply in replies"
@@ -169,6 +175,8 @@ const props = defineProps({
   canInteract: { type: Boolean, default: false },
   editing: { type: Boolean, default: false },
   canManageComments: { type: Boolean, default: false },
+  allowComments: { type: Boolean, default: true },
+  startOpen: { type: Boolean, default: false },
   compact: { type: Boolean, default: false },
   showAvatar: { type: Boolean, default: true },
   avatarSrc: { type: String, default: '' },
@@ -180,7 +188,7 @@ const emit = defineEmits(['changed', 'delete-reply'])
 const slots = useSlots()
 const feedStore = useFeedStore()
 const authStore = useAuthStore()
-const commentsOpen = ref(false)
+const commentsOpen = ref(props.startOpen)
 const pickerOpen = ref(false)
 const menuOpen = ref(false)
 const draft = ref('')

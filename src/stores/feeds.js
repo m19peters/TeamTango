@@ -26,6 +26,7 @@ export const useFeedStore = defineStore('feeds', () => {
   const tournamentHomeHasNewer = ref(false)
   const tournamentHomeLoadingOlder = ref(false)
   const tournamentHomeRefreshing = ref(false)
+  const tournamentHomeFilter = ref({ scope: 'all', teamId: null })
   const target = ref(null)
   const reveal = ref(null)
   const HOME_FEED_PAGE_SIZE = 50
@@ -498,7 +499,23 @@ export const useFeedStore = defineStore('feeds', () => {
     })
   }
 
+  const tournamentHomeArgs = (tournamentId, page) => {
+    const { scope, teamId } = tournamentHomeFilter.value
+    const args = { tournament_uuid: tournamentId, ...homeFeedArgs(page), p_scope: scope }
+    if (teamId) args.p_team_id = teamId
+    return args
+  }
+
+  const setTournamentHomeFilter = async (tournamentId, filter) => {
+    tournamentHomeFilter.value = { scope: filter?.scope || 'all', teamId: filter?.teamId || null }
+    tournamentHomePosts.value = []
+    tournamentHomeHasOlder.value = false
+    tournamentHomeHasNewer.value = false
+    await loadTournamentHomeFeed(tournamentId)
+  }
+
   const clearTournamentHomeFeed = () => {
+    tournamentHomeFilter.value = { scope: 'all', teamId: null }
     tournamentHomePosts.value = []
     tournamentHomeOwner.value = null
     tournamentHomeHasOlder.value = false
@@ -521,10 +538,7 @@ export const useFeedStore = defineStore('feeds', () => {
         tournamentHomeHasNewer.value = false
         pruneReplies()
       }
-      const { data, error } = await supabase.rpc('get_tournament_feed', {
-        tournament_uuid: tournamentId,
-        ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE })
-      })
+      const { data, error } = await supabase.rpc('get_tournament_home_feed', tournamentHomeArgs(tournamentId, { limit: HOME_FEED_PAGE_SIZE }))
       if (!isLatest()) return
       tournamentHomeOwner.value = tournamentId
       if (error) {
@@ -547,11 +561,9 @@ export const useFeedStore = defineStore('feeds', () => {
       return
     }
     const ids = tournamentHomePosts.value.map(post => post.id)
-    const { data, error } = await supabase.rpc('get_tournament_feed', {
-      tournament_uuid: tournamentId,
-      ...homeFeedArgs({ postIds: ids })
-    })
-    if (tournamentHomeOwner.value !== tournamentId) return
+    const filter = tournamentHomeFilter.value
+    const { data, error } = await supabase.rpc('get_tournament_home_feed', tournamentHomeArgs(tournamentId, { postIds: ids }))
+    if (tournamentHomeOwner.value !== tournamentId || filter !== tournamentHomeFilter.value) return
     if (error) {
       console.error('Error refreshing tournament home posts:', error)
       return
@@ -565,13 +577,11 @@ export const useFeedStore = defineStore('feeds', () => {
     if (!tournamentId || tournamentHomeOwner.value !== tournamentId || !tournamentHomeHasOlder.value || tournamentHomeLoadingOlder.value) return
     const oldest = tournamentHomePosts.value[tournamentHomePosts.value.length - 1]
     if (!oldest) return
+    const filter = tournamentHomeFilter.value
     tournamentHomeLoadingOlder.value = true
-    const { data, error } = await supabase.rpc('get_tournament_feed', {
-      tournament_uuid: tournamentId,
-      ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE, before: oldest })
-    })
+    const { data, error } = await supabase.rpc('get_tournament_home_feed', tournamentHomeArgs(tournamentId, { limit: HOME_FEED_PAGE_SIZE, before: oldest }))
     tournamentHomeLoadingOlder.value = false
-    if (tournamentHomeOwner.value !== tournamentId) return
+    if (tournamentHomeOwner.value !== tournamentId || filter !== tournamentHomeFilter.value) return
     if (error) {
       console.error('Error loading older tournament posts:', error)
       return
@@ -593,13 +603,11 @@ export const useFeedStore = defineStore('feeds', () => {
       return
     }
     const newest = tournamentHomePosts.value[0]
+    const filter = tournamentHomeFilter.value
     tournamentHomeRefreshing.value = true
-    const { data, error } = await supabase.rpc('get_tournament_feed', {
-      tournament_uuid: tournamentId,
-      ...homeFeedArgs({ limit: HOME_FEED_PAGE_SIZE, after: newest })
-    })
+    const { data, error } = await supabase.rpc('get_tournament_home_feed', tournamentHomeArgs(tournamentId, { limit: HOME_FEED_PAGE_SIZE, after: newest }))
     tournamentHomeRefreshing.value = false
-    if (tournamentHomeOwner.value !== tournamentId) return
+    if (tournamentHomeOwner.value !== tournamentId || filter !== tournamentHomeFilter.value) return
     if (error) {
       console.error('Error loading newer tournament posts:', error)
       return
@@ -617,12 +625,18 @@ export const useFeedStore = defineStore('feeds', () => {
   const ensureTournamentHomePost = async (tournamentId, postId) => {
     if (!tournamentId || !postId) return false
     if (tournamentHomeOwner.value === tournamentId && tournamentHomePosts.value.some(post => post.id === postId)) return true
-    const { data, error } = await supabase.rpc('get_tournament_feed', {
+    const { data, error } = await supabase.rpc('get_tournament_home_feed', {
       tournament_uuid: tournamentId,
-      ...homeFeedArgs({ postIds: [postId] })
+      ...homeFeedArgs({ postIds: [postId] }),
+      p_scope: 'all'
     })
     const post = data?.[0]
     if (error || !post || tournamentHomeOwner.value !== tournamentId) return false
+    const filter = tournamentHomeFilter.value
+    if (filter.scope !== 'all' || filter.teamId) {
+      await setTournamentHomeFilter(tournamentId, { scope: 'all' })
+      if (tournamentHomePosts.value.some(item => item.id === postId)) return true
+    }
     const merged = mergeHomePosts(tournamentHomePosts.value, [post])
     tournamentHomePosts.value = merged.length > HOME_FEED_WINDOW && !merged.slice(0, HOME_FEED_WINDOW).some(item => item.id === postId)
       ? sortHomePosts([...merged.slice(0, HOME_FEED_WINDOW - 1), post])
@@ -686,6 +700,22 @@ export const useFeedStore = defineStore('feeds', () => {
     if (tournamentPosts.value.some(post => post.owner_id === tournamentId)) {
       await loadTournamentFeed(tournamentId)
     }
+    await loadUnread()
+    return { data, error: null }
+  }
+
+  const createTournamentPrivatePost = async (tournamentId, body, { teamIds = null, asTeamId = null } = {}) => {
+    const { data, error } = await supabase.rpc('create_tournament_private_post', {
+      tournament_uuid: tournamentId,
+      post_body: body,
+      p_team_ids: asTeamId ? null : teamIds,
+      p_as_team_id: asTeamId
+    })
+    if (error) {
+      notificationStore.error('Could not post', error.message)
+      return { error }
+    }
+    await loadTournamentHomeFeed(tournamentId)
     await loadUnread()
     return { data, error: null }
   }
@@ -823,6 +853,7 @@ export const useFeedStore = defineStore('feeds', () => {
     teamFeedHasOlder.value = false
     teamFeedHasNewer.value = false
     tournamentHomeOwner.value = null
+    tournamentHomeFilter.value = { scope: 'all', teamId: null }
     tournamentHomeHasOlder.value = false
     tournamentHomeHasNewer.value = false
     unread.value = { forYou: 0, assignments: {} }
@@ -846,6 +877,8 @@ export const useFeedStore = defineStore('feeds', () => {
     tournamentHomeHasNewer,
     tournamentHomeLoadingOlder,
     tournamentHomeRefreshing,
+    tournamentHomeFilter,
+    setTournamentHomeFilter,
     publicPosts,
     inquiries,
     promotions,
@@ -885,6 +918,7 @@ export const useFeedStore = defineStore('feeds', () => {
     loadInquiries,
     createTeamPost,
     createTournamentPost,
+    createTournamentPrivatePost,
     createInquiry,
     createReply,
     toggleReaction,

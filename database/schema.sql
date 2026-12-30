@@ -7733,6 +7733,21 @@ CREATE INDEX IF NOT EXISTS idx_feed_posts_parent
 ALTER TABLE public.feed_posts
   ADD COLUMN IF NOT EXISTS team_game_id UUID;
 
+-- Private tournament posts: the team that started one, and whether it went to several teams.
+ALTER TABLE public.feed_posts
+  ADD COLUMN IF NOT EXISTS origin_team_id UUID REFERENCES public.teams(id) ON DELETE SET NULL;
+ALTER TABLE public.feed_posts
+  ADD COLUMN IF NOT EXISTS multi_team BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS public.feed_post_teams (
+  post_id UUID REFERENCES public.feed_posts(id) ON DELETE CASCADE NOT NULL,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  PRIMARY KEY (post_id, team_id)
+);
+CREATE INDEX IF NOT EXISTS idx_feed_post_teams_team ON public.feed_post_teams (team_id, post_id);
+ALTER TABLE public.feed_post_teams ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.feed_post_teams FROM anon, authenticated;
+
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -7831,6 +7846,98 @@ AS $$
   );
 $$;
 
+-- Staff of an addressed team that is still registered in the tournament.
+CREATE OR REPLACE FUNCTION public.is_private_post_recipient(post_uuid UUID, tournament_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN FALSE;
+  END IF;
+  RETURN EXISTS (
+    SELECT 1
+    FROM public.feed_post_teams audience
+    JOIN public.tournament_registrations registration
+      ON registration.tournament_id = tournament_uuid
+     AND registration.team_id = audience.team_id
+     AND registration.status = 'registered'
+    WHERE audience.post_id = post_uuid
+      AND public.is_team_staff(audience.team_id)
+  );
+END;
+$$;
+REVOKE ALL ON FUNCTION public.is_private_post_recipient(UUID, UUID) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.notify_tournament_private_post(root public.feed_posts, reply public.feed_posts)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  tournament_name TEXT;
+  origin_name TEXT;
+  is_reply BOOLEAN := reply.id IS NOT NULL;
+  sender UUID := root.author_id;
+  message TEXT;
+  heading TEXT;
+  details JSONB;
+BEGIN
+  IF is_reply THEN
+    sender := reply.author_id;
+  END IF;
+  SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
+  SELECT name INTO origin_name FROM public.teams WHERE id = root.origin_team_id;
+  message := left(public.feed_body_plain(CASE WHEN is_reply THEN reply.body ELSE root.body END), 140);
+  heading := left(CASE
+    WHEN is_reply THEN COALESCE(tournament_name, 'A tournament') || ' private reply'
+    WHEN origin_name IS NOT NULL THEN origin_name || ' messaged ' || COALESCE(tournament_name, 'your tournament')
+    ELSE COALESCE(tournament_name, 'A tournament') || ' sent a private post'
+  END, 160);
+  details := jsonb_build_object(
+    'post_id', root.id,
+    'owner_kind', 'tournament',
+    'owner_id', root.owner_id,
+    'is_public', FALSE
+  );
+  IF is_reply THEN
+    details := details || jsonb_build_object('reply_id', reply.id);
+  END IF;
+
+  INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+  SELECT recipients.user_id, 'feed', heading, message, root.owner_id, details
+  FROM (
+    SELECT staff.user_id FROM public.tournament_staff staff WHERE staff.tournament_id = root.owner_id
+    UNION
+    SELECT t.user_id FROM public.tournaments t WHERE t.id = root.owner_id AND t.user_id IS NOT NULL
+    UNION
+    SELECT staff.user_id
+    FROM public.feed_post_teams audience
+    JOIN public.tournament_registrations registration
+      ON registration.tournament_id = root.owner_id
+     AND registration.team_id = audience.team_id
+     AND registration.status = 'registered'
+    JOIN public.team_staff staff ON staff.team_id = audience.team_id
+    WHERE audience.post_id = root.id
+    UNION
+    SELECT team.user_id
+    FROM public.feed_post_teams audience
+    JOIN public.tournament_registrations registration
+      ON registration.tournament_id = root.owner_id
+     AND registration.team_id = audience.team_id
+     AND registration.status = 'registered'
+    JOIN public.teams team ON team.id = audience.team_id
+    WHERE audience.post_id = root.id AND team.user_id IS NOT NULL
+  ) recipients
+  WHERE recipients.user_id IS DISTINCT FROM sender;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.notify_tournament_private_post(public.feed_posts, public.feed_posts) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.can_select_feed_post(post_uuid UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -7884,7 +7991,8 @@ BEGIN
     IF post.is_public THEN
       RETURN TRUE;
     END IF;
-    RETURN public.is_tournament_staff(post.owner_id);
+    RETURN public.is_tournament_staff(post.owner_id)
+      OR public.is_private_post_recipient(post.id, post.owner_id);
   END IF;
 
   IF post.is_public AND public.team_is_publicly_listed(post.owner_id) THEN
@@ -8038,6 +8146,10 @@ BEGIN
   END IF;
 
   IF post.owner_kind = 'tournament' THEN
+    IF NOT post.is_public THEN
+      PERFORM public.notify_tournament_private_post(post, NULL);
+      RETURN;
+    END IF;
     SELECT name INTO tournament_name FROM public.tournaments WHERE id = post.owner_id;
     INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
     SELECT DISTINCT follows.user_id,
@@ -8213,6 +8325,10 @@ BEGIN
   IF post.author_id IS DISTINCT FROM auth.uid() THEN
     RAISE EXCEPTION 'Only the author can edit this post.';
   END IF;
+  IF post.owner_kind = 'tournament' AND post.post_kind = 'feed' AND NOT post.is_public
+     AND NOT public.can_select_feed_post(post.id) THEN
+    RAISE EXCEPTION 'That post is not available.';
+  END IF;
   IF cleaned = '' THEN
     RAISE EXCEPTION 'Write a post first.';
   END IF;
@@ -8265,6 +8381,11 @@ BEGIN
   END IF;
   IF post.team_game_id IS NOT NULL THEN
     RAISE EXCEPTION 'Outcome posts stay with the game result.';
+  END IF;
+
+  IF post.owner_kind = 'tournament' AND post.post_kind = 'feed' AND NOT post.is_public
+     AND NOT public.can_select_feed_post(post.id) THEN
+    RAISE EXCEPTION 'You cannot delete this post.';
   END IF;
 
   IF post.author_id = auth.uid() THEN
@@ -8812,6 +8933,7 @@ AS $$
     AND post.owner_kind = 'tournament'
     AND post.owner_id = tournament_uuid
     AND post.post_kind = 'feed'
+    AND post.is_public = TRUE
     AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
     AND (p_post_ids IS NULL OR post.id = ANY (p_post_ids))
@@ -9021,6 +9143,9 @@ BEGIN
   IF NOT FOUND OR NOT public.can_select_feed_post(parent.id) THEN
     RAISE EXCEPTION 'That post is not available.';
   END IF;
+  IF parent.multi_team THEN
+    RAISE EXCEPTION 'Posts sent to several teams do not take replies. Start a new private post.';
+  END IF;
 
   IF parent.owner_kind = 'team' THEN
     role := COALESCE(public.team_feed_role(parent.owner_id, auth.uid()), 'viewer');
@@ -9153,6 +9278,10 @@ BEGIN
   END IF;
 
   IF root.owner_kind = 'tournament' THEN
+    IF NOT root.is_public THEN
+      PERFORM public.notify_tournament_private_post(root, reply);
+      RETURN;
+    END IF;
     SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
     INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
     SELECT DISTINCT follows.user_id, 'feed',
@@ -10945,7 +11074,6 @@ BEGIN
         updated_at = NOW()
   RETURNING * INTO saved;
 
-  PERFORM public.ensure_tournament_team_thread(p_tournament_id, p_team_id);
   PERFORM public.follow_registered_tournament_team(p_tournament_id, p_team_id);
 
   IF NOT was_registered THEN
@@ -11895,7 +12023,7 @@ BEGIN
       RETURN TRUE;
     END IF;
     RETURN public.is_tournament_staff(post.owner_id)
-      OR public.registered_tournament_role(post.owner_id, reader) IN ('manager', 'coach');
+      OR public.is_private_post_recipient(post.id, post.owner_id);
   END IF;
 
   IF post.is_public AND public.team_is_publicly_listed(post.owner_id) THEN
@@ -12275,6 +12403,7 @@ AS $$
     AND post.owner_kind = 'tournament'
     AND post.owner_id = tournament_uuid
     AND post.post_kind = 'feed'
+    AND post.is_public = TRUE
     AND post.parent_id IS NULL
     AND public.can_select_feed_post(post.id)
     AND (p_post_ids IS NULL OR post.id = ANY (p_post_ids))
@@ -12316,12 +12445,14 @@ SET body = regexp_replace(post.body, '^Unofficial:', 'Official:')
     updated_at = NOW()
 FROM public.tournament_events event
 WHERE event.outcome_post_id = post.id
-  AND post.owner_kind = 'tournament';
+  AND post.owner_kind = 'tournament'
+  AND post.is_public = TRUE;
 
 UPDATE public.feed_posts post
 SET body = post.body || E'\n[View tournament](/tournaments/' || post.owner_id::TEXT || ')',
     updated_at = NOW()
 WHERE post.owner_kind = 'tournament'
+  AND post.is_public = TRUE
   AND post.post_kind = 'feed'
   AND post.parent_id IS NULL
   AND post.body LIKE '% is registered for %.'
@@ -12335,6 +12466,7 @@ SET body = regexp_replace(post.body, '^Unofficial:', 'Official:')
   END,
     updated_at = NOW()
 WHERE post.owner_kind = 'tournament'
+  AND post.is_public = TRUE
   AND post.post_kind = 'feed'
   AND post.parent_id IS NULL
   AND post.body LIKE 'Unofficial:%';
@@ -12359,7 +12491,8 @@ JOIN public.teams away_team ON away_team.id = event.away_team_id
 WHERE event.outcome_post_id = post.id
   AND event.home_score IS NOT NULL
   AND event.away_score IS NOT NULL
-  AND post.owner_kind = 'tournament';
+  AND post.owner_kind = 'tournament'
+  AND post.is_public = TRUE;
 
 UPDATE public.feed_posts post
 SET body = public.feed_team_tag(team.id, team.name)
@@ -12371,6 +12504,7 @@ SET body = public.feed_team_tag(team.id, team.name)
 FROM public.tournament_registrations registration
 JOIN public.teams team ON team.id = registration.team_id
 WHERE post.owner_kind = 'tournament'
+  AND post.is_public = TRUE
   AND post.owner_id = registration.tournament_id
   AND post.post_kind = 'feed'
   AND post.parent_id IS NULL
@@ -12393,6 +12527,7 @@ BEGIN
     SELECT feed_posts.id, feed_posts.owner_id, feed_posts.body
     FROM public.feed_posts
     WHERE owner_kind = 'tournament'
+      AND is_public = TRUE
       AND post_kind = 'feed'
       AND parent_id IS NULL
       AND (
@@ -13655,7 +13790,6 @@ BEGIN
         updated_at = NOW()
   RETURNING * INTO saved;
 
-  PERFORM public.ensure_tournament_team_thread(p_tournament_id, p_team_id);
   PERFORM public.follow_registered_tournament_team(p_tournament_id, p_team_id);
 
   gender_text := public.gender_post_label(team_row.gender);
@@ -14058,6 +14192,7 @@ SET body = public.feed_team_tag(team.id, team.name)
 FROM public.tournament_registrations registration
 JOIN public.teams team ON team.id = registration.team_id
 WHERE post.owner_kind = 'tournament'
+  AND post.is_public = TRUE
   AND post.owner_id = registration.tournament_id
   AND post.post_kind = 'feed'
   AND post.parent_id IS NULL
@@ -14283,7 +14418,7 @@ BEGIN
       RETURN public.can_open_tournament(post.owner_id);
     END IF;
     RETURN public.is_tournament_staff(post.owner_id)
-      OR public.registered_tournament_role(post.owner_id, reader) IN ('manager', 'coach');
+      OR public.is_private_post_recipient(post.id, post.owner_id);
   END IF;
 
   IF post.is_public AND public.team_is_publicly_listed(post.owner_id) THEN
@@ -14512,6 +14647,10 @@ BEGIN
   END IF;
 
   IF post.owner_kind = 'tournament' THEN
+    IF NOT post.is_public THEN
+      PERFORM public.notify_tournament_private_post(post, NULL);
+      RETURN;
+    END IF;
     SELECT name INTO tournament_name FROM public.tournaments WHERE id = post.owner_id;
     INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
     SELECT DISTINCT follows.user_id,
@@ -14660,6 +14799,10 @@ BEGIN
   END IF;
 
   IF root.owner_kind = 'tournament' THEN
+    IF NOT root.is_public THEN
+      PERFORM public.notify_tournament_private_post(root, reply);
+      RETURN;
+    END IF;
     SELECT name INTO tournament_name FROM public.tournaments WHERE id = root.owner_id;
     INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
     SELECT DISTINCT follows.user_id, 'feed',
@@ -14958,4 +15101,283 @@ $$;
 
 REVOKE ALL ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.discover_for_tournament(UUID, TEXT, TEXT, DOUBLE PRECISION, TEXT, TEXT, TEXT) TO authenticated;
+-- Private tournament posts addressed to registered teams.
+CREATE OR REPLACE FUNCTION public.guard_multi_team_post_reply()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.parent_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.feed_posts parent WHERE parent.id = NEW.parent_id AND parent.multi_team
+  ) THEN
+    RAISE EXCEPTION 'Posts sent to several teams do not take replies. Start a new private post.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.guard_multi_team_post_reply() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS feed_posts_guard_multi_team_reply ON public.feed_posts;
+CREATE TRIGGER feed_posts_guard_multi_team_reply
+BEFORE INSERT OR UPDATE OF parent_id ON public.feed_posts
+FOR EACH ROW EXECUTE FUNCTION public.guard_multi_team_post_reply();
+
+CREATE OR REPLACE FUNCTION public.create_tournament_private_post(
+  tournament_uuid UUID,
+  post_body TEXT,
+  p_team_ids UUID[] DEFAULT NULL,
+  p_as_team_id UUID DEFAULT NULL
+)
+RETURNS public.feed_posts
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  created public.feed_posts%ROWTYPE;
+  cleaned TEXT := btrim(COALESCE(post_body, ''));
+  team_ids UUID[];
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to post.';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.tournaments WHERE id = tournament_uuid AND event_kind = 'tournament') THEN
+    RAISE EXCEPTION 'Private team posts are for tournaments.';
+  END IF;
+  IF cleaned = '' THEN
+    RAISE EXCEPTION 'Write a post first.';
+  END IF;
+  IF public.feed_body_has_team_tag(cleaned) THEN
+    RAISE EXCEPTION 'You cannot tag teams in a post.';
+  END IF;
+  IF length(cleaned) > 2000 THEN
+    RAISE EXCEPTION 'Posts can be up to 2000 characters.';
+  END IF;
+
+  IF p_as_team_id IS NOT NULL THEN
+    IF NOT public.is_team_staff(p_as_team_id) THEN
+      RAISE EXCEPTION 'Only that team''s staff can post for it.';
+    END IF;
+    team_ids := ARRAY[p_as_team_id];
+  ELSE
+    IF NOT public.is_tournament_staff(tournament_uuid) THEN
+      RAISE EXCEPTION 'Only tournament staff can post to teams.';
+    END IF;
+    SELECT COALESCE(array_agg(DISTINCT ids.id), ARRAY[]::UUID[]) INTO team_ids
+    FROM unnest(COALESCE(p_team_ids, ARRAY[]::UUID[])) AS ids(id)
+    WHERE ids.id IS NOT NULL;
+  END IF;
+
+  IF cardinality(team_ids) = 0 THEN
+    RAISE EXCEPTION 'Choose at least one team.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM unnest(team_ids) AS ids(id)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM public.tournament_registrations registration
+      WHERE registration.tournament_id = tournament_uuid
+        AND registration.team_id = ids.id
+        AND registration.status = 'registered'
+    )
+  ) THEN
+    RAISE EXCEPTION 'Choose teams registered in this tournament.';
+  END IF;
+
+  INSERT INTO public.feed_posts (
+    owner_kind, owner_id, author_id, author_role, post_kind, body,
+    audience_players, audience_guardians, audience_staff, is_public, promotion_status,
+    origin_team_id, multi_team
+  ) VALUES (
+    'tournament', tournament_uuid, auth.uid(), 'staff', 'feed', cleaned,
+    FALSE, FALSE, TRUE, FALSE, 'none',
+    p_as_team_id, cardinality(team_ids) > 1
+  )
+  RETURNING * INTO created;
+
+  INSERT INTO public.feed_post_teams (post_id, team_id)
+  SELECT created.id, ids.id FROM unnest(team_ids) AS ids(id);
+
+  PERFORM public.notify_feed_audience(created);
+  RETURN created;
+END;
+$$;
+
+-- Tournament home feed: public posts, private team posts, and inquiries with registered teams.
+-- Inquiries stay stored as inquiries so older clients keep reading them.
+DROP FUNCTION IF EXISTS public.get_tournament_home_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[], TEXT, UUID);
+CREATE FUNCTION public.get_tournament_home_feed(
+  tournament_uuid UUID,
+  p_limit INTEGER DEFAULT NULL,
+  p_before_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_before_id UUID DEFAULT NULL,
+  p_after_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_after_id UUID DEFAULT NULL,
+  p_post_ids UUID[] DEFAULT NULL,
+  p_scope TEXT DEFAULT 'all',
+  p_team_id UUID DEFAULT NULL
+)
+RETURNS TABLE (
+  id UUID,
+  owner_kind TEXT,
+  owner_id UUID,
+  author_id UUID,
+  author_name TEXT,
+  author_role TEXT,
+  post_kind TEXT,
+  body TEXT,
+  audience_players BOOLEAN,
+  audience_guardians BOOLEAN,
+  audience_staff BOOLEAN,
+  is_public BOOLEAN,
+  promotion_status TEXT,
+  from_kind TEXT,
+  from_id UUID,
+  from_name TEXT,
+  owner_name TEXT,
+  created_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ,
+  parent_id UUID,
+  reply_count INTEGER,
+  reaction_up INTEGER,
+  reaction_down INTEGER,
+  reaction_heart INTEGER,
+  my_reaction_up BOOLEAN,
+  my_reaction_down BOOLEAN,
+  my_reaction_heart BOOLEAN,
+  team_game_id UUID,
+  author_avatar_url TEXT,
+  audience_teams JSONB,
+  origin_team_id UUID,
+  multi_team BOOLEAN
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH viewer AS (
+    SELECT public.is_tournament_staff(tournament_uuid) AS staff
+  ),
+  candidates AS (
+    SELECT post.id, NULL::UUID AS inquiry_team_id
+    FROM public.feed_posts post
+    WHERE post.owner_kind = 'tournament'
+      AND post.owner_id = tournament_uuid
+      AND post.post_kind = 'feed'
+      AND post.parent_id IS NULL
+      AND (
+        (post.is_public AND p_team_id IS NULL AND COALESCE(p_scope, 'all') IN ('all', 'public'))
+        OR (
+          NOT post.is_public
+          AND COALESCE(p_scope, 'all') IN ('all', 'private')
+          AND (p_team_id IS NULL OR EXISTS (
+            SELECT 1 FROM public.feed_post_teams audience
+            WHERE audience.post_id = post.id
+              AND audience.team_id = p_team_id
+              AND ((SELECT staff FROM viewer) OR public.is_team_staff(p_team_id))
+          ))
+        )
+      )
+    UNION ALL
+    SELECT post.id, registration.team_id
+    FROM public.tournament_registrations registration
+    JOIN public.feed_posts post
+      ON post.post_kind = 'inquiry'
+     AND post.parent_id IS NULL
+     AND (
+       (post.owner_kind = 'tournament' AND post.owner_id = tournament_uuid AND post.from_kind = 'team' AND post.from_id = registration.team_id)
+       OR (post.owner_kind = 'team' AND post.owner_id = registration.team_id AND post.from_kind = 'tournament' AND post.from_id = tournament_uuid)
+     )
+    WHERE registration.tournament_id = tournament_uuid
+      AND COALESCE(p_scope, 'all') IN ('all', 'private')
+      AND (p_team_id IS NULL OR registration.team_id = p_team_id)
+      AND (
+        (SELECT staff FROM viewer)
+        OR (registration.status = 'registered' AND public.is_team_staff(registration.team_id))
+      )
+      AND NOT (
+        post.body = 'Staff thread for this registered team.'
+        AND NOT EXISTS (SELECT 1 FROM public.feed_posts child WHERE child.parent_id = post.id)
+      )
+  ),
+  page AS (
+    SELECT post.id, candidates.inquiry_team_id
+    FROM candidates
+    JOIN public.feed_posts post ON post.id = candidates.id
+    WHERE auth.uid() IS NOT NULL
+      AND public.can_open_tournament(tournament_uuid)
+      AND (p_post_ids IS NULL OR post.id = ANY (p_post_ids))
+      AND (
+        p_before_created_at IS NULL
+        OR (post.created_at, post.id) < (
+          p_before_created_at,
+          COALESCE(p_before_id, '00000000-0000-0000-0000-000000000000'::uuid)
+        )
+      )
+      AND (
+        p_after_created_at IS NULL
+        OR (post.created_at, post.id) > (
+          p_after_created_at,
+          COALESCE(p_after_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+        )
+      )
+      AND public.can_select_feed_post(post.id)
+    ORDER BY
+      CASE WHEN p_after_created_at IS NOT NULL THEN post.created_at END ASC,
+      CASE WHEN p_after_created_at IS NOT NULL THEN post.id END ASC,
+      CASE WHEN p_after_created_at IS NULL THEN post.created_at END DESC,
+      CASE WHEN p_after_created_at IS NULL THEN post.id END DESC
+    LIMIT CASE
+      WHEN p_post_ids IS NOT NULL OR p_limit IS NULL THEN NULL
+      ELSE GREATEST(1, LEAST(p_limit, 100))
+    END
+  )
+  SELECT row.*,
+    CASE WHEN post.is_public THEN '[]'::JSONB ELSE COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', team.id,
+        'name', team.name,
+        'withdrawn', registration.status IS DISTINCT FROM 'registered'
+      ) ORDER BY team.name, team.id)
+      FROM public.teams team
+      LEFT JOIN public.tournament_registrations registration
+        ON registration.tournament_id = tournament_uuid AND registration.team_id = team.id
+      WHERE (
+          team.id = page.inquiry_team_id
+          OR team.id IN (SELECT audience.team_id FROM public.feed_post_teams audience WHERE audience.post_id = post.id)
+        )
+        AND ((SELECT staff FROM viewer) OR (registration.status = 'registered' AND public.is_team_staff(team.id)))
+    ), '[]'::JSONB) END,
+    CASE
+      WHEN page.inquiry_team_id IS NOT NULL AND post.from_kind = 'team'
+        AND post.body <> 'Staff thread for this registered team.' THEN page.inquiry_team_id
+      WHEN (SELECT staff FROM viewer) OR public.is_team_staff(post.origin_team_id) THEN post.origin_team_id
+      ELSE NULL
+    END,
+    post.multi_team
+  FROM page
+  JOIN public.feed_posts post ON post.id = page.id
+  CROSS JOIN LATERAL public.feed_post_row(post) row
+  ORDER BY
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.created_at END ASC,
+    CASE WHEN p_after_created_at IS NOT NULL THEN post.id END ASC,
+    CASE WHEN p_after_created_at IS NULL THEN post.created_at END DESC,
+    CASE WHEN p_after_created_at IS NULL THEN post.id END DESC;
+$$;
+
+-- Empty placeholder threads from the old Team threads tab.
+DELETE FROM public.feed_posts post
+WHERE post.post_kind = 'inquiry'
+  AND post.parent_id IS NULL
+  AND post.owner_kind = 'tournament'
+  AND post.body = 'Staff thread for this registered team.'
+  AND NOT EXISTS (SELECT 1 FROM public.feed_posts child WHERE child.parent_id = post.id)
+  AND NOT EXISTS (SELECT 1 FROM public.feed_reactions reaction WHERE reaction.post_id = post.id);
+
+REVOKE ALL ON FUNCTION public.create_tournament_private_post(UUID, TEXT, UUID[], UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_tournament_home_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[], TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_tournament_private_post(UUID, TEXT, UUID[], UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_home_feed(UUID, INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[], TEXT, UUID) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';
