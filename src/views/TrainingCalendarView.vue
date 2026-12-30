@@ -14,10 +14,57 @@
 
       <TrainingEventCard v-for="event in visibleEvents" :key="event.id" :event="event" show-meta :testid="`training-event-${event.id}`">
         <template #actions>
-          <div v-if="membership.isStaff" class="flex flex-col gap-2">
-            <button type="button" class="btn btn-secondary text-xs" @click="openEditor(event)">{{ membership.isHeadTrainer ? 'Edit' : 'Open' }}</button>
-            <button v-if="membership.isHeadTrainer" type="button" class="btn text-xs bg-red-100 text-red-700" @click="remove(event)">Delete</button>
+          <div v-if="membership.isHeadTrainer" class="relative row-menu-root shrink-0">
+            <button
+              type="button"
+              class="p-2 rounded-full text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+              :aria-label="`Event actions for ${event.event_date}`"
+              :aria-expanded="openMenuId === event.id"
+              aria-haspopup="menu"
+              :data-testid="`training-event-menu-${event.id}`"
+              @click.stop="toggleMenu(event.id)"
+            >
+              <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="6" r="1.6" />
+                <circle cx="12" cy="12" r="1.6" />
+                <circle cx="12" cy="18" r="1.6" />
+              </svg>
+            </button>
+            <div
+              v-if="openMenuId === event.id"
+              class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg z-30 py-1"
+              role="menu"
+              :data-testid="`training-event-menu-panel-${event.id}`"
+              @click.stop
+            >
+              <button
+                type="button"
+                class="w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                role="menuitem"
+                data-testid="training-event-edit"
+                @click="editFromMenu(event)"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                class="w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-gray-50 dark:hover:bg-slate-700"
+                role="menuitem"
+                data-testid="training-event-delete"
+                @click="remove(event)"
+              >
+                Delete
+              </button>
+            </div>
           </div>
+          <button
+            v-else-if="membership.isStaff"
+            type="button"
+            class="btn btn-secondary text-xs"
+            @click="openEditor(event)"
+          >
+            Open
+          </button>
         </template>
       </TrainingEventCard>
       <p v-if="!visibleEvents.length" class="card text-sm text-gray-600 dark:text-gray-300">No events yet.</p>
@@ -34,7 +81,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useTrainingManageStore } from '../stores/trainingManage.js'
@@ -49,6 +96,7 @@ const manage = useTrainingManageStore()
 const { assignmentCrumbs } = usePageBreadcrumbs()
 const editorOpen = ref(false)
 const editing = ref(null)
+const openMenuId = ref(null)
 const training = computed(() => viewingAsTeamStore.selectedTraining)
 const visibleEvents = computed(() => {
   if (membership.isStaff) return manage.events
@@ -56,20 +104,42 @@ const visibleEvents = computed(() => {
 })
 
 const openEditor = (event = null) => {
+  openMenuId.value = null
   editing.value = event
   editorOpen.value = true
 }
 
+const toggleMenu = (eventId) => {
+  openMenuId.value = openMenuId.value === eventId ? null : eventId
+}
+
+const onDocumentClick = (event) => {
+  if (event.target.closest?.('.row-menu-root')) return
+  openMenuId.value = null
+}
+
+const editFromMenu = (event) => {
+  openEditor(event)
+}
+
 const remove = async (event) => {
+  openMenuId.value = null
   const result = await manage.deleteEvent(event.id)
   if (!result.error) await reload()
 }
 
 const reload = async () => {
   editorOpen.value = false
+  openMenuId.value = null
   if (training.value?.id) await manage.loadEvents(training.value.id)
 }
 
-onMounted(reload)
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+  reload()
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick)
+})
 watch(() => viewingAsTeamStore.selectedTrainingId, reload)
 </script>
