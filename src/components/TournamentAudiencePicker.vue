@@ -8,7 +8,7 @@
         data-testid="audience-groups-toggle"
         @click="toggle('groups')"
       >
-        <span class="truncate">{{ groupSummary }}</span>
+        <span class="truncate">Age and division</span>
         <span aria-hidden="true" class="text-gray-500">▾</span>
       </button>
       <button
@@ -18,10 +18,20 @@
         data-testid="audience-teams-toggle"
         @click="toggle('teams')"
       >
-        <span class="truncate">{{ teamSummary }}</span>
+        <span class="truncate">Teams</span>
         <span aria-hidden="true" class="text-gray-500">▾</span>
       </button>
     </div>
+
+    <button
+      v-if="modelValue.length"
+      type="button"
+      class="text-sm text-primary-700 dark:text-primary-300 underline"
+      data-testid="audience-selected-link"
+      @click="modalOpen = true"
+    >{{ modelValue.length }} {{ modelValue.length === 1 ? 'team' : 'teams' }}</button>
+
+    <TournamentTeamsModal v-if="modalOpen" :teams="selectedTeams" @close="modalOpen = false" />
 
     <div
       v-if="open === 'groups'"
@@ -104,8 +114,9 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { groupRegistrations, registrationTeamLabel } from '../utils/tournamentAudience.js'
+import TournamentTeamsModal from './TournamentTeamsModal.vue'
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] },
@@ -118,6 +129,14 @@ const emit = defineEmits(['update:modelValue'])
 const root = ref(null)
 const open = ref('')
 const query = ref('')
+const modalOpen = ref(false)
+const selectedTeams = computed(() => props.registrations
+  .filter(row => selected.value.has(row.team_id))
+  .map(row => ({ id: row.team_id, name: row.teams?.name || 'Team', detail: registrationTeamLabel(row) }))
+  .sort((a, b) => a.name.localeCompare(b.name)))
+watch(() => props.modelValue.length, (count) => {
+  if (!count) modalOpen.value = false
+})
 
 const selected = computed(() => new Set(props.modelValue))
 const groups = computed(() => groupRegistrations(props.registrations, props.divisions, props.sportName))
@@ -146,28 +165,6 @@ const setGroup = (rows, checked) => {
   }
   emit('update:modelValue', [...next])
 }
-
-const groupSummary = computed(() => {
-  if (props.registrations.length && state(props.registrations) === 'all') return 'All teams'
-  const labels = []
-  for (const group of groups.value) {
-    if (state(group.teams) === 'all') {
-      labels.push(group.label)
-      continue
-    }
-    for (const child of group.children) {
-      if (state(child.teams) === 'all') labels.push(`${group.label} · ${child.label}`)
-    }
-  }
-  return labels.length ? labels.join(', ') : 'Age and division'
-})
-
-const teamSummary = computed(() => {
-  const rows = props.registrations.filter(row => selected.value.has(row.team_id))
-  if (!rows.length) return 'Teams'
-  if (rows.length === 1) return rows[0].teams?.name || '1 team'
-  return `${rows.length} teams`
-})
 
 const toggle = (panel) => {
   open.value = open.value === panel ? '' : panel

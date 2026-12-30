@@ -91,28 +91,19 @@
           <p v-if="post.origin_team_id">
             From <TeamNameLink :team-id="post.origin_team_id" :name="teamName(post, post.origin_team_id)" /> to tournament staff
           </p>
-          <p v-else-if="!canPost">
+          <p v-else-if="!canPost && audienceOf(post).length">
             <template v-for="(team, index) in audienceOf(post)" :key="team.id">
               <span v-if="index">, </span><TeamNameLink :team-id="team.id" :name="team.name" />
             </template>
             and tournament staff
           </p>
-          <p v-else-if="audienceOf(post).length === 1">
-            To <TeamNameLink :team-id="audienceOf(post)[0].id" :name="audienceOf(post)[0].name" />
-            <span v-if="audienceOf(post)[0].withdrawn"> (withdrawn)</span>
-          </p>
-          <template v-else>
-            <button type="button" class="underline" :aria-expanded="expandedAudience === post.id" data-testid="tournament-post-audience-toggle" @click="expandedAudience = expandedAudience === post.id ? null : post.id">
-              To {{ audienceOf(post).length }} teams
-            </button>
-            <ul v-if="expandedAudience === post.id" class="space-y-1" data-testid="tournament-post-audience-list">
-              <li v-for="team in audienceOf(post)" :key="team.id" class="flex flex-wrap items-center gap-2">
-                <TeamNameLink :team-id="team.id" :name="team.name" />
-                <span v-if="team.withdrawn">(withdrawn)</span>
-                <button v-else type="button" class="text-primary-700 dark:text-primary-300 underline" :data-testid="`tournament-message-team-${team.id}`" @click="messageTeam(team.id)">Message</button>
-              </li>
-            </ul>
-          </template>
+          <button
+            v-else-if="canPost && audienceOf(post).length"
+            type="button"
+            class="underline"
+            data-testid="tournament-post-audience-link"
+            @click="teamsModalPostId = post.id"
+          >{{ audienceOf(post).length }} {{ audienceOf(post).length === 1 ? 'team' : 'teams' }}</button>
         </div>
       </template>
       <template v-if="post.multi_team && canRespond(post)" #action>
@@ -154,6 +145,13 @@
       </template>
     </FeedThread>
     </HomeFeedControls>
+    <TournamentTeamsModal
+      v-if="teamsModalPost"
+      :teams="modalTeams(teamsModalPost)"
+      :can-message="canPost"
+      @close="teamsModalPostId = null"
+      @message="teamId => { teamsModalPostId = null; messageTeam(teamId) }"
+    />
   </div>
 </template>
 
@@ -167,6 +165,7 @@ import FeedThread from './FeedThread.vue'
 import HomeFeedControls from './HomeFeedControls.vue'
 import TeamNameLink from './TeamNameLink.vue'
 import TournamentAudiencePicker from './TournamentAudiencePicker.vue'
+import TournamentTeamsModal from './TournamentTeamsModal.vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
@@ -199,7 +198,7 @@ const editDraft = ref('')
 const mode = ref('private')
 const selectedTeams = ref([])
 const asTeamId = ref('')
-const expandedAudience = ref(null)
+const teamsModalPostId = ref(null)
 const composer = ref(null)
 const draftInput = ref(null)
 const audienceModes = [{ id: 'private', label: 'Private teams' }, { id: 'public', label: 'Public' }]
@@ -272,8 +271,13 @@ const teamName = (post, teamId) => audienceOf(post).find(team => team.id === tea
 const canRespond = (post) => (props.canPost ? audienceOf(post).some(team => !team.withdrawn) : myTeams.value.length > 0)
 const canDelete = (post) => post.author_id === authStore.user?.id || (props.canPost && post.post_kind !== 'inquiry')
 
+const teamsModalPost = computed(() => feedStore.tournamentHomePosts.find(post => post.id === teamsModalPostId.value) || null)
+const modalTeams = (post) => {
+  const details = new Map(registrations.value.map(row => [row.team_id, registrationTeamLabel(row)]))
+  return audienceOf(post).map(team => ({ ...team, detail: details.get(team.id) || '' }))
+}
+
 const focusComposer = async () => {
-  expandedAudience.value = null
   await nextTick()
   composer.value?.scrollIntoView({ block: 'center' })
   draftInput.value?.focus({ preventScroll: true })
@@ -297,7 +301,7 @@ const respond = async (post) => {
     return
   }
   if (props.canPost && teams.length > 1) {
-    expandedAudience.value = post.id
+    teamsModalPostId.value = post.id
     return
   }
   if (teams[0]) await messageTeam(teams[0].id)
