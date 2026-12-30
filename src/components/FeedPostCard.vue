@@ -58,6 +58,7 @@
         <template v-else>{{ part.text }}</template>
       </template>
     </p>
+    <slot name="audience" />
     <p v-if="meta" class="text-xs text-gray-500">{{ meta }}</p>
     <slot name="summary" />
     <slot name="actions" />

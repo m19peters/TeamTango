@@ -1,9 +1,10 @@
 <template>
   <div class="space-y-3">
-    <div class="flex justify-end">
+    <div class="flex items-center justify-end gap-2">
+      <slot name="filter" />
       <button
         type="button"
-        class="btn btn-secondary text-sm"
+        class="btn btn-secondary text-sm shrink-0"
         :disabled="refreshing"
         data-testid="home-feed-refresh"
         @click="$emit('refresh')"

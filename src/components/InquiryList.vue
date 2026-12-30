@@ -4,9 +4,9 @@
       <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Inquiries</h2>
       <p class="text-sm text-gray-600 dark:text-gray-300">Staff-only posts about games and {{ inquiryNoun }}.</p>
     </div>
-    <p v-if="!visibleInquiries.length" class="text-sm text-gray-600 dark:text-gray-300">No inquiries yet.</p>
+    <p v-if="!feedStore.inquiries.length" class="text-sm text-gray-600 dark:text-gray-300">No inquiries yet.</p>
     <FeedThread
-      v-for="post in visibleInquiries"
+      v-for="post in feedStore.inquiries"
       :key="post.id"
       :post="post"
       :title="post.author_name"
@@ -24,31 +24,16 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { useFeedStore } from '../stores/feeds.js'
-import { useTournamentManageStore } from '../stores/tournamentManage.js'
 import FeedThread from './FeedThread.vue'
 
 const props = defineProps({
   kind: { type: String, required: true },
   ownerId: { type: String, required: true },
-  eventKind: { type: String, default: 'tournament' },
-  preRegistrationOnly: { type: Boolean, default: false }
+  eventKind: { type: String, default: 'tournament' }
 })
 
 const feedStore = useFeedStore()
-const manage = useTournamentManageStore()
 const inquiryNoun = computed(() => (props.eventKind === 'training' ? 'trainings' : 'tournaments'))
-const registeredTeamIds = computed(() => new Set(
-  manage.registrations.filter(row => row.status === 'registered').map(row => row.team_id)
-))
-const inquiryTeamId = (post) => (post.from_kind === 'team' ? post.from_id : (post.owner_kind === 'team' ? post.owner_id : null))
-const visibleInquiries = computed(() => {
-  if (!props.preRegistrationOnly || props.kind !== 'tournament') return feedStore.inquiries
-  return feedStore.inquiries.filter(post => {
-    const teamId = inquiryTeamId(post)
-    return teamId && !registeredTeamIds.value.has(teamId)
-  })
-})
-
 const isSent = (post) => post.from_kind === props.kind && post.from_id === props.ownerId
 
 const inquiryLabel = (post) => {
@@ -79,9 +64,8 @@ const { settle } = useFeedTarget({
 const reload = async () => {
   const token = feedStore.target?.token
   await feedStore.loadInquiries(props.kind, props.ownerId)
-  if (props.preRegistrationOnly && props.kind === 'tournament') await manage.loadRegistrations(props.ownerId)
   await settle(token)
-  const ids = visibleInquiries.value.map(post => post.id)
+  const ids = feedStore.inquiries.map(post => post.id)
   await feedStore.markRead('inquiry', [...ids, ...feedStore.descendantIds(ids)])
 }
 

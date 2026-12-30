@@ -69,7 +69,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { divisionLabel, useTournamentManageStore } from '../stores/tournamentManage.js'
-import { useFeedStore } from '../stores/feeds.js'
 import { getSportAgeGroups } from '../data/sportOptions.js'
 import { genderLabel, registrationGenderMismatch } from '../data/teamGender.js'
 
@@ -83,7 +82,6 @@ const props = defineProps({
 })
 
 const manage = useTournamentManageStore()
-const feedStore = useFeedStore()
 const newDivision = reactive({ ageGroup: '', divisionName: '' })
 const teamQuery = ref('')
 const lookupRows = ref([])
@@ -135,8 +133,7 @@ const searchTeams = async () => {
 }
 
 const register = async (team) => {
-  const result = await manage.registerTeam(props.tournamentId, team.id, registerAge[team.id])
-  if (!result.error) await feedStore.loadTournamentHomeFeed(props.tournamentId)
+  await manage.registerTeam(props.tournamentId, team.id, registerAge[team.id])
 }
 
 const changeAge = async (row, ageGroup) => {
