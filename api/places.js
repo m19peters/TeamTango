@@ -14,11 +14,6 @@ async function readBody(req) {
 }
 
 export async function searchPlaces({ query, accessToken }) {
-  const apiKey = process.env.GOOGLE_PLACES_API_KEY
-  if (!apiKey) {
-    return { status: 503, body: { error: 'Place search is not configured.' } }
-  }
-
   const supabaseUrl = normalizeSupabaseUrl(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
   const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ''
   if (!supabaseUrl || !supabaseAnonKey) {
@@ -34,6 +29,11 @@ export async function searchPlaces({ query, accessToken }) {
   const { data, error } = await supabase.auth.getUser(accessToken)
   if (error || !data?.user) {
     return { status: 401, body: { error: 'Sign in to search places.' } }
+  }
+
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY
+  if (!apiKey) {
+    return { status: 503, body: { error: 'Place search is not configured.' } }
   }
 
   const input = String(query || '').trim()

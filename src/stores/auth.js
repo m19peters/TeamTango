@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { supabase, onAuthStateChange, abortSessionRequests } from '../config/supabase.js'
+import { supabase, onAuthStateChange, abortSessionRequests, clearPersistedSession } from '../config/supabase.js'
 import { changeSession } from '../utils/session.js'
 import { authRedirectUrl, isPasswordRecoveryLink } from '../utils/authMessages.js'
 
@@ -79,18 +79,34 @@ export const useAuthStore = defineStore('auth', () => {
     return { data, error }
   }
 
+  const finishLocalSignOut = async () => {
+    clearPersistedSession()
+    try {
+      await supabase.auth.signOut({ scope: 'local' })
+    } catch {
+      // Local storage is already cleared. The next getSession() reads that.
+    }
+    applySession(null)
+    passwordRecovery.value = false
+  }
+
   const signOut = async () => {
     if (signingOut.value) return { error: null, pending: true }
     signingOut.value = true
     try {
-      const { error } = await supabase.auth.signOut()
-      if (!error) {
-        applySession(null)
-        passwordRecovery.value = false
+      let error = null
+      try {
+        ;({ error } = await supabase.auth.signOut())
+      } catch (caught) {
+        error = caught
       }
-      return { error }
-    } catch (error) {
-      return { error }
+      // Always drop the local session so a missing or revoked server session
+      // cannot leave the app signed in and unable to sign in again.
+      await finishLocalSignOut()
+      if (error) {
+        console.warn('Signed out locally after the server session could not be closed.', error.message || error)
+      }
+      return { error: null }
     } finally {
       signingOut.value = false
     }
@@ -99,8 +115,26 @@ export const useAuthStore = defineStore('auth', () => {
   const initialize = () => {
     if (initializePromise) return initializePromise
 
-    initializePromise = supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      applySession(currentSession)
+    initializePromise = supabase.auth.getSession().then(async ({ data: { session: currentSession } }) => {
+      if (!currentSession) {
+        applySession(null)
+        loading.value = false
+        return
+      }
+      const { data, error } = await supabase.auth.getUser()
+      const sessionGone = error && (
+        error.name === 'AuthSessionMissingError'
+        || error.status === 401
+        || error.status === 403
+      )
+      if (sessionGone) {
+        clearPersistedSession()
+        applySession(null)
+      } else if (data?.user) {
+        applySession({ ...currentSession, user: data.user })
+      } else {
+        applySession(currentSession)
+      }
       loading.value = false
     })
 
