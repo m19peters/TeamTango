@@ -14,8 +14,8 @@ import TournamentHomeView from './views/TournamentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
 import CalendarGate from './views/CalendarGate.vue'
 import StandingsView from './views/StandingsView.vue'
-import DiscoveryView from './views/DiscoveryView.vue'
-import RosterView from './views/RosterView.vue'
+import DiscoveryGate from './views/DiscoveryGate.vue'
+import RosterGate from './views/RosterGate.vue'
 import FeedView from './views/FeedView.vue'
 import RankingsView from './views/RankingsView.vue'
 import InviteView from './views/InviteView.vue'
@@ -27,6 +27,8 @@ import { useTournamentMembershipStore } from './stores/tournamentMembership.js'
 import { ensureMemberships } from './stores/memberships.js'
 import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
 import { useTournamentStore } from './stores/tournaments.js'
+import { useTrainingStore } from './stores/trainings.js'
+import { useTrainingMembershipStore } from './stores/trainingMembership.js'
 import { sessionActionsPlugin, startSessionCheck } from './utils/session.js'
 import { watchStaleSessionActions } from './stores/sessionCleanup.js'
 
@@ -38,6 +40,7 @@ const router = createRouter({
     { path: '/teams', name: 'Teams', component: TeamsView, meta: { requiresAuth: true } },
     { path: '/tournaments', name: 'Tournaments', component: TournamentsView, meta: { requiresAuth: true } },
     { path: '/training', name: 'Training', component: TrainingView, meta: { requiresAuth: true } },
+    { path: '/training/discover', name: 'TrainingDiscover', component: DiscoveryGate, meta: { requiresAuth: true } },
     { path: '/assignments', redirect: '/teams' },
     { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },
     { path: '/home', name: 'OpenHome', component: HomeGate, meta: { requiresAuth: true, needsSelection: true } },
@@ -46,8 +49,8 @@ const router = createRouter({
     { path: '/tournament-feed', redirect: '/home' },
     { path: '/standings', name: 'Standings', component: StandingsView, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/export', redirect: '/calendar', meta: { requiresAuth: true } },
-    { path: '/discovery', name: 'Discovery', component: DiscoveryView, meta: { requiresAuth: true, needsSelection: true } },
-    { path: '/roster', name: 'Roster', component: RosterView, meta: { requiresAuth: true, needsSelection: true } },
+    { path: '/discovery', name: 'Discovery', component: DiscoveryGate, meta: { requiresAuth: true, needsSelection: true } },
+    { path: '/roster', name: 'Roster', component: RosterGate, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
@@ -130,30 +133,39 @@ router.beforeEach(async (to, from, next) => {
     const viewingAsTeamStore = useViewingAsTeamStore()
     const teamMembership = useTeamMembershipStore()
     const tournamentMembership = useTournamentMembershipStore()
+    const trainingMembership = useTrainingMembershipStore()
     const tournamentStore = useTournamentStore()
+    const trainingStore = useTrainingStore()
     if (to.name === 'Discovery') {
       viewingAsTeamStore.restoreSavedSelection()
     }
     await ensureMemberships()
-    if (isCurrent() && !viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
+    if (isCurrent() && !viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTrainingId) {
       viewingAsTeamStore.initializeViewingAsTeam()
     }
     if (isCurrent() && viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTournament) {
       await tournamentStore.loadTournament(viewingAsTeamStore.selectedTournamentId)
     }
+    if (isCurrent() && viewingAsTeamStore.selectedTrainingId && !viewingAsTeamStore.selectedTraining) {
+      await trainingStore.loadTraining(viewingAsTeamStore.selectedTrainingId)
+    }
     if (!isCurrent()) {
       next(authStore.isAuthenticated ? '/teams' : '/')
       return
     }
-    if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId) {
+    if (!viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTrainingId) {
       next(to.name === 'Standings' ? '/tournaments' : '/teams')
       return
     }
-    if (to.name === 'Discovery' && (teamMembership.isPlayerSide || tournamentMembership.isPlayerSide)) {
+    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'team' && teamMembership.isPlayerSide) {
       next('/home')
       return
     }
-    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'tournament' && viewingAsTeamStore.selectedTournament?.event_kind !== 'training' && !tournamentMembership.isTournamentStaff) {
+    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'tournament' && (tournamentMembership.isPlayerSide || !tournamentMembership.isTournamentStaff)) {
+      next('/home')
+      return
+    }
+    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'training' && trainingMembership.isStaff) {
       next('/home')
       return
     }
@@ -161,11 +173,11 @@ router.beforeEach(async (to, from, next) => {
       next('/home')
       return
     }
-    if (to.name === 'Standings' && viewingAsTeamStore.currentKind !== 'tournament') {
+    if (to.name === 'Roster' && viewingAsTeamStore.currentKind === 'training' && !trainingMembership.isStaff) {
       next('/home')
       return
     }
-    if (to.name === 'Calendar' && viewingAsTeamStore.currentKind === 'tournament' && viewingAsTeamStore.selectedTournament?.event_kind === 'training') {
+    if (to.name === 'Standings' && viewingAsTeamStore.currentKind !== 'tournament') {
       next('/home')
       return
     }

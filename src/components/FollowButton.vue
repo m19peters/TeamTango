@@ -16,6 +16,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { useFollowStore } from '../stores/follows.js'
+import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 
 const props = defineProps({
   kind: { type: String, required: true },
@@ -25,11 +26,17 @@ const props = defineProps({
 const router = useRouter()
 const authStore = useAuthStore()
 const followStore = useFollowStore()
+const trainingMembership = useTrainingMembershipStore()
 const busy = ref(false)
 
 const canShow = computed(() => {
   if (!props.targetId) return false
   if (!authStore.isAuthenticated) return true
+  if (props.kind === 'training') {
+    const role = trainingMembership.roleFor(props.targetId)
+    if (role === 'head_trainer' || role === 'trainer') return false
+    return true
+  }
   return !followStore.belongsTo(props.kind, props.targetId)
 })
 

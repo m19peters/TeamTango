@@ -91,6 +91,8 @@ import { useInboxNotificationStore } from '../stores/inboxNotifications.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
+import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
+import { useTrainingStore } from '../stores/trainings.js'
 import { loadMemberships } from '../stores/memberships.js'
 import { useFeedStore } from '../stores/feeds.js'
 import { useNotificationStore } from '../stores/notifications.js'
@@ -112,13 +114,16 @@ const inbox = useInboxNotificationStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const teamMembership = useTeamMembershipStore()
 const tournamentMembership = useTournamentMembershipStore()
+const trainingMembership = useTrainingMembershipStore()
+const trainingStore = useTrainingStore()
 const feedStore = useFeedStore()
 const toastStore = useNotificationStore()
 let openRequest = 0
 
-const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff'])
+const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff', 'head_trainer', 'trainer'])
 
 const assignmentRole = (kind, id) => {
+  if (kind === 'training') return trainingMembership.roleFor(id)
   if (kind === 'tournament') {
     return viewingAsTeamStore.availableTournaments.some(item => item.id === id) ? tournamentMembership.roleFor(id) : null
   }
@@ -129,11 +134,11 @@ const openPostNotification = async (item) => {
   const request = ++openRequest
   const isCurrent = startSessionCheck()
   const payload = item.payload
-  const kind = payload.owner_kind || (item.tournament_id ? 'tournament' : 'team')
-  const ownerId = (kind === 'tournament' ? item.tournament_id : item.team_id) || payload.owner_id
+  const kind = payload.owner_kind || (item.training_id ? 'training' : item.tournament_id ? 'tournament' : 'team')
+  const ownerId = (kind === 'training' ? item.training_id : kind === 'tournament' ? item.tournament_id : item.team_id) || payload.owner_id
 
-  const knownRole = kind === 'tournament' ? tournamentMembership.roleFor(ownerId) : teamMembership.roleFor(ownerId)
-  const needsMemberships = !teamMembership.loaded || !tournamentMembership.loaded || (knownRole && !assignmentRole(kind, ownerId))
+  const knownRole = kind === 'training' ? trainingMembership.roleFor(ownerId) : kind === 'tournament' ? tournamentMembership.roleFor(ownerId) : teamMembership.roleFor(ownerId)
+  const needsMemberships = !teamMembership.loaded || !tournamentMembership.loaded || !trainingMembership.loaded || (knownRole && !assignmentRole(kind, ownerId))
   const [{ data: post, error }] = await Promise.all([
     supabase.from('feed_posts').select('id, is_public, promotion_status').eq('id', payload.post_id).maybeSingle(),
     needsMemberships ? loadMemberships() : null
@@ -152,7 +157,10 @@ const openPostNotification = async (item) => {
     let section = 'feed'
     if (item.kind === 'inquiry') section = 'inquiries'
     if (item.kind === 'promotion_request' && staff && post?.promotion_status === 'pending') section = 'promotions'
-    if (kind === 'tournament') {
+    if (kind === 'training') {
+      viewingAsTeamStore.setViewingAsTraining(ownerId)
+      await trainingStore.loadTraining(ownerId)
+    } else if (kind === 'tournament') {
       viewingAsTeamStore.setViewingAsTeam(null)
       viewingAsTeamStore.setViewingAsTournament(ownerId)
     } else {
@@ -172,8 +180,7 @@ const openPostNotification = async (item) => {
     toastStore.info('Post unavailable', 'That post is no longer available.')
     return
   }
-  viewingAsTeamStore.setViewingAsTeam(null)
-  viewingAsTeamStore.setViewingAsTournament(null)
+  viewingAsTeamStore.clearViewingAsTeam()
   feedStore.setTarget({ ...target, surface: 'feed', section: 'feed' })
   await router.push('/feed')
   if (router.currentRoute.value.path !== '/feed') feedStore.clearTarget()
@@ -190,14 +197,14 @@ const openFeedNotification = async (item) => {
     return
   }
   if (item.payload?.is_public) {
-    viewingAsTeamStore.setViewingAsTeam(null)
-    viewingAsTeamStore.setViewingAsTournament(null)
+    viewingAsTeamStore.clearViewingAsTeam()
     router.push('/feed')
     return
   }
-  if (item.tournament_id) viewingAsTeamStore.setViewingAsTournament(item.tournament_id)
+  if (item.training_id) viewingAsTeamStore.setViewingAsTraining(item.training_id)
+  else if (item.tournament_id) viewingAsTeamStore.setViewingAsTournament(item.tournament_id)
   else if (item.team_id) viewingAsTeamStore.setViewingAsTeam(item.team_id)
-  router.push(item.team_id || item.tournament_id ? '/home' : '/feed')
+  router.push(item.team_id || item.tournament_id || item.training_id ? '/home' : '/feed')
 }
 const detail = ref(null)
 const { currentPageLabel } = usePageBreadcrumbs()

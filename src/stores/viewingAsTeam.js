@@ -2,15 +2,18 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { useTeamStore } from './teams.js'
 import { useTournamentStore } from './tournaments.js'
+import { useTrainingStore } from './trainings.js'
 import { useProfileStore } from './profile.js'
 import { useRosterStore } from './roster.js'
 
 export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
   const selectedTeamId = ref(null)
   const selectedTournamentId = ref(null)
+  const selectedTrainingId = ref(null)
 
   const teamStore = useTeamStore()
   const tournamentStore = useTournamentStore()
+  const trainingStore = useTrainingStore()
   const profileStore = useProfileStore()
   const rosterStore = useRosterStore()
 
@@ -36,7 +39,14 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
       || (tournamentStore.viewedTournament?.id === selectedTournamentId.value ? tournamentStore.viewedTournament : null)
   })
 
+  const selectedTraining = computed(() => {
+    if (!selectedTrainingId.value) return null
+    return trainingStore.trainings.find(training => training.id === selectedTrainingId.value)
+      || (trainingStore.viewedTraining?.id === selectedTrainingId.value ? trainingStore.viewedTraining : null)
+  })
+
   const currentKind = computed(() => {
+    if (selectedTrainingId.value) return 'training'
     if (selectedTournamentId.value) return 'tournament'
     if (selectedTeamId.value) return 'team'
     return null
@@ -63,7 +73,9 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
   const setViewingAsTeam = (teamId) => {
     selectedTeamId.value = teamId
     selectedTournamentId.value = null
+    selectedTrainingId.value = null
     localStorage.removeItem('viewingAsTournament')
+    localStorage.removeItem('viewingAsTraining')
     if (teamId) {
       localStorage.setItem('viewingAsTeam', teamId)
     } else {
@@ -74,18 +86,43 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
   const setViewingAsTournament = (tournamentId) => {
     selectedTournamentId.value = tournamentId
     if (tournamentId) {
+      selectedTeamId.value = null
+      selectedTrainingId.value = null
+      localStorage.removeItem('viewingAsTeam')
+      localStorage.removeItem('viewingAsTraining')
       localStorage.setItem('viewingAsTournament', tournamentId)
     } else {
       localStorage.removeItem('viewingAsTournament')
     }
   }
 
+  const setViewingAsTraining = (trainingId) => {
+    selectedTrainingId.value = trainingId
+    if (trainingId) {
+      selectedTeamId.value = null
+      selectedTournamentId.value = null
+      localStorage.removeItem('viewingAsTeam')
+      localStorage.removeItem('viewingAsTournament')
+      localStorage.setItem('viewingAsTraining', trainingId)
+    } else {
+      localStorage.removeItem('viewingAsTraining')
+    }
+  }
+
   const restoreSavedSelection = () => {
     const savedTeam = localStorage.getItem('viewingAsTeam')
+    const savedTraining = localStorage.getItem('viewingAsTraining')
+    if (savedTraining) {
+      selectedTrainingId.value = savedTraining
+      selectedTeamId.value = null
+      selectedTournamentId.value = null
+      return
+    }
     const savedTournament = localStorage.getItem('viewingAsTournament')
     if (savedTournament) {
       selectedTournamentId.value = savedTournament
       selectedTeamId.value = null
+      selectedTrainingId.value = null
       return
     }
     if (savedTeam) {
@@ -111,13 +148,25 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
       selectedTournamentId.value = null
       localStorage.removeItem('viewingAsTournament')
     }
+
+    const savedTraining = localStorage.getItem('viewingAsTraining')
+    if (savedTraining) {
+      selectedTrainingId.value = savedTraining
+      selectedTeamId.value = null
+      selectedTournamentId.value = null
+    } else {
+      selectedTrainingId.value = null
+      localStorage.removeItem('viewingAsTraining')
+    }
   }
 
   const clearViewingAsTeam = () => {
     selectedTeamId.value = null
     selectedTournamentId.value = null
+    selectedTrainingId.value = null
     localStorage.removeItem('viewingAsTeam')
     localStorage.removeItem('viewingAsTournament')
+    localStorage.removeItem('viewingAsTraining')
   }
 
   const validateSelection = () => {
@@ -140,13 +189,25 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     ) {
       setViewingAsTournament(null)
     }
+
+    if (
+      selectedTrainingId.value
+      && trainingStore.trainings.length
+      && !trainingStore.trainings.some(training => training.id === selectedTrainingId.value)
+      && trainingStore.viewedTraining
+      && trainingStore.viewedTraining.id !== selectedTrainingId.value
+    ) {
+      setViewingAsTraining(null)
+    }
   }
 
   return {
     selectedTeamId,
     selectedTournamentId,
+    selectedTrainingId,
     selectedTeam,
     selectedTournament,
+    selectedTraining,
     currentKind,
     isOpen,
     discoveringAsTournament,
@@ -157,6 +218,7 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
     contextTeams,
     setViewingAsTeam,
     setViewingAsTournament,
+    setViewingAsTraining,
     initializeViewingAsTeam,
     restoreSavedSelection,
     clearViewingAsTeam,

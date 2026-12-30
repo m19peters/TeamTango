@@ -5,7 +5,7 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 
-const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url, rankings_sport_id, rankings_age_group, rankings_gender, rankings_skill_level, rankings_team_name'
+const PROFILE_SELECT = 'id, email, first_name, last_name, theme_preference, account_kind, avatar_url, rankings_sport_id, rankings_age_group, rankings_gender, rankings_skill_level, rankings_team_name, home_location_label, home_place_id, home_latitude, home_longitude'
 
 export const useProfileStore = defineStore('profile', () => {
   const profile = ref(null)

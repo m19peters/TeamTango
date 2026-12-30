@@ -4,7 +4,7 @@ import { sessionGeneration, startSessionCheck } from '../utils/session.js'
 import { useAuthStore } from './auth.js'
 import { useNotificationStore } from './notifications.js'
 
-export const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff'])
+export const STAFF_ROLES = new Set(['manager', 'coach', 'director', 'staff', 'head_trainer', 'trainer'])
 
 // The database serves teams and tournaments from the same calls, so concurrent loads share one request.
 const inFlight = new Map()

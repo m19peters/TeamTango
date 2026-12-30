@@ -13,6 +13,8 @@ import { useProfileStore } from './stores/profile.js'
 import { useRosterStore } from './stores/roster.js'
 import { useTeamMembershipStore } from './stores/teamMembership.js'
 import { useTournamentMembershipStore } from './stores/tournamentMembership.js'
+import { useTrainingMembershipStore } from './stores/trainingMembership.js'
+import { useTrainingStore } from './stores/trainings.js'
 import { loadMemberships } from './stores/memberships.js'
 import { useFollowStore } from './stores/follows.js'
 import { useInboxNotificationStore } from './stores/inboxNotifications.js'
@@ -47,6 +49,8 @@ const profileStore = useProfileStore()
 const rosterStore = useRosterStore()
 const teamMembership = useTeamMembershipStore()
 const tournamentMembership = useTournamentMembershipStore()
+const trainingMembership = useTrainingMembershipStore()
+const trainingStore = useTrainingStore()
 const followStore = useFollowStore()
 const inboxStore = useInboxNotificationStore()
 const feedStore = useFeedStore()
@@ -62,6 +66,7 @@ const shellBusy = computed(() => authStore.loading || authStore.signingOut || en
 
 
 const assignmentTitle = computed(() => {
+  if (viewingAsTeamStore.selectedTraining) return viewingAsTeamStore.selectedTraining.name
   if (viewingAsTeamStore.selectedTournament) return viewingAsTeamStore.selectedTournament.name
   if (viewingAsTeamStore.selectedTeam) {
     const team = viewingAsTeamStore.selectedTeam
@@ -70,18 +75,25 @@ const assignmentTitle = computed(() => {
   return 'TeamTango'
 })
 
-const assignmentLogo = computed(() => viewingAsTeamStore.selectedTeam?.logo_url || null)
+const assignmentLogo = computed(() => viewingAsTeamStore.selectedTraining?.logo_url || viewingAsTeamStore.selectedTeam?.logo_url || null)
 
 const assignmentNav = computed(() => {
   if (!viewingAsTeamStore.isOpen) return []
-  if (viewingAsTeamStore.currentKind === 'tournament') {
-    const training = viewingAsTeamStore.selectedTournament?.event_kind === 'training'
-    if (training) {
+  if (viewingAsTeamStore.currentKind === 'training') {
+    if (trainingMembership.isStaff) {
       return [
         { to: '/home', label: 'Home', icon: 'home' },
-        { to: '/discovery', label: 'Discover', icon: 'discover' }
+        { to: '/calendar', label: 'Calendar', icon: 'calendar' },
+        { to: '/roster', label: 'Roster', icon: 'roster' }
       ]
     }
+    return [
+      { to: '/home', label: 'Registrations', icon: 'home' },
+      { to: '/calendar', label: 'Calendar', icon: 'calendar' },
+      { to: '/discovery', label: 'Discover', icon: 'discover' }
+    ]
+  }
+  if (viewingAsTeamStore.currentKind === 'tournament') {
     const items = [
       { to: '/home', label: 'Home', icon: 'home' },
       { to: '/standings', label: 'Standings', icon: 'roster' },
@@ -106,6 +118,9 @@ const bottomNavIcons = computed(() => themeStore.isDark
 )
 
 const homeUnread = computed(() => {
+  if (viewingAsTeamStore.currentKind === 'training') {
+    return feedStore.assignmentUnread('training', viewingAsTeamStore.selectedTrainingId)
+  }
   if (viewingAsTeamStore.currentKind === 'tournament') {
     return feedStore.assignmentUnread('tournament', viewingAsTeamStore.selectedTournamentId)
   }
@@ -113,8 +128,7 @@ const homeUnread = computed(() => {
 })
 
 const clearAssignmentAndGo = (path) => {
-  viewingAsTeamStore.setViewingAsTeam(null)
-  viewingAsTeamStore.setViewingAsTournament(null)
+  viewingAsTeamStore.clearViewingAsTeam()
   menuOpen.value = false
   router.push(path)
 }
@@ -191,6 +205,7 @@ watch(() => route.fullPath, () => {
 watch(() => teamStore.userTeams, () => viewingAsTeamStore.validateSelection(), { deep: true })
 watch(() => rosterStore.rosterTeams, () => viewingAsTeamStore.validateSelection(), { deep: true })
 watch(() => tournamentStore.tournaments, () => viewingAsTeamStore.validateSelection(), { deep: true })
+watch(() => trainingStore.trainings, () => viewingAsTeamStore.validateSelection(), { deep: true })
 
 const syncSignedInShell = () => {
   const locked = authStore.isAuthenticated && !shellBusy.value
