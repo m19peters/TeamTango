@@ -1,5 +1,12 @@
 export const formatTrainingTime = (value) => (value ? String(value).slice(0, 5) : '')
 
+export const eventAgeGroups = (event) => {
+  if (Array.isArray(event?.age_groups) && event.age_groups.length) return event.age_groups
+  return event?.age_group ? [event.age_group] : []
+}
+
+export const eventAgeLabel = (event) => eventAgeGroups(event).join(', ')
+
 export const playerDisplayName = (player) => `${player?.first_name || ''} ${player?.last_name || ''}`.trim()
 
 export const eventCountLabel = (event) => {

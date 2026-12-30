@@ -15468,6 +15468,7 @@ CREATE TABLE IF NOT EXISTS public.training_events (
   latitude DECIMAL(10, 8),
   longitude DECIMAL(11, 8),
   age_group VARCHAR(40) NOT NULL,
+  age_groups TEXT[] NOT NULL DEFAULT '{}',
   gender VARCHAR(20) NOT NULL CHECK (gender IN ('boys', 'girls', 'coed')),
   skill_levels TEXT[] NOT NULL DEFAULT '{}',
   cost NUMERIC(10, 2),
@@ -15478,6 +15479,24 @@ CREATE TABLE IF NOT EXISTS public.training_events (
   CONSTRAINT training_events_location_present CHECK (length(btrim(location)) > 0),
   CONSTRAINT training_events_skills_present CHECK (cardinality(skill_levels) >= 1)
 );
+
+ALTER TABLE public.training_events ADD COLUMN IF NOT EXISTS age_groups TEXT[] NOT NULL DEFAULT '{}';
+
+UPDATE public.training_events
+SET age_groups = ARRAY[age_group]
+WHERE cardinality(age_groups) = 0
+  AND age_group IS NOT NULL
+  AND btrim(age_group) <> '';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'training_events_ages_present'
+  ) THEN
+    ALTER TABLE public.training_events
+      ADD CONSTRAINT training_events_ages_present CHECK (cardinality(age_groups) >= 1);
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public.training_event_trainers (
   event_id UUID REFERENCES public.training_events(id) ON DELETE CASCADE NOT NULL,
@@ -16225,6 +16244,9 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[]);
+DROP FUNCTION IF EXISTS public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[], TEXT[]);
+
 CREATE OR REPLACE FUNCTION public.save_training_event(
   p_training_id UUID,
   p_event_id UUID,
@@ -16240,7 +16262,8 @@ CREATE OR REPLACE FUNCTION public.save_training_event(
   p_cost NUMERIC,
   p_max_players INTEGER,
   p_description TEXT,
-  p_trainer_ids UUID[]
+  p_trainer_ids UUID[],
+  p_age_groups TEXT[] DEFAULT NULL
 )
 RETURNS public.training_events
 LANGUAGE plpgsql
@@ -16250,11 +16273,22 @@ AS $$
 DECLARE
   saved public.training_events%ROWTYPE;
   trainer UUID;
+  ages TEXT[];
 BEGIN
   IF auth.uid() IS NULL OR NOT public.is_training_head(p_training_id) THEN
     RAISE EXCEPTION 'Only a head trainer can save an event.';
   END IF;
-  IF p_event_date IS NULL OR btrim(COALESCE(p_location, '')) = '' OR btrim(COALESCE(p_age_group, '')) = '' THEN
+  ages := ARRAY(
+    SELECT btrim(age)
+    FROM unnest(
+      COALESCE(p_age_groups, ARRAY[]::TEXT[])
+      || CASE WHEN btrim(COALESCE(p_age_group, '')) = '' THEN ARRAY[]::TEXT[] ELSE ARRAY[p_age_group] END
+    ) WITH ORDINALITY AS selected(age, n)
+    WHERE btrim(COALESCE(age, '')) <> ''
+    GROUP BY btrim(age)
+    ORDER BY MIN(n)
+  );
+  IF p_event_date IS NULL OR btrim(COALESCE(p_location, '')) = '' OR cardinality(ages) < 1 THEN
     RAISE EXCEPTION 'Date, location, and age are required.';
   END IF;
   IF p_gender NOT IN ('boys', 'girls', 'coed') THEN
@@ -16273,10 +16307,10 @@ BEGIN
   IF p_event_id IS NULL THEN
     INSERT INTO public.training_events (
       training_id, event_date, event_time, location, place_id, latitude, longitude,
-      age_group, gender, skill_levels, cost, max_players, description
+      age_group, age_groups, gender, skill_levels, cost, max_players, description
     ) VALUES (
       p_training_id, p_event_date, p_event_time, btrim(p_location), p_place_id, p_latitude, p_longitude,
-      btrim(p_age_group), p_gender, p_skill_levels, p_cost, p_max_players, NULLIF(btrim(COALESCE(p_description, '')), '')
+      ages[1], ages, p_gender, p_skill_levels, p_cost, p_max_players, NULLIF(btrim(COALESCE(p_description, '')), '')
     )
     RETURNING * INTO saved;
   ELSE
@@ -16287,7 +16321,8 @@ BEGIN
         place_id = p_place_id,
         latitude = p_latitude,
         longitude = p_longitude,
-        age_group = btrim(p_age_group),
+        age_group = ages[1],
+        age_groups = ages,
         gender = p_gender,
         skill_levels = p_skill_levels,
         cost = p_cost,
@@ -16642,7 +16677,11 @@ AS $$
     ON event.training_id = training.id
    AND event.event_date >= CURRENT_DATE
   WHERE (p_name IS NULL OR btrim(p_name) = '' OR training.name ILIKE '%' || btrim(p_name) || '%')
-    AND (p_age IS NULL OR btrim(p_age) = '' OR event.age_group = p_age)
+    AND (
+      p_age IS NULL OR btrim(p_age) = ''
+      OR btrim(p_age) = ANY (event.age_groups)
+      OR event.age_group = btrim(p_age)
+    )
     AND (
       p_gender IS NULL OR btrim(p_gender) = ''
       OR event.gender = p_gender
@@ -16668,6 +16707,8 @@ AS $$
     training.name;
 $$;
 
+DROP FUNCTION IF EXISTS public.list_training_events(UUID, BOOLEAN);
+
 CREATE OR REPLACE FUNCTION public.list_training_events(p_training_id UUID, p_upcoming_only BOOLEAN DEFAULT FALSE)
 RETURNS TABLE (
   id UUID,
@@ -16679,6 +16720,7 @@ RETURNS TABLE (
   latitude DECIMAL,
   longitude DECIMAL,
   age_group TEXT,
+  age_groups TEXT[],
   gender TEXT,
   skill_levels TEXT[],
   cost NUMERIC,
@@ -16703,6 +16745,11 @@ AS $$
     event.latitude,
     event.longitude,
     event.age_group::TEXT,
+    CASE
+      WHEN cardinality(event.age_groups) >= 1 THEN event.age_groups
+      WHEN btrim(COALESCE(event.age_group, '')) = '' THEN ARRAY[]::TEXT[]
+      ELSE ARRAY[event.age_group::TEXT]
+    END,
     event.gender::TEXT,
     event.skill_levels,
     event.cost,
@@ -17091,7 +17138,7 @@ GRANT SELECT (home_location_label, home_place_id, home_latitude, home_longitude)
 
 REVOKE ALL ON FUNCTION public.get_my_trainings() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_training(UUID) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[]) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[], TEXT[]) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_training_event(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_training(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.register_training_event(UUID, UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
@@ -17110,7 +17157,7 @@ REVOKE ALL ON FUNCTION public.training_discover_origin() FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.get_my_trainings() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_training(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_training_event(UUID, UUID, DATE, TIME, TEXT, TEXT, DECIMAL, DECIMAL, TEXT, TEXT, TEXT[], NUMERIC, INTEGER, TEXT, UUID[], TEXT[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_training_event(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_training(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.register_training_event(UUID, UUID, TEXT, TEXT, TEXT) TO authenticated;

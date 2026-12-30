@@ -10,14 +10,18 @@
           <input v-model="form.time" type="time" class="input-field mt-1" data-testid="training-event-time" />
         </label>
         <label class="block text-sm">Location
-          <LocationSearch v-model="form.location" class="mt-1" @place="onPlace" />
+          <LocationSearch v-model="form.location" class="mt-1" required @place="onPlace" />
         </label>
-        <label class="block text-sm">Age
-          <select v-model="form.ageGroup" required class="input-field mt-1" data-testid="training-event-age">
-            <option value="">Choose an age</option>
-            <option v-for="age in ages" :key="age" :value="age">{{ age }}</option>
-          </select>
-        </label>
+        <fieldset class="space-y-1" data-testid="training-event-age">
+          <legend class="text-sm">Age</legend>
+          <p class="text-xs text-gray-500 dark:text-gray-400">Choose at least one.</p>
+          <div class="max-h-36 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-600 p-2 grid grid-cols-2 gap-1">
+            <label v-for="age in ages" :key="age" class="flex items-center gap-2 text-sm">
+              <input v-model="form.ageGroups" type="checkbox" :value="age" :data-testid="`training-age-${age}`" />
+              {{ age }}
+            </label>
+          </div>
+        </fieldset>
         <label class="block text-sm">Gender
           <select v-model="form.gender" required class="input-field mt-1" data-testid="training-event-gender">
             <option v-for="gender in genders" :key="gender" :value="gender">{{ genderLabel(gender) }}</option>
@@ -25,6 +29,7 @@
         </label>
         <fieldset class="space-y-1">
           <legend class="text-sm">Skill range</legend>
+          <p class="text-xs text-gray-500 dark:text-gray-400">Choose at least one.</p>
           <label v-for="skill in TRAINING_SKILLS" :key="skill" class="flex items-center gap-2 text-sm">
             <input v-model="form.skills" type="checkbox" :value="skill" :data-testid="`training-skill-${skill}`" />
             {{ skill }}
@@ -66,6 +71,8 @@
         <p v-if="!roster.length" class="text-sm text-gray-500">No players on the master roster yet.</p>
       </div>
 
+      <p v-if="formError" class="text-sm text-red-700 dark:text-red-300" data-testid="training-event-error">{{ formError }}</p>
+
       <div class="flex gap-2">
         <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
         <button v-if="canEdit" type="submit" class="btn btn-primary flex-1" :disabled="saving" data-testid="training-event-save">{{ saving ? 'Saving...' : 'Save event' }}</button>
@@ -82,8 +89,8 @@ import { TRAINING_SKILLS, useTrainingStore } from '../stores/trainings.js'
 import { useTrainingManageStore } from '../stores/trainingManage.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { genderChoicesForSport, genderLabel, resolvedTeamGender } from '../data/teamGender.js'
-import { getSportAgeGroups } from '../data/sportOptions.js'
-import { playerDisplayName } from '../utils/trainingFormat.js'
+import { getSportAgeGroups, withCurrentValue } from '../data/sportOptions.js'
+import { eventAgeGroups, playerDisplayName } from '../utils/trainingFormat.js'
 
 const props = defineProps({
   training: { type: Object, required: true },
@@ -96,25 +103,31 @@ const trainingStore = useTrainingStore()
 const manage = useTrainingManageStore()
 const membership = useTrainingMembershipStore()
 const saving = ref(false)
+const formError = ref('')
 const placeId = ref(props.event?.place_id || null)
 const canEdit = computed(() => membership.isHeadTrainer)
 const staff = computed(() => membership.staff)
 const roster = computed(() => manage.roster)
 const sportName = computed(() => props.training?.sports?.name || '')
-const ages = computed(() => getSportAgeGroups(sportName.value))
 const genders = computed(() => genderChoicesForSport(sportName.value))
 
 const form = reactive({
   date: props.event?.event_date || '',
   time: props.event?.event_time ? String(props.event.event_time).slice(0, 5) : '',
   location: props.event?.location || '',
-  ageGroup: props.event?.age_group || '',
+  ageGroups: eventAgeGroups(props.event),
   gender: props.event?.gender || resolvedTeamGender(sportName.value, '') || genders.value[0] || 'coed',
   skills: [...(props.event?.skill_levels || [])],
   cost: props.event?.cost ?? '',
   maxPlayers: props.event?.max_players || 1,
   trainerIds: [...(props.event?.trainer_ids || [])],
   description: props.event?.description || ''
+})
+
+const ages = computed(() => {
+  let options = getSportAgeGroups(sportName.value)
+  for (const age of form.ageGroups) options = withCurrentValue(options, age)
+  return options
 })
 
 const registrationStatus = (playerId) => manage.registrations.find(row => row.event_id === props.event?.id && row.player_id === playerId && row.status !== 'cancelled')?.status
@@ -133,27 +146,54 @@ const rosterPlayer = async (playerId) => {
 }
 
 const save = async () => {
+  formError.value = ''
+  if (!form.location.trim()) {
+    formError.value = 'Location is required.'
+    return
+  }
+  if (!form.ageGroups.length) {
+    formError.value = 'Choose an age.'
+    return
+  }
+  if (!form.skills.length) {
+    formError.value = 'Choose a skill range.'
+    return
+  }
+  if (!form.trainerIds.length) {
+    formError.value = 'Choose a trainer.'
+    return
+  }
   saving.value = true
-  const coords = await trainingStore.resolveLocation(form.location, placeId.value)
-  const result = await manage.saveEvent({
-    p_training_id: props.training.id,
-    p_event_id: props.event?.id || null,
-    p_event_date: form.date,
-    p_event_time: form.time || null,
-    p_location: form.location,
-    p_place_id: coords.placeId,
-    p_latitude: coords.latitude,
-    p_longitude: coords.longitude,
-    p_age_group: form.ageGroup,
-    p_gender: form.gender,
-    p_skill_levels: form.skills,
-    p_cost: form.cost === '' ? null : Number(form.cost),
-    p_max_players: Number(form.maxPlayers),
-    p_description: form.description,
-    p_trainer_ids: form.trainerIds
-  })
-  saving.value = false
-  if (!result.error) emit('saved')
+  try {
+    const coords = await trainingStore.resolveLocation(form.location, placeId.value)
+    const result = await manage.saveEvent({
+      p_training_id: props.training.id,
+      p_event_id: props.event?.id || null,
+      p_event_date: form.date,
+      p_event_time: form.time || null,
+      p_location: form.location,
+      p_place_id: coords.placeId,
+      p_latitude: coords.latitude,
+      p_longitude: coords.longitude,
+      p_age_group: form.ageGroups[0],
+      p_age_groups: form.ageGroups,
+      p_gender: form.gender,
+      p_skill_levels: form.skills,
+      p_cost: form.cost === '' ? null : Number(form.cost),
+      p_max_players: Number(form.maxPlayers),
+      p_description: form.description,
+      p_trainer_ids: form.trainerIds
+    })
+    if (result.error) {
+      formError.value = result.error.message || 'Could not save event.'
+      return
+    }
+    emit('saved')
+  } catch (error) {
+    formError.value = error.message || 'Could not save event.'
+  } finally {
+    saving.value = false
+  }
 }
 
 onMounted(async () => {

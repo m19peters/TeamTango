@@ -66,6 +66,7 @@ import FollowButton from './FollowButton.vue'
 import TrainingEventCard from './TrainingEventCard.vue'
 import TrainingRegisterModal from './TrainingRegisterModal.vue'
 import { TRAINING_SKILLS } from '../stores/trainings.js'
+import { eventAgeGroups } from '../utils/trainingFormat.js'
 import { useTrainingManageStore } from '../stores/trainingManage.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useFollowStore } from '../stores/follows.js'
@@ -85,9 +86,9 @@ const events = ref([])
 const registerEvent = ref(null)
 const filters = reactive({ age: '', gender: '', skill: '', date: '' })
 
-const ages = computed(() => [...new Set(events.value.map(event => event.age_group).filter(Boolean))])
+const ages = computed(() => [...new Set(events.value.flatMap(event => eventAgeGroups(event)))])
 const visibleEvents = computed(() => events.value.filter((event) => {
-  if (filters.age && event.age_group !== filters.age) return false
+  if (filters.age && !eventAgeGroups(event).includes(filters.age)) return false
   if (filters.gender === 'girls' && event.gender !== 'girls') return false
   if (filters.gender === 'boys' && event.gender === 'girls') return false
   if (filters.skill && !(event.skill_levels || []).includes(filters.skill)) return false
