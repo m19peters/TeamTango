@@ -9500,6 +9500,99 @@ BEGIN
 END;
 $$;
 
+-- Tournament Home shows an inquiry on Feed after the team has registration
+-- history, except an empty staff-thread placeholder. Staff also see inquiries
+-- from teams with no registration on the Inquiries tab. Training Home still
+-- lists every inquiry the viewer can open.
+CREATE OR REPLACE FUNCTION public.tournament_home_shows_inquiry(p_tournament_id UUID, p_post_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  root public.feed_posts%ROWTYPE;
+  team_uuid UUID;
+  event_kind TEXT;
+  registration_status TEXT;
+  has_registration BOOLEAN := FALSE;
+BEGIN
+  IF p_tournament_id IS NULL OR p_post_id IS NULL OR auth.uid() IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT * INTO root
+  FROM public.feed_posts
+  WHERE id = p_post_id;
+  IF NOT FOUND THEN
+    RETURN FALSE;
+  END IF;
+
+  WHILE root.parent_id IS NOT NULL LOOP
+    SELECT * INTO root
+    FROM public.feed_posts
+    WHERE id = root.parent_id;
+    IF NOT FOUND THEN
+      RETURN FALSE;
+    END IF;
+  END LOOP;
+
+  IF root.post_kind <> 'inquiry' THEN
+    RETURN FALSE;
+  END IF;
+  IF NOT (
+    (root.owner_kind = 'tournament' AND root.owner_id = p_tournament_id)
+    OR (root.from_kind = 'tournament' AND root.from_id = p_tournament_id)
+  ) THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT COALESCE(tournament.event_kind, 'tournament') INTO event_kind
+  FROM public.tournaments tournament
+  WHERE tournament.id = p_tournament_id;
+  IF NOT FOUND THEN
+    RETURN FALSE;
+  END IF;
+  IF event_kind = 'training' THEN
+    RETURN TRUE;
+  END IF;
+
+  team_uuid := CASE
+    WHEN root.from_kind = 'team' THEN root.from_id
+    WHEN root.owner_kind = 'team' THEN root.owner_id
+    ELSE NULL
+  END;
+  IF team_uuid IS NULL THEN
+    RETURN FALSE;
+  END IF;
+
+  SELECT registration.status INTO registration_status
+  FROM public.tournament_registrations registration
+  WHERE registration.tournament_id = p_tournament_id
+    AND registration.team_id = team_uuid;
+  has_registration := FOUND;
+
+  IF public.is_tournament_staff(p_tournament_id) THEN
+    IF NOT has_registration THEN
+      RETURN TRUE;
+    END IF;
+    RETURN NOT (
+      root.body = 'Staff thread for this registered team.'
+      AND NOT EXISTS (SELECT 1 FROM public.feed_posts child WHERE child.parent_id = root.id)
+    );
+  END IF;
+
+  RETURN has_registration
+    AND registration_status = 'registered'
+    AND public.is_team_staff(team_uuid)
+    AND NOT (
+      root.body = 'Staff thread for this registered team.'
+      AND NOT EXISTS (SELECT 1 FROM public.feed_posts child WHERE child.parent_id = root.id)
+    );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.get_feed_unread_counts()
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -9565,6 +9658,10 @@ BEGIN
             WHERE reads.user_id = auth.uid()
               AND reads.item_kind = 'inquiry'
               AND reads.item_id = post.id
+          )
+          AND (
+            roles.assignment_kind <> 'tournament'
+            OR public.tournament_home_shows_inquiry(roles.assignment_id, post.id)
           )
       ) + (
         SELECT COUNT(*)::INTEGER
@@ -10044,6 +10141,7 @@ REVOKE ALL ON FUNCTION public.get_assignment_inquiries(TEXT, UUID) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION public.get_team_promotions(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_for_you_feed() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.mark_feed_items_read(TEXT, UUID[]) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.tournament_home_shows_inquiry(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.get_feed_unread_counts() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.ensure_assignment_follow(UUID, TEXT, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.drop_assignment_follow_if_unassigned(UUID, TEXT, UUID) FROM PUBLIC, anon, authenticated;
@@ -10793,59 +10891,8 @@ AS $$
   );
 $$;
 
-CREATE OR REPLACE FUNCTION public.ensure_tournament_team_thread(tournament_uuid UUID, team_uuid UUID)
-RETURNS UUID
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  existing UUID;
-  created UUID;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Sign in to open a team thread.';
-  END IF;
-  IF NOT public.is_tournament_staff(tournament_uuid) AND NOT public.is_team_staff(team_uuid) THEN
-    RAISE EXCEPTION 'Only tournament staff and that team''s staff can open this thread.';
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.tournament_registrations
-    WHERE tournament_id = tournament_uuid
-      AND team_id = team_uuid
-      AND status = 'registered'
-  ) THEN
-    RAISE EXCEPTION 'That team is not registered.';
-  END IF;
-
-  SELECT id INTO existing
-  FROM public.feed_posts
-  WHERE post_kind = 'inquiry'
-    AND parent_id IS NULL
-    AND (
-      (owner_kind = 'tournament' AND owner_id = tournament_uuid AND from_kind = 'team' AND from_id = team_uuid)
-      OR (owner_kind = 'team' AND owner_id = team_uuid AND from_kind = 'tournament' AND from_id = tournament_uuid)
-    )
-  ORDER BY created_at
-  LIMIT 1;
-  IF existing IS NOT NULL THEN
-    RETURN existing;
-  END IF;
-
-  INSERT INTO public.feed_posts (
-    owner_kind, owner_id, author_id, author_role, post_kind, body,
-    audience_players, audience_guardians, audience_staff, is_public, promotion_status,
-    from_kind, from_id
-  ) VALUES (
-    'tournament', tournament_uuid, auth.uid(), 'staff', 'inquiry',
-    'Staff thread for this registered team.',
-    FALSE, FALSE, TRUE, FALSE, 'none',
-    'team', team_uuid
-  )
-  RETURNING id INTO created;
-  RETURN created;
-END;
-$$;
+-- The Team threads tab is gone. Nothing current opens a placeholder inquiry.
+DROP FUNCTION IF EXISTS public.ensure_tournament_team_thread(UUID, UUID);
 
 CREATE OR REPLACE FUNCTION public.save_tournament_division(
   p_tournament_id UUID,
@@ -12324,7 +12371,6 @@ REVOKE ALL ON FUNCTION public.delete_tournament(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.record_tournament_outcome(UUID, INTEGER, INTEGER, INTEGER, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_tournament_standings(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_my_open_tournaments() FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.sync_tournament_game_calendars(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.apply_tournament_official_result(UUID) FROM PUBLIC, anon, authenticated;
 
@@ -12348,7 +12394,6 @@ GRANT EXECUTE ON FUNCTION public.get_my_open_tournaments() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_assignment_roles() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.tournament_has_divisions(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.ensure_tournament_team_thread(UUID, UUID) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.get_tournament_feed(
   tournament_uuid UUID,
