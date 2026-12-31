@@ -10,6 +10,38 @@ import {
   requireUser,
   userClient
 } from '../stripe-lib.js'
+import {
+  DEFAULT_STRIPE_CONNECT_COUNTRY,
+  stripeConnectCountry,
+  stripeConnectCurrency
+} from '../../src/data/stripeConnectCountries.js'
+
+export function trainerConnectAccountCreate({ displayName, contactEmail, trainingId, country }) {
+  const identityCountry = stripeConnectCountry(country).code
+  return {
+    display_name: displayName,
+    contact_email: contactEmail || undefined,
+    dashboard: 'full',
+    identity: {
+      country: identityCountry
+    },
+    configuration: {
+      merchant: {
+        capabilities: {
+          card_payments: { requested: true }
+        }
+      }
+    },
+    defaults: {
+      currency: stripeConnectCurrency(identityCountry),
+      responsibilities: {
+        fees_collector: 'stripe',
+        losses_collector: 'stripe'
+      }
+    },
+    metadata: { training_id: trainingId }
+  }
+}
 
 async function requireHeadTrainer(accessToken, trainingId) {
   const auth = await requireUser(accessToken)
@@ -22,12 +54,18 @@ async function requireHeadTrainer(accessToken, trainingId) {
   return auth
 }
 
-export async function startConnectOnboarding({ accessToken, trainingId, origin }) {
+export async function startConnectOnboarding({ accessToken, trainingId, origin, country }) {
   const stripeState = getStripe()
   if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
   if (!trainingId) return { status: 400, body: { error: 'Choose a training.' } }
+
+  const requestedCountry = typeof country === 'string' ? country.trim().toUpperCase() : ''
+  if (country != null && country !== '' && stripeConnectCountry(requestedCountry).code !== requestedCountry) {
+    return { status: 400, body: { error: 'Choose a country.' } }
+  }
+  const identityCountry = requestedCountry || DEFAULT_STRIPE_CONNECT_COUNTRY
 
   const auth = await requireHeadTrainer(accessToken, trainingId)
   if (auth.error) return auth.error
@@ -39,26 +77,14 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin }
       .select('name')
       .eq('id', trainingId)
       .maybeSingle()
-    const created = await stripeState.stripe.v2.core.accounts.create({
-      display_name: training?.name || 'Training',
-      contact_email: auth.user?.email || undefined,
-      dashboard: 'full',
-      configuration: {
-        merchant: {
-          capabilities: {
-            card_payments: { requested: true }
-          }
-        }
-      },
-      defaults: {
-        currency: 'usd',
-        responsibilities: {
-          fees_collector: 'stripe',
-          losses_collector: 'stripe'
-        }
-      },
-      metadata: { training_id: trainingId }
-    })
+    const created = await stripeState.stripe.v2.core.accounts.create(
+      trainerConnectAccountCreate({
+        displayName: training?.name || 'Training',
+        contactEmail: auth.user?.email,
+        trainingId,
+        country: identityCountry
+      })
+    )
     account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, created.id)
   } else {
     account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, account.stripe_account_id)
@@ -138,7 +164,8 @@ export default async function handler(req, res) {
     const result = await startConnectOnboarding({
       accessToken: accessTokenFrom(req),
       trainingId: body.trainingId,
-      origin: requestOrigin(req)
+      origin: requestOrigin(req),
+      country: body.country
     })
     res.status(result.status).json(result.body)
   } catch (error) {

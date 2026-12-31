@@ -86,7 +86,8 @@ function apiPlugin() {
             result = await startConnectOnboarding({
               accessToken: token,
               trainingId: body.trainingId,
-              origin: originFrom(req)
+              origin: originFrom(req),
+              country: body.country
             })
           } else if (url === '/api/stripe/status') {
             result = await refreshConnectStatus({ accessToken: token, trainingId: body.trainingId })
