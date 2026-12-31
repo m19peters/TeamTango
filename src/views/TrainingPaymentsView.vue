@@ -16,7 +16,11 @@
           <p v-if="!status.chargesEnabled" class="text-sm text-gray-600 dark:text-gray-300">
             Paid checkout stays off until this Stripe account can accept charges.
           </p>
-          <p v-if="status.stripeError" class="text-sm text-gray-600 dark:text-gray-300" data-testid="training-payments-stripe-error">
+          <p
+            v-if="status.stripeError && status.stripeError !== 'Stripe is not configured.'"
+            class="text-sm text-gray-600 dark:text-gray-300"
+            data-testid="training-payments-stripe-error"
+          >
             {{ status.stripeError }}
           </p>
           <button

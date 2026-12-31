@@ -11,6 +11,7 @@ import {
   requireUser,
   userClient
 } from '../stripe-lib.js'
+import { formatTrainingEventWhen } from '../../src/utils/trainingFormat.js'
 
 async function requireHeadTrainer(accessToken, trainingId) {
   const auth = await requireUser(accessToken)
@@ -122,8 +123,7 @@ function playerName(player) {
 
 function eventLabel(event) {
   if (!event) return 'Training event'
-  const time = event.event_time ? String(event.event_time).slice(0, 5) : ''
-  return [event.event_date, time, event.location].filter(Boolean).join(' · ')
+  return [formatTrainingEventWhen(event), event.location].filter(Boolean).join(' · ')
 }
 
 function storedPaymentRow(registration, playersById, eventsById) {
@@ -274,7 +274,7 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
       chargesEnabled: Boolean(account?.charges_enabled),
       detailsSubmitted: Boolean(account?.details_submitted),
       stripeLive,
-      stripeError: stripeError || (!stripeState.ok && account ? stripeState.error : ''),
+      stripeError,
       payments
     }
   }
