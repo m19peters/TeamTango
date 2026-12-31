@@ -11,6 +11,36 @@ import {
   userClient
 } from '../stripe-lib.js'
 
+// Trainings and profiles store no country. Checkout charges USD, so US matches the product.
+export const TRAINER_CONNECT_COUNTRY = 'US'
+export const TRAINER_CONNECT_CURRENCY = 'usd'
+
+export function trainerConnectAccountCreate({ displayName, contactEmail, trainingId }) {
+  return {
+    display_name: displayName,
+    contact_email: contactEmail || undefined,
+    dashboard: 'full',
+    identity: {
+      country: TRAINER_CONNECT_COUNTRY
+    },
+    configuration: {
+      merchant: {
+        capabilities: {
+          card_payments: { requested: true }
+        }
+      }
+    },
+    defaults: {
+      currency: TRAINER_CONNECT_CURRENCY,
+      responsibilities: {
+        fees_collector: 'stripe',
+        losses_collector: 'stripe'
+      }
+    },
+    metadata: { training_id: trainingId }
+  }
+}
+
 async function requireHeadTrainer(accessToken, trainingId) {
   const auth = await requireUser(accessToken)
   if (auth.error) return auth
@@ -39,26 +69,13 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin }
       .select('name')
       .eq('id', trainingId)
       .maybeSingle()
-    const created = await stripeState.stripe.v2.core.accounts.create({
-      display_name: training?.name || 'Training',
-      contact_email: auth.user?.email || undefined,
-      dashboard: 'full',
-      configuration: {
-        merchant: {
-          capabilities: {
-            card_payments: { requested: true }
-          }
-        }
-      },
-      defaults: {
-        currency: 'usd',
-        responsibilities: {
-          fees_collector: 'stripe',
-          losses_collector: 'stripe'
-        }
-      },
-      metadata: { training_id: trainingId }
-    })
+    const created = await stripeState.stripe.v2.core.accounts.create(
+      trainerConnectAccountCreate({
+        displayName: training?.name || 'Training',
+        contactEmail: auth.user?.email,
+        trainingId
+      })
+    )
     account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, created.id)
   } else {
     account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, account.stripe_account_id)
