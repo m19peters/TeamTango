@@ -10,7 +10,19 @@
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ training.sports?.name || 'Sport not set' }}</p>
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ roleLabel }}</p>
             </div>
+            <div class="flex flex-col items-end gap-2">
             <button v-if="membership.isHeadTrainer" type="button" class="btn btn-secondary text-sm" data-testid="edit-training" @click="editOpen = true">Edit</button>
+            <button
+              v-if="membership.isHeadTrainer"
+              type="button"
+              class="btn btn-secondary text-sm"
+              data-testid="training-stripe-connect"
+              :disabled="connectBusy"
+              @click="connectStripe"
+            >
+              {{ connectLabel }}
+            </button>
+          </div>
           </div>
           <button type="button" class="text-sm text-primary-700 dark:text-primary-300" data-testid="training-profile-toggle" @click="detailsOpen = !detailsOpen">
             {{ detailsOpen ? 'See less' : 'See all' }}
@@ -56,6 +68,10 @@
         <TrainingFeed v-if="homeTab === 'feed'" :training-id="training.id" />
 
         <div v-if="homeTab === 'waitlist' && membership.isStaff" class="space-y-3" data-testid="training-waitlist">
+          <div v-if="staffPayLink" class="card space-y-2">
+            <p class="text-xs break-all" data-testid="training-staff-pay-link">Pay link: {{ staffPayLink }}</p>
+            <button type="button" class="btn btn-secondary text-xs" data-testid="training-copy-pay-link" @click="copyPayLink">Copy pay link</button>
+          </div>
           <div v-for="group in waitGroups" :key="group.eventId" class="card space-y-2">
             <p class="font-medium">{{ group.label }}</p>
             <div v-for="row in group.rows" :key="row.id" class="flex items-center justify-between gap-2">
@@ -86,14 +102,29 @@
             <p class="text-sm">{{ row.event?.event_date }} {{ formatTrainingTime(row.event?.event_time) }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.event?.location }}</p>
             <p class="text-sm">{{ statusLabel(row.status) }}</p>
-            <button
-              v-if="row.status === 'registered' || row.status === 'waitlisted'"
-              type="button"
-              class="btn btn-secondary text-xs"
-              @click="cancelSignup(row)"
-            >
-              Cancel signup
-            </button>
+            <p class="text-sm" data-testid="training-registration-cost">Cost: {{ costLabel(row.event?.cost) }}</p>
+            <p v-if="paymentStatusLabel(row)" class="text-sm" data-testid="training-registration-paid">{{ paymentStatusLabel(row) }}</p>
+            <p v-if="row.status === 'waitlisted'" class="text-xs text-gray-500">A wait-list signup is not charged.</p>
+            <p v-if="familyPayLink(row)" class="text-xs break-all" :data-testid="`training-family-pay-link-${row.id}`">Pay link: {{ familyPayLink(row) }}</p>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-if="canPay(row)"
+                type="button"
+                class="btn btn-primary text-xs"
+                :data-testid="`training-pay-${row.id}`"
+                @click="paySignup(row)"
+              >
+                Pay
+              </button>
+              <button
+                v-if="row.status === 'registered' || row.status === 'waitlisted'"
+                type="button"
+                class="btn btn-secondary text-xs"
+                @click="cancelSignup(row)"
+              >
+                Cancel signup
+              </button>
+            </div>
           </div>
           <p v-if="!myRegistrations.length" class="text-sm text-gray-600 dark:text-gray-300">No registrations yet.</p>
         </div>
@@ -152,7 +183,9 @@ import TrainingFeed from '../components/TrainingFeed.vue'
 import TrainingEditorModal from '../components/TrainingEditorModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import FollowerSummaryModal from '../components/FollowerSummaryModal.vue'
-import { formatTrainingTime, playerDisplayName, statusLabel } from '../utils/trainingFormat.js'
+import { costLabel, formatTrainingTime, paymentStatusLabel, playerDisplayName, statusLabel } from '../utils/trainingFormat.js'
+import { loadCheckoutStatus, payLinkFor, refreshConnect, startCheckout, startConnect } from '../services/trainingPayments.js'
+import { useNotificationStore } from '../stores/notifications.js'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -161,6 +194,7 @@ const trainingStore = useTrainingStore()
 const membership = useTrainingMembershipStore()
 const manage = useTrainingManageStore()
 const followStore = useFollowStore()
+const notificationStore = useNotificationStore()
 const { trainingCrumb, assignmentLabel } = usePageBreadcrumbs()
 
 const homeTab = ref('feed')
@@ -171,6 +205,15 @@ const selectedFollower = ref(null)
 const staffInvite = reactive({ email: '', role: 'trainer' })
 const staffInviteLink = ref('')
 const tabList = ref(null)
+const checkoutReady = ref(false)
+const connectBusy = ref(false)
+const stripeConfigured = ref(true)
+const staffPayLink = ref('')
+const connectLabel = computed(() => {
+  if (!stripeConfigured.value) return 'Stripe not configured'
+  if (checkoutReady.value) return 'Stripe connected'
+  return 'Connect Stripe'
+})
 
 const training = computed(() => viewingAsTeamStore.selectedTraining)
 const roleLabel = computed(() => {
@@ -218,9 +261,60 @@ const loadFollowers = async () => {
   followers.value = data || []
 }
 
+const canPay = (row) => row.status === 'registered' && paymentStatusLabel(row) === 'Unpaid'
+const familyPayLink = (row) => {
+  if (!canPay(row) || !row.pay_token) return ''
+  return `${window.location.origin}/training/pay/${row.pay_token}`
+}
+
+const paySignup = async (row) => {
+  try {
+    const token = row.pay_token || await payLinkFor(row.id)
+    const result = await startCheckout({ registrationId: row.id, token: row.pay_token })
+    if (result.url) window.location.assign(result.url)
+    else if (token) window.location.assign(token)
+  } catch (error) {
+    notificationStore.error('Could Not Start Checkout', error.message)
+  }
+}
+
+const copyPayLink = async () => {
+  if (!staffPayLink.value) return
+  try {
+    await navigator.clipboard.writeText(staffPayLink.value)
+    notificationStore.success('Pay link copied', staffPayLink.value)
+  } catch {
+    notificationStore.success('Pay link', staffPayLink.value)
+  }
+}
+
+const connectStripe = async () => {
+  if (!training.value?.id) return
+  connectBusy.value = true
+  try {
+    if (checkoutReady.value) {
+      const status = await refreshConnect(training.value.id)
+      checkoutReady.value = Boolean(status.chargesEnabled)
+      stripeConfigured.value = status.configured !== false
+      return
+    }
+    const result = await startConnect(training.value.id)
+    if (result.url) window.location.assign(result.url)
+  } catch (error) {
+    stripeConfigured.value = error.status !== 503
+    notificationStore.error('Could Not Connect Stripe', error.message)
+  } finally {
+    connectBusy.value = false
+  }
+}
+
 const registerFromWaitlist = async (row) => {
   const result = await manage.staffRegister(row.event_id, row.player_id)
-  if (!result.error) await manage.loadRegistrations(training.value.id)
+  if (!result.error) {
+    staffPayLink.value = result.payLink || ''
+    if (result.payLink) notificationStore.success('Registered', 'Send the family this pay link.')
+    await manage.loadRegistrations(training.value.id)
+  }
 }
 
 const cancelSignup = async (row) => {
@@ -259,6 +353,17 @@ const reload = async () => {
       followStore.loadFollowCounts('training', [training.value.id]),
       loadFollowers()
     ])
+    const status = await loadCheckoutStatus(training.value.id)
+    checkoutReady.value = status.chargesEnabled
+    if (membership.isHeadTrainer) {
+      try {
+        const refreshed = await refreshConnect(training.value.id)
+        checkoutReady.value = Boolean(refreshed.chargesEnabled)
+        stripeConfigured.value = refreshed.configured !== false
+      } catch (error) {
+        if (error.status === 503) stripeConfigured.value = false
+      }
+    }
   }
 }
 

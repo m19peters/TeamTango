@@ -38,6 +38,7 @@
         <label class="block text-sm">Cost
           <input v-model="form.cost" type="number" min="0" step="0.01" class="input-field mt-1" data-testid="training-event-cost" />
         </label>
+        <p v-if="event" class="text-xs text-gray-500">{{ costLabel(event.cost) }} · a free event stays unpaid.</p>
         <label class="block text-sm">Max players
           <input v-model="form.maxPlayers" type="number" min="1" required class="input-field mt-1" data-testid="training-event-max" />
         </label>
@@ -66,8 +67,10 @@
           >
             Register
           </button>
-          <span v-else class="text-xs text-gray-500">Registered</span>
+          <span v-else class="text-xs text-gray-500">{{ rosterPaymentLabel(row.player_id) }}</span>
         </div>
+        <p v-if="staffPayLink" class="text-xs break-all" data-testid="training-staff-pay-link">Pay link: {{ staffPayLink }}</p>
+        <button v-if="staffPayLink" type="button" class="btn btn-secondary text-xs" data-testid="training-copy-pay-link" @click="copyPayLink">Copy pay link</button>
         <p v-if="!roster.length" class="text-sm text-gray-500">No players on the master roster yet.</p>
       </div>
 
@@ -90,7 +93,8 @@ import { useTrainingManageStore } from '../stores/trainingManage.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { genderChoicesForSport, genderLabel, resolvedTeamGender } from '../data/teamGender.js'
 import { getSportAgeGroups, withCurrentValue } from '../data/sportOptions.js'
-import { eventAgeGroups, playerDisplayName } from '../utils/trainingFormat.js'
+import { costLabel, eventAgeGroups, paymentStatusLabel, playerDisplayName } from '../utils/trainingFormat.js'
+import { useNotificationStore } from '../stores/notifications.js'
 
 const props = defineProps({
   training: { type: Object, required: true },
@@ -102,7 +106,9 @@ const emit = defineEmits(['close', 'saved'])
 const trainingStore = useTrainingStore()
 const manage = useTrainingManageStore()
 const membership = useTrainingMembershipStore()
+const notificationStore = useNotificationStore()
 const saving = ref(false)
+const staffPayLink = ref('')
 const formError = ref('')
 const placeId = ref(props.event?.place_id || null)
 const canEdit = computed(() => membership.isHeadTrainer)
@@ -130,7 +136,24 @@ const ages = computed(() => {
   return options
 })
 
-const registrationStatus = (playerId) => manage.registrations.find(row => row.event_id === props.event?.id && row.player_id === playerId && row.status !== 'cancelled')?.status
+const registrationRow = (playerId) => manage.registrations.find(row => row.event_id === props.event?.id && row.player_id === playerId && row.status !== 'cancelled')
+const registrationStatus = (playerId) => registrationRow(playerId)?.status
+const rosterPaymentLabel = (playerId) => {
+  const row = registrationRow(playerId)
+  if (!row) return 'Registered'
+  const paid = paymentStatusLabel({ ...row, event: props.event })
+  return paid ? `Registered · ${paid}` : 'Registered'
+}
+
+const copyPayLink = async () => {
+  if (!staffPayLink.value) return
+  try {
+    await navigator.clipboard.writeText(staffPayLink.value)
+    notificationStore.success('Pay link copied', staffPayLink.value)
+  } catch {
+    notificationStore.success('Pay link', staffPayLink.value)
+  }
+}
 
 const onPlace = (place) => {
   placeId.value = place.placeId
@@ -139,9 +162,10 @@ const onPlace = (place) => {
 const rosterPlayer = async (playerId) => {
   const result = await manage.staffRegister(props.event.id, playerId)
   if (!result.error) {
+    staffPayLink.value = result.payLink || ''
+    if (result.payLink) notificationStore.success('Registered', 'Send the family this pay link.')
     await manage.loadRegistrations(props.training.id)
     await manage.loadEvents(props.training.id)
-    emit('saved')
   }
 }
 

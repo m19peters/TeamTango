@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from './notifications.js'
+import { payLinkFor, refundSignup, startCheckout } from '../services/trainingPayments.js'
 
 export const useTrainingManageStore = defineStore('trainingManage', () => {
   const events = ref([])
@@ -71,7 +72,7 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
     }
     const { data, error } = await supabase
       .from('training_registrations')
-      .select('id, event_id, training_id, player_id, status, created_at, player:players(id, first_name, last_name, avatar_url), event:training_events(id, event_date, event_time, location, max_players)')
+      .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, pay_token, created_at, player:players(id, first_name, last_name, avatar_url), event:training_events(id, event_date, event_time, location, max_players, cost)')
       .eq('training_id', trainingId)
       .order('created_at', { ascending: false })
     if (error) {
@@ -89,8 +90,25 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
       notificationStore.error('Could Not Register', error.message)
       return { error }
     }
-    notificationStore.success(data?.status === 'waitlisted' ? 'Wait list' : 'Registered', data?.status === 'waitlisted' ? 'This event is full. You are on the wait list.' : 'You are registered.')
+    notificationStore.success(data?.status === 'waitlisted' ? 'Wait list' : 'Registered', data?.status === 'waitlisted' ? 'This event is full. You are on the wait list. You are not charged.' : 'You are registered.')
     return { data, error: null }
+  }
+
+  const checkoutRegistration = async (registration) => {
+    if (!registration?.id || registration.status !== 'registered' || registration.payment_status === 'paid') {
+      return { skipped: true }
+    }
+    try {
+      const result = await startCheckout({ registrationId: registration.id, token: registration.pay_token })
+      if (result.url) {
+        window.location.assign(result.url)
+        return { redirected: true }
+      }
+      return result
+    } catch (error) {
+      notificationStore.error('Could Not Start Checkout', error.message)
+      return { error }
+    }
   }
 
   const staffRegister = async (eventId, playerId) => {
@@ -102,10 +120,25 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
       notificationStore.error('Could Not Register Player', error.message)
       return { error }
     }
-    return { data, error: null }
+    const payLink = data?.id && data.payment_status !== 'paid' ? await payLinkFor(data.id) : null
+    return { data, error: null, payLink }
   }
 
   const cancelRegistration = async (eventId, playerId) => {
+    const { data: current } = await supabase
+      .from('training_registrations')
+      .select('id, payment_status, status')
+      .eq('event_id', eventId)
+      .eq('player_id', playerId)
+      .maybeSingle()
+    if (current?.payment_status === 'paid') {
+      try {
+        await refundSignup({ eventId, playerId })
+      } catch (refundError) {
+        notificationStore.error('Could Not Refund', refundError.message)
+        return { error: refundError }
+      }
+    }
     const { error } = await supabase.rpc('cancel_training_registration', {
       p_event_id: eventId,
       p_player_id: playerId
@@ -145,6 +178,7 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
     loadRoster,
     loadRegistrations,
     register,
+    checkoutRegistration,
     staffRegister,
     cancelRegistration,
     removeFromRoster,
