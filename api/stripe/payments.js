@@ -1,0 +1,353 @@
+import {
+  accessTokenFrom,
+  adminClient,
+  getStripe,
+  loadCheckoutAccount,
+  markRegistrationPaid,
+  publicStripeError,
+  readJsonBody,
+  refreshConnectAccount,
+  requestOrigin,
+  requireUser,
+  userClient
+} from '../stripe-lib.js'
+
+async function requireHeadTrainer(accessToken, trainingId) {
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth
+  if (!trainingId) {
+    return { error: { status: 400, body: { error: 'Choose a training.' } } }
+  }
+  const supabase = userClient(accessToken)
+  const { data, error } = await supabase.rpc('is_training_head', { training_uuid: trainingId })
+  if (error || !data) {
+    return { error: { status: 403, body: { error: 'Only the head trainer can view payments.' } } }
+  }
+  return auth
+}
+
+function chargeFromIntent(intent) {
+  const charge = intent?.latest_charge
+  if (!charge || typeof charge === 'string') return null
+  return charge
+}
+
+function stripePaymentStatus(intent) {
+  if (intent?.status !== 'succeeded') return ''
+  const charge = chargeFromIntent(intent)
+  const refundedAmount = Number(charge?.amount_refunded || 0)
+  const amount = Number(charge?.amount || intent.amount || 0)
+  if (charge?.refunded || (amount > 0 && refundedAmount >= amount)) return 'refunded'
+  return 'paid'
+}
+
+function stripePaidAt(intent, status) {
+  const charge = chargeFromIntent(intent)
+  if (status === 'refunded') {
+    const refund = charge?.refunds?.data?.[0]
+    if (refund?.created) return new Date(refund.created * 1000).toISOString()
+  }
+  const seconds = charge?.created || intent.created
+  return seconds ? new Date(seconds * 1000).toISOString() : null
+}
+
+async function listConnectedPaymentIntents(stripe, accountId) {
+  const intents = []
+  let startingAfter
+  for (let page = 0; page < 5; page += 1) {
+    const params = { limit: 100, expand: ['data.latest_charge'] }
+    if (startingAfter) params.starting_after = startingAfter
+    const result = await stripe.paymentIntents.list(params, { stripeAccount: accountId })
+    intents.push(...(result.data || []))
+    if (!result.has_more || !result.data?.length) break
+    startingAfter = result.data[result.data.length - 1].id
+  }
+  return intents
+}
+
+async function markRegistrationRefundedFromStripe(admin, { registrationId, paymentIntentId: intentId, refundId, amountCents }) {
+  const { data: current } = await admin
+    .from('training_registrations')
+    .select('id, payment_status')
+    .eq('id', registrationId)
+    .maybeSingle()
+  if (!current) return null
+  if (current.payment_status === 'refunded') return current
+  const patch = {
+    payment_status: 'refunded',
+    stripe_refund_id: refundId || null,
+    updated_at: new Date().toISOString()
+  }
+  if (intentId) patch.stripe_payment_intent_id = intentId
+  if (amountCents > 0) patch.amount_cents = amountCents
+  const { data, error } = await admin
+    .from('training_registrations')
+    .update(patch)
+    .eq('id', registrationId)
+    .in('payment_status', ['unpaid', 'paid'])
+    .select('id, payment_status')
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
+async function loadTrainingPayments(admin, trainingId) {
+  const { data: registrations, error } = await admin
+    .from('training_registrations')
+    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
+    .eq('training_id', trainingId)
+  if (error) throw error
+
+  const playerIds = [...new Set((registrations || []).map(row => row.player_id).filter(Boolean))]
+  const eventIds = [...new Set((registrations || []).map(row => row.event_id).filter(Boolean))]
+  const [{ data: players }, { data: events }] = await Promise.all([
+    playerIds.length
+      ? admin.from('players').select('id, first_name, last_name').in('id', playerIds)
+      : Promise.resolve({ data: [] }),
+    eventIds.length
+      ? admin.from('training_events').select('id, event_date, event_time, location, cost').in('id', eventIds)
+      : Promise.resolve({ data: [] })
+  ])
+
+  return {
+    registrations: registrations || [],
+    playersById: Object.fromEntries((players || []).map(row => [row.id, row])),
+    eventsById: Object.fromEntries((events || []).map(row => [row.id, row]))
+  }
+}
+
+function playerName(player) {
+  return `${player?.first_name || ''} ${player?.last_name || ''}`.trim() || 'Player'
+}
+
+function eventLabel(event) {
+  if (!event) return 'Training event'
+  const time = event.event_time ? String(event.event_time).slice(0, 5) : ''
+  return [event.event_date, time, event.location].filter(Boolean).join(' · ')
+}
+
+function storedPaymentRow(registration, playersById, eventsById) {
+  if (registration.payment_status !== 'paid' && registration.payment_status !== 'refunded') return null
+  const event = eventsById[registration.event_id]
+  const amountCents = Number(registration.amount_cents) || (event?.cost != null ? Math.round(Number(event.cost) * 100) : 0)
+  return {
+    id: registration.id,
+    playerName: playerName(playersById[registration.player_id]),
+    eventLabel: eventLabel(event),
+    amountCents,
+    currency: 'usd',
+    status: registration.payment_status,
+    paidAt: registration.updated_at || registration.created_at,
+    source: 'signup'
+  }
+}
+
+async function reconcileIntent(admin, registration, intent, status) {
+  if (!registration) return registration
+  const intentId = intent.id
+  const amountCents = Number(intent.amount_received || intent.amount || 0)
+  const charge = chargeFromIntent(intent)
+  const refundId = charge?.refunds?.data?.[0]?.id || null
+
+  if (status === 'paid' && registration.payment_status !== 'paid' && registration.payment_status !== 'refunded') {
+    await markRegistrationPaid(admin, {
+      registrationId: registration.id,
+      sessionId: registration.stripe_checkout_session_id || null,
+      paymentIntentId: intentId
+    })
+    if (amountCents > 0) {
+      await admin
+        .from('training_registrations')
+        .update({ amount_cents: amountCents, updated_at: new Date().toISOString() })
+        .eq('id', registration.id)
+        .eq('payment_status', 'paid')
+    }
+    return { ...registration, payment_status: 'paid', stripe_payment_intent_id: intentId, amount_cents: amountCents || registration.amount_cents }
+  }
+
+  if (status === 'refunded' && registration.payment_status !== 'refunded') {
+    await markRegistrationRefundedFromStripe(admin, {
+      registrationId: registration.id,
+      paymentIntentId: intentId,
+      refundId,
+      amountCents
+    })
+    return { ...registration, payment_status: 'refunded', stripe_payment_intent_id: intentId, stripe_refund_id: refundId }
+  }
+
+  if (!registration.stripe_payment_intent_id && intentId) {
+    await admin
+      .from('training_registrations')
+      .update({ stripe_payment_intent_id: intentId, updated_at: new Date().toISOString() })
+      .eq('id', registration.id)
+    return { ...registration, stripe_payment_intent_id: intentId }
+  }
+
+  return registration
+}
+
+function intentBelongsToTraining(intent, trainingId, registrationsById, registrationsByIntent) {
+  const metadataTraining = intent.metadata?.training_id
+  if (metadataTraining && metadataTraining !== trainingId) return false
+  if (metadataTraining === trainingId) return true
+  if (intent.metadata?.registration_id && registrationsById[intent.metadata.registration_id]) return true
+  if (registrationsByIntent[intent.id]) return true
+  return false
+}
+
+export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+
+  const auth = await requireHeadTrainer(accessToken, trainingId)
+  if (auth.error) return auth.error
+
+  const stripeState = getStripe()
+  const existing = await loadCheckoutAccount(admin, trainingId)
+  let account = existing
+  if (existing && stripeState.ok) {
+    account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, existing.stripe_account_id)
+  }
+
+  const loaded = await loadTrainingPayments(admin, trainingId)
+  const registrationsById = Object.fromEntries(loaded.registrations.map(row => [row.id, row]))
+  const registrationsByIntent = Object.fromEntries(
+    loaded.registrations.filter(row => row.stripe_payment_intent_id).map(row => [row.stripe_payment_intent_id, row])
+  )
+
+  const payments = []
+  const matchedRegistrationIds = new Set()
+  let stripeLive = false
+  let stripeError = ''
+
+  if (account?.stripe_account_id && stripeState.ok) {
+    try {
+      const intents = await listConnectedPaymentIntents(stripeState.stripe, account.stripe_account_id)
+      stripeLive = true
+      for (const intent of intents) {
+        const status = stripePaymentStatus(intent)
+        if (!status) continue
+        if (!intentBelongsToTraining(intent, trainingId, registrationsById, registrationsByIntent)) continue
+
+        const registrationId = intent.metadata?.registration_id
+        let registration = (registrationId && registrationsById[registrationId])
+          || registrationsByIntent[intent.id]
+          || null
+        if (registration && registration.training_id !== trainingId) registration = null
+        if (registration) {
+          registration = await reconcileIntent(admin, registration, intent, status)
+          registrationsById[registration.id] = registration
+          matchedRegistrationIds.add(registration.id)
+        }
+
+        const event = registration ? loaded.eventsById[registration.event_id] : null
+        const player = registration ? loaded.playersById[registration.player_id] : null
+        payments.push({
+          id: intent.id,
+          playerName: playerName(player),
+          eventLabel: eventLabel(event),
+          amountCents: Number(intent.amount_received || intent.amount || registration?.amount_cents || 0),
+          currency: intent.currency || 'usd',
+          status,
+          paidAt: stripePaidAt(intent, status),
+          source: 'stripe'
+        })
+      }
+    } catch (error) {
+      stripeError = publicStripeError(error, 'Could not read Stripe payments.')
+    }
+  }
+
+  for (const registration of loaded.registrations) {
+    if (matchedRegistrationIds.has(registration.id)) continue
+    const stored = storedPaymentRow(registration, loaded.playersById, loaded.eventsById)
+    if (stored) payments.push(stored)
+  }
+
+  payments.sort((left, right) => String(right.paidAt || '').localeCompare(String(left.paidAt || '')))
+
+  return {
+    status: 200,
+    body: {
+      configured: stripeState.ok,
+      connected: Boolean(account),
+      chargesEnabled: Boolean(account?.charges_enabled),
+      detailsSubmitted: Boolean(account?.details_submitted),
+      stripeLive,
+      stripeError: stripeError || (!stripeState.ok && account ? stripeState.error : ''),
+      payments
+    }
+  }
+}
+
+async function dashboardLinkForAccount(stripe, accountId, origin, trainingId) {
+  const refreshUrl = `${origin}/training/payments?training=${encodeURIComponent(trainingId)}`
+  try {
+    const link = await stripe.v2.core.accountLinks.create({
+      account: accountId,
+      use_case: {
+        type: 'account_dashboard',
+        account_dashboard: { refresh_url: refreshUrl }
+      }
+    })
+    if (link?.url) return link.url
+  } catch {
+    // Full-dashboard accounts may reject an Account Link. Fall through.
+  }
+
+  try {
+    const login = await stripe.accounts.createLoginLink(accountId)
+    if (login?.url) return login.url
+  } catch {
+    // Login links are for Express accounts.
+  }
+
+  return 'https://dashboard.stripe.com'
+}
+
+export async function createTrainerDashboardLink({ accessToken, trainingId, origin }) {
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+
+  const auth = await requireHeadTrainer(accessToken, trainingId)
+  if (auth.error) return auth.error
+
+  const account = await loadCheckoutAccount(admin, trainingId)
+  if (!account) return { status: 409, body: { error: 'This trainer has not connected Stripe.' } }
+
+  const stripeState = getStripe()
+  if (!stripeState.ok) {
+    return {
+      status: 200,
+      body: { url: 'https://dashboard.stripe.com', configured: false }
+    }
+  }
+
+  const url = await dashboardLinkForAccount(stripeState.stripe, account.stripe_account_id, origin, trainingId)
+  return { status: 200, body: { url, configured: true } }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Use POST.' })
+    return
+  }
+  try {
+    const body = await readJsonBody(req)
+    const accessToken = accessTokenFrom(req)
+    const result = body.dashboard
+      ? await createTrainerDashboardLink({
+        accessToken,
+        trainingId: body.trainingId,
+        origin: requestOrigin(req)
+      })
+      : await loadTrainerPaymentStatus({
+        accessToken,
+        trainingId: body.trainingId
+      })
+    res.status(result.status).json(result.body)
+  } catch (error) {
+    console.error('Stripe payments error:', error)
+    res.status(500).json({ error: publicStripeError(error, 'Could not load trainer payments.') })
+  }
+}

@@ -5,6 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { searchPlaces } from './api/places.js'
 import { startConnectOnboarding, refreshConnectStatus } from './api/stripe/connect.js'
+import { loadTrainerPaymentStatus, createTrainerDashboardLink } from './api/stripe/payments.js'
 import { createTrainingCheckout, confirmTrainingCheckout } from './api/training-checkout.js'
 import { refundTrainingPayment } from './api/training-refund.js'
 import { handleStripeWebhook } from './api/stripe/webhook.js'
@@ -91,6 +92,14 @@ function apiPlugin() {
             })
           } else if (url === '/api/stripe/status') {
             result = await refreshConnectStatus({ accessToken: token, trainingId: body.trainingId })
+          } else if (url === '/api/stripe/payments') {
+            result = await loadTrainerPaymentStatus({ accessToken: token, trainingId: body.trainingId })
+          } else if (url === '/api/stripe/dashboard') {
+            result = await createTrainerDashboardLink({
+              accessToken: token,
+              trainingId: body.trainingId,
+              origin: originFrom(req)
+            })
           } else if (url === '/api/training-checkout') {
             result = body.sessionId
               ? await confirmTrainingCheckout({

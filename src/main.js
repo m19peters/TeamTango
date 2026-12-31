@@ -11,6 +11,7 @@ import TournamentsView from './views/TournamentsView.vue'
 import TrainingView from './views/TrainingView.vue'
 import TrainingPayView from './views/TrainingPayView.vue'
 import TrainingStripeReturnView from './views/TrainingStripeReturnView.vue'
+import TrainingPaymentsView from './views/TrainingPaymentsView.vue'
 import HomeGate from './views/HomeGate.vue'
 import TournamentHomeView from './views/TournamentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
@@ -45,6 +46,7 @@ const router = createRouter({
     { path: '/training/discover', name: 'TrainingDiscover', component: DiscoveryGate, meta: { requiresAuth: true } },
     { path: '/training/pay/:token', name: 'TrainingPay', component: TrainingPayView, meta: { requiresAuth: true } },
     { path: '/training/stripe-return', name: 'TrainingStripeReturn', component: TrainingStripeReturnView, meta: { requiresAuth: true } },
+    { path: '/training/payments', name: 'TrainingPayments', component: TrainingPaymentsView, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/assignments', redirect: '/teams' },
     { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },
     { path: '/home', name: 'OpenHome', component: HomeGate, meta: { requiresAuth: true, needsSelection: true } },
@@ -183,6 +185,10 @@ router.beforeEach(async (to, from, next) => {
     }
     if (to.name === 'Standings' && viewingAsTeamStore.currentKind !== 'tournament') {
       next('/home')
+      return
+    }
+    if (to.name === 'TrainingPayments' && (viewingAsTeamStore.currentKind !== 'training' || !trainingMembership.isHeadTrainer)) {
+      next(viewingAsTeamStore.currentKind === 'training' ? '/home' : '/training')
       return
     }
   }
