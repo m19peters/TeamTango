@@ -32,10 +32,12 @@ import homeIconDark from './assets/bottom-nav-icons/home.png'
 import discoverIconDark from './assets/bottom-nav-icons/discover.png'
 import rosterIconDark from './assets/bottom-nav-icons/roster.png'
 import calendarIconDark from './assets/bottom-nav-icons/calendar.png'
+import paymentsIconDark from './assets/bottom-nav-icons/payments.png'
 import homeIconLight from './assets/bottom-nav-icons/home-light.png'
 import discoverIconLight from './assets/bottom-nav-icons/discover-light.png'
 import rosterIconLight from './assets/bottom-nav-icons/roster-light.png'
 import calendarIconLight from './assets/bottom-nav-icons/calendar-light.png'
+import paymentsIconLight from './assets/bottom-nav-icons/payments-light.png'
 
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
@@ -81,11 +83,15 @@ const assignmentNav = computed(() => {
   if (!viewingAsTeamStore.isOpen) return []
   if (viewingAsTeamStore.currentKind === 'training') {
     if (trainingMembership.isStaff) {
-      return [
+      const items = [
         { to: '/home', label: 'Home', icon: 'home' },
         { to: '/calendar', label: 'Calendar', icon: 'calendar' },
         { to: '/roster', label: 'Roster', icon: 'roster' }
       ]
+      if (trainingMembership.isHeadTrainer) {
+        items.push({ to: '/training/payments', label: 'Payments', icon: 'payments' })
+      }
+      return items
     }
     return [
       { to: '/home', label: 'Registrations', icon: 'home' },
@@ -113,8 +119,8 @@ const assignmentNav = computed(() => {
 })
 
 const bottomNavIcons = computed(() => themeStore.isDark
-  ? { home: homeIconDark, discover: discoverIconDark, roster: rosterIconDark, calendar: calendarIconDark }
-  : { home: homeIconLight, discover: discoverIconLight, roster: rosterIconLight, calendar: calendarIconLight }
+  ? { home: homeIconDark, discover: discoverIconDark, roster: rosterIconDark, calendar: calendarIconDark, payments: paymentsIconDark }
+  : { home: homeIconLight, discover: discoverIconLight, roster: rosterIconLight, calendar: calendarIconLight, payments: paymentsIconLight }
 )
 
 const homeUnread = computed(() => {
