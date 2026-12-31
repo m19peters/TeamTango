@@ -9,6 +9,8 @@ import LoginView from './views/LoginView.vue'
 import TeamsView from './views/TeamsView.vue'
 import TournamentsView from './views/TournamentsView.vue'
 import TrainingView from './views/TrainingView.vue'
+import TrainingPayView from './views/TrainingPayView.vue'
+import TrainingStripeReturnView from './views/TrainingStripeReturnView.vue'
 import HomeGate from './views/HomeGate.vue'
 import TournamentHomeView from './views/TournamentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
@@ -41,6 +43,8 @@ const router = createRouter({
     { path: '/tournaments', name: 'Tournaments', component: TournamentsView, meta: { requiresAuth: true } },
     { path: '/training', name: 'Training', component: TrainingView, meta: { requiresAuth: true } },
     { path: '/training/discover', name: 'TrainingDiscover', component: DiscoveryGate, meta: { requiresAuth: true } },
+    { path: '/training/pay/:token', name: 'TrainingPay', component: TrainingPayView, meta: { requiresAuth: true } },
+    { path: '/training/stripe-return', name: 'TrainingStripeReturn', component: TrainingStripeReturnView, meta: { requiresAuth: true } },
     { path: '/assignments', redirect: '/teams' },
     { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },
     { path: '/home', name: 'OpenHome', component: HomeGate, meta: { requiresAuth: true, needsSelection: true } },

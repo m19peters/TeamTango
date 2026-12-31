@@ -86,6 +86,16 @@ TeamTango is a comprehensive mobile-first application that connects youth sports
    VITE_GOOGLE_MAPS_API_KEY=your-google-maps-api-key (optional)
    ```
 
+   Training checkout also needs these server variables. Use Stripe test keys. The browser never receives the Stripe secret.
+   ```env
+   STRIPE_SECRET_KEY=sk_test_...
+   STRIPE_WEBHOOK_SECRET=whsec_...
+   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+   ```
+
+   Point a Stripe Connect webhook at `/api/stripe/webhook` and listen for `account.updated`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `charge.refunded` on connected accounts.
+   ```
+
 3. **Database Setup**
    Run the current schema in your Supabase SQL Editor:
    ```bash

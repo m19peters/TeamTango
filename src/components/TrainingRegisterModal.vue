@@ -3,7 +3,10 @@
     <form class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6 space-y-3" @submit.prevent="submit">
       <Breadcrumbs :parents="[{ label: backLabel, onClick: () => $emit('close') }]" current="Register" testid="modal-breadcrumbs" />
       <p class="text-sm text-gray-700 dark:text-gray-200">{{ event.event_date }} {{ event.location }}</p>
-      <p v-if="full" class="text-sm text-amber-700">This event is full. Registering joins the wait list.</p>
+      <p class="text-sm font-medium text-gray-900 dark:text-gray-100" data-testid="training-register-cost">Cost: {{ costLabel(event.cost) }}</p>
+      <p v-if="full" class="text-sm text-amber-700">This event is full. Registering joins the wait list. A wait-list signup is not charged.</p>
+      <p v-else-if="paidEvent && checkoutReady" class="text-sm text-gray-600 dark:text-gray-300">A confirmed spot is charged after you register.</p>
+      <p v-else-if="paidEvent" class="text-sm text-gray-600 dark:text-gray-300">Paid checkout stays off until this trainer can accept charges. The spot can be held unpaid.</p>
       <label v-if="players.length && !addingPlayer" class="block text-sm">Player
         <select v-model="playerId" class="input-field mt-1" data-testid="training-register-player">
           <option v-for="player in players" :key="player.id" :value="player.id">{{ playerDisplayName(player) }}</option>
@@ -26,7 +29,7 @@
       </template>
       <div class="flex gap-2">
         <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
-        <button type="submit" class="btn btn-primary flex-1" :disabled="saving" data-testid="training-register-submit">{{ saving ? 'Saving...' : 'Register' }}</button>
+        <button type="submit" class="btn btn-primary flex-1" :disabled="saving" data-testid="training-register-submit">{{ saving ? 'Saving...' : submitLabel }}</button>
       </div>
     </form>
   </div>
@@ -37,7 +40,8 @@ import { computed, onMounted, ref } from 'vue'
 import Breadcrumbs from './Breadcrumbs.vue'
 import { useRosterStore } from '../stores/roster.js'
 import { useTrainingManageStore } from '../stores/trainingManage.js'
-import { eventIsFull, playerDisplayName } from '../utils/trainingFormat.js'
+import { costLabel, eventIsFull, playerDisplayName } from '../utils/trainingFormat.js'
+import { loadCheckoutStatus } from '../services/trainingPayments.js'
 
 const props = defineProps({
   event: { type: Object, required: true },
@@ -53,8 +57,15 @@ const lastName = ref('')
 const relationship = ref('guardian')
 const saving = ref(false)
 const addingPlayer = ref(false)
+const checkoutReady = ref(false)
 const players = computed(() => rosterStore.myPlayers)
 const full = computed(() => eventIsFull(props.event))
+const paidEvent = computed(() => props.event?.cost != null && Number(props.event.cost) > 0)
+const submitLabel = computed(() => {
+  if (full.value) return 'Join wait list'
+  if (paidEvent.value && checkoutReady.value) return 'Register and pay'
+  return 'Register'
+})
 
 const submit = async () => {
   saving.value = true
@@ -65,15 +76,27 @@ const submit = async () => {
     p_last_name: lastName.value || null,
     p_relationship: relationship.value
   })
-  saving.value = false
-  if (!result.error) {
-    await rosterStore.loadRosterContext()
-    emit('saved', result.data)
+  if (result.error) {
+    saving.value = false
+    return
   }
+  await rosterStore.loadRosterContext()
+  if (result.data?.status === 'registered' && paidEvent.value && checkoutReady.value) {
+    const checkout = await manage.checkoutRegistration(result.data)
+    saving.value = false
+    if (checkout.redirected) return
+  } else {
+    saving.value = false
+  }
+  emit('saved', result.data)
 }
 
 onMounted(async () => {
   if (!rosterStore.myPlayers.length) await rosterStore.loadRosterContext()
   if (players.value[0]) playerId.value = players.value[0].id
+  if (props.event?.training_id) {
+    const status = await loadCheckoutStatus(props.event.training_id)
+    checkoutReady.value = status.chargesEnabled
+  }
 })
 </script>

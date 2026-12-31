@@ -15524,6 +15524,37 @@ CREATE TABLE IF NOT EXISTS public.training_registrations (
   UNIQUE (event_id, player_id)
 );
 
+ALTER TABLE public.training_registrations
+  ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  ADD COLUMN IF NOT EXISTS amount_cents INTEGER,
+  ADD COLUMN IF NOT EXISTS stripe_checkout_session_id TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_payment_intent_id TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_refund_id TEXT,
+  ADD COLUMN IF NOT EXISTS pay_token TEXT;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'training_registrations_payment_status_check'
+  ) THEN
+    ALTER TABLE public.training_registrations
+      ADD CONSTRAINT training_registrations_payment_status_check
+      CHECK (payment_status IN ('unpaid', 'paid', 'refunded'));
+  END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_training_registrations_pay_token
+  ON public.training_registrations (pay_token)
+  WHERE pay_token IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS public.training_stripe_accounts (
+  training_id UUID PRIMARY KEY REFERENCES public.trainings(id) ON DELETE CASCADE,
+  stripe_account_id TEXT NOT NULL UNIQUE,
+  charges_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  details_submitted BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_training_events_training_date
   ON public.training_events (training_id, event_date);
 CREATE INDEX IF NOT EXISTS idx_training_registrations_event_status
@@ -16486,12 +16517,32 @@ BEGIN
     ELSE 'registered'
   END;
 
-  INSERT INTO public.training_registrations (event_id, training_id, player_id, status, signed_up_by)
-  VALUES (event_row.id, event_row.training_id, player_uuid, next_status, auth.uid())
+  INSERT INTO public.training_registrations (
+    event_id, training_id, player_id, status, signed_up_by,
+    payment_status, amount_cents, pay_token,
+    stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id
+  )
+  VALUES (
+    event_row.id, event_row.training_id, player_uuid, next_status, auth.uid(),
+    'unpaid',
+    CASE WHEN event_row.cost IS NOT NULL AND event_row.cost > 0 THEN ROUND(event_row.cost * 100)::INTEGER ELSE NULL END,
+    CASE
+      WHEN next_status = 'registered' AND event_row.cost IS NOT NULL AND event_row.cost > 0
+        THEN replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      ELSE NULL
+    END,
+    NULL, NULL, NULL
+  )
   ON CONFLICT (event_id, player_id) DO UPDATE
     SET status = EXCLUDED.status,
         signed_up_by = auth.uid(),
-        updated_at = NOW()
+        updated_at = NOW(),
+        payment_status = 'unpaid',
+        amount_cents = EXCLUDED.amount_cents,
+        pay_token = EXCLUDED.pay_token,
+        stripe_checkout_session_id = NULL,
+        stripe_payment_intent_id = NULL,
+        stripe_refund_id = NULL
     WHERE public.training_registrations.status = 'cancelled'
   RETURNING * INTO saved;
 
@@ -16535,10 +16586,47 @@ BEGIN
     RAISE EXCEPTION 'That player is not on this training.';
   END IF;
 
-  INSERT INTO public.training_registrations (event_id, training_id, player_id, status, signed_up_by)
-  VALUES (event_row.id, event_row.training_id, p_player_id, 'registered', auth.uid())
+  INSERT INTO public.training_registrations (
+    event_id, training_id, player_id, status, signed_up_by,
+    payment_status, amount_cents, pay_token
+  )
+  VALUES (
+    event_row.id, event_row.training_id, p_player_id, 'registered', auth.uid(),
+    'unpaid',
+    CASE WHEN event_row.cost IS NOT NULL AND event_row.cost > 0 THEN ROUND(event_row.cost * 100)::INTEGER ELSE NULL END,
+    CASE WHEN event_row.cost IS NOT NULL AND event_row.cost > 0 THEN replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '') ELSE NULL END
+  )
   ON CONFLICT (event_id, player_id) DO UPDATE
-    SET status = 'registered', signed_up_by = auth.uid(), updated_at = NOW()
+    SET status = 'registered',
+        signed_up_by = auth.uid(),
+        updated_at = NOW(),
+        payment_status = CASE
+          WHEN public.training_registrations.payment_status = 'paid' THEN 'paid'
+          ELSE 'unpaid'
+        END,
+        amount_cents = CASE
+          WHEN public.training_registrations.payment_status = 'paid' THEN public.training_registrations.amount_cents
+          WHEN event_row.cost IS NOT NULL AND event_row.cost > 0 THEN ROUND(event_row.cost * 100)::INTEGER
+          ELSE NULL
+        END,
+        pay_token = CASE
+          WHEN public.training_registrations.payment_status = 'paid' THEN public.training_registrations.pay_token
+          WHEN event_row.cost IS NOT NULL AND event_row.cost > 0
+            THEN COALESCE(public.training_registrations.pay_token, replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+          ELSE NULL
+        END,
+        stripe_checkout_session_id = CASE
+          WHEN public.training_registrations.payment_status = 'paid' THEN public.training_registrations.stripe_checkout_session_id
+          ELSE NULL
+        END,
+        stripe_payment_intent_id = CASE
+          WHEN public.training_registrations.payment_status = 'paid' THEN public.training_registrations.stripe_payment_intent_id
+          ELSE NULL
+        END,
+        stripe_refund_id = CASE
+          WHEN public.training_registrations.payment_status = 'paid' THEN public.training_registrations.stripe_refund_id
+          ELSE NULL
+        END
   RETURNING * INTO saved;
 
   PERFORM public.add_training_roster_player(event_row.training_id, p_player_id);
@@ -17833,5 +17921,166 @@ BEGIN
   RETURN summary;
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Training checkout
+-- Direct charges on the head trainer's connected Stripe account.
+-- Safe to re-run. Existing signup rows stay unpaid until a card payment lands.
+-- ---------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.training_event_needs_payment(p_cost NUMERIC)
+RETURNS BOOLEAN
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT p_cost IS NOT NULL AND p_cost > 0;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ensure_training_pay_token(p_registration_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  registration public.training_registrations%ROWTYPE;
+  event_row public.training_events%ROWTYPE;
+  token TEXT;
+BEGIN
+  SELECT * INTO registration FROM public.training_registrations WHERE id = p_registration_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Signup not found.';
+  END IF;
+  IF NOT public.is_training_staff(registration.training_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM public.player_users pu
+       WHERE pu.player_id = registration.player_id AND pu.user_id = auth.uid()
+     ) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+  SELECT * INTO event_row FROM public.training_events WHERE id = registration.event_id;
+  IF registration.status <> 'registered' OR NOT public.training_event_needs_payment(event_row.cost) THEN
+    RETURN NULL;
+  END IF;
+  IF registration.pay_token IS NOT NULL THEN
+    RETURN registration.pay_token;
+  END IF;
+  token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.training_registrations
+  SET pay_token = token,
+      amount_cents = COALESCE(amount_cents, ROUND(event_row.cost * 100)::INTEGER),
+      updated_at = NOW()
+  WHERE id = registration.id
+    AND pay_token IS NULL;
+  SELECT pay_token INTO token FROM public.training_registrations WHERE id = registration.id;
+  RETURN token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_training_checkout_status(p_training_id UUID)
+RETURNS TABLE (
+  charges_enabled BOOLEAN,
+  details_submitted BOOLEAN,
+  connected BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view checkout.';
+  END IF;
+  RETURN QUERY
+  SELECT
+    COALESCE(account.charges_enabled, FALSE),
+    COALESCE(account.details_submitted, FALSE),
+    account.training_id IS NOT NULL
+  FROM (SELECT p_training_id AS training_id) requested
+  LEFT JOIN public.training_stripe_accounts account
+    ON account.training_id = requested.training_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_training_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  registration_id UUID,
+  training_id UUID,
+  event_id UUID,
+  player_id UUID,
+  training_name TEXT,
+  player_name TEXT,
+  event_date DATE,
+  event_time TIME,
+  location TEXT,
+  cost NUMERIC,
+  amount_cents INTEGER,
+  status TEXT,
+  payment_status TEXT,
+  checkout_ready BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  registration public.training_registrations%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO registration
+  FROM public.training_registrations
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.is_training_staff(registration.training_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM public.player_users pu
+       WHERE pu.player_id = registration.player_id AND pu.user_id = auth.uid()
+     ) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    registration.id,
+    registration.training_id,
+    registration.event_id,
+    registration.player_id,
+    training.name::TEXT,
+    btrim(COALESCE(player.first_name, '') || ' ' || COALESCE(player.last_name, '')),
+    event.event_date,
+    event.event_time,
+    event.location::TEXT,
+    event.cost,
+    COALESCE(registration.amount_cents, CASE WHEN event.cost IS NOT NULL THEN ROUND(event.cost * 100)::INTEGER ELSE NULL END),
+    registration.status::TEXT,
+    registration.payment_status,
+    COALESCE(account.charges_enabled, FALSE)
+  FROM public.trainings training
+  JOIN public.training_events event ON event.id = registration.event_id
+  JOIN public.players player ON player.id = registration.player_id
+  LEFT JOIN public.training_stripe_accounts account ON account.training_id = registration.training_id
+  WHERE training.id = registration.training_id;
+END;
+$$;
+
+ALTER TABLE public.training_stripe_accounts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Training staff can view stripe account status" ON public.training_stripe_accounts;
+CREATE POLICY "Training staff can view stripe account status" ON public.training_stripe_accounts
+  FOR SELECT TO authenticated USING (public.is_training_staff(training_id));
+
+GRANT SELECT ON public.training_stripe_accounts TO authenticated;
+REVOKE ALL ON FUNCTION public.ensure_training_pay_token(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_training_checkout_status(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_training_pay_offer(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ensure_training_pay_token(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_training_checkout_status(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_training_pay_offer(TEXT) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

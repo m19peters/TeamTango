@@ -23,3 +23,19 @@ export const statusLabel = (status) => {
   if (status === 'cancelled') return 'Cancelled'
   return status || ''
 }
+
+export const costLabel = (cost) => {
+  if (cost == null || cost === '') return 'Free'
+  const amount = Number(cost)
+  if (!Number.isFinite(amount) || amount <= 0) return 'Free'
+  return `$${amount}`
+}
+
+export const paymentStatusLabel = (row) => {
+  const cost = row?.event?.cost
+  const paidEvent = (cost != null && Number(cost) > 0) || Number(row?.amount_cents) > 0
+  if (!paidEvent) return ''
+  if (row?.payment_status === 'paid') return 'Paid'
+  if (row?.payment_status === 'refunded') return 'Refunded'
+  return 'Unpaid'
+}
