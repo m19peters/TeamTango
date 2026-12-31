@@ -58,8 +58,8 @@ export async function loadCheckoutStatus(trainingId) {
   }
 }
 
-export function startConnect(trainingId) {
-  return postJson('/api/stripe/connect', { trainingId })
+export function startConnect(trainingId, country) {
+  return postJson('/api/stripe/connect', { trainingId, country })
 }
 
 export function refreshConnect(trainingId) {

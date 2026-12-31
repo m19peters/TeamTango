@@ -18,7 +18,7 @@
               class="btn btn-secondary text-sm"
               data-testid="training-stripe-connect"
               :disabled="connectBusy"
-              @click="connectStripe"
+              @click="openConnectStripe"
             >
               {{ connectLabel }}
             </button>
@@ -155,6 +155,13 @@
     </div>
 
     <TrainingEditorModal v-if="editOpen && training" :training="training" :back-label="training.name" @close="editOpen = false" @saved="reload" />
+    <TrainingStripeCountryModal
+      v-if="connectCountryOpen && training"
+      :back-label="training.name"
+      :busy="connectBusy"
+      @close="connectCountryOpen = false"
+      @confirm="connectStripe"
+    />
     <FollowerSummaryModal
       v-if="selectedFollower"
       :user-id="selectedFollower.user_id"
@@ -181,6 +188,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import FollowCount from '../components/FollowCount.vue'
 import TrainingFeed from '../components/TrainingFeed.vue'
 import TrainingEditorModal from '../components/TrainingEditorModal.vue'
+import TrainingStripeCountryModal from '../components/TrainingStripeCountryModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import FollowerSummaryModal from '../components/FollowerSummaryModal.vue'
 import { costLabel, formatTrainingTime, paymentStatusLabel, playerDisplayName, statusLabel } from '../utils/trainingFormat.js'
@@ -207,6 +215,7 @@ const staffInviteLink = ref('')
 const tabList = ref(null)
 const checkoutReady = ref(false)
 const connectBusy = ref(false)
+const connectCountryOpen = ref(false)
 const stripeConfigured = ref(true)
 const staffPayLink = ref('')
 const connectLabel = computed(() => {
@@ -288,17 +297,30 @@ const copyPayLink = async () => {
   }
 }
 
-const connectStripe = async () => {
+const openConnectStripe = async () => {
   if (!training.value?.id) return
-  connectBusy.value = true
-  try {
-    if (checkoutReady.value) {
+  if (checkoutReady.value) {
+    connectBusy.value = true
+    try {
       const status = await refreshConnect(training.value.id)
       checkoutReady.value = Boolean(status.chargesEnabled)
       stripeConfigured.value = status.configured !== false
-      return
+    } catch (error) {
+      stripeConfigured.value = error.status !== 503
+      notificationStore.error('Could Not Connect Stripe', error.message)
+    } finally {
+      connectBusy.value = false
     }
-    const result = await startConnect(training.value.id)
+    return
+  }
+  connectCountryOpen.value = true
+}
+
+const connectStripe = async (country) => {
+  if (!training.value?.id) return
+  connectBusy.value = true
+  try {
+    const result = await startConnect(training.value.id, country)
     if (result.url) window.location.assign(result.url)
   } catch (error) {
     stripeConfigured.value = error.status !== 503
