@@ -90,6 +90,12 @@ export function getStripe() {
   return { ok: true, stripe: new Stripe(configured.key) }
 }
 
+export function publicStripeError(error, fallback) {
+  const message = error?.raw?.message || error?.message
+  if (typeof message === 'string' && message.trim()) return message.trim()
+  return fallback
+}
+
 export function needsPayment(cost) {
   return cost != null && Number(cost) > 0
 }

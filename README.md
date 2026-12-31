@@ -93,6 +93,8 @@ TeamTango is a comprehensive mobile-first application that connects youth sports
    SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
    ```
 
+   Enable Stripe Connect on the platform account, complete the Connect platform profile, and set Connect branding for hosted onboarding. Connected trainer accounts are created with the Accounts v2 API as merchant accounts with the full Stripe Dashboard. Stripe collects fees and is liable for negative balances.
+
    Point a Stripe Connect webhook at `/api/stripe/webhook` and listen for `account.updated`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, and `charge.refunded` on connected accounts.
    ```
 

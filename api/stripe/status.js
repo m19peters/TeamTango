@@ -1,4 +1,4 @@
-import { accessTokenFrom, readJsonBody } from '../stripe-lib.js'
+import { accessTokenFrom, publicStripeError, readJsonBody } from '../stripe-lib.js'
 import { refreshConnectStatus } from './connect.js'
 
 export default async function handler(req, res) {
@@ -15,6 +15,6 @@ export default async function handler(req, res) {
     res.status(result.status).json(result.body)
   } catch (error) {
     console.error('Stripe status error:', error)
-    res.status(500).json({ error: 'Could not refresh Stripe status.' })
+    res.status(500).json({ error: publicStripeError(error, 'Could not refresh Stripe status.') })
   }
 }

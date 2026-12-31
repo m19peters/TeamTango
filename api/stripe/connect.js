@@ -3,6 +3,7 @@ import {
   adminClient,
   getStripe,
   loadCheckoutAccount,
+  publicStripeError,
   readJsonBody,
   refreshConnectAccount,
   requestOrigin,
@@ -33,11 +34,28 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin }
 
   let account = await loadCheckoutAccount(admin, trainingId)
   if (!account) {
-    const created = await stripeState.stripe.accounts.create({
-      type: 'standard',
-      capabilities: {
-        card_payments: { requested: true },
-        transfers: { requested: true }
+    const { data: training } = await admin
+      .from('trainings')
+      .select('name')
+      .eq('id', trainingId)
+      .maybeSingle()
+    const created = await stripeState.stripe.v2.core.accounts.create({
+      display_name: training?.name || 'Training',
+      contact_email: auth.user?.email || undefined,
+      dashboard: 'full',
+      configuration: {
+        merchant: {
+          capabilities: {
+            card_payments: { requested: true }
+          }
+        }
+      },
+      defaults: {
+        currency: 'usd',
+        responsibilities: {
+          fees_collector: 'stripe',
+          losses_collector: 'stripe'
+        }
       },
       metadata: { training_id: trainingId }
     })
@@ -46,11 +64,16 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin }
     account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, account.stripe_account_id)
   }
 
-  const link = await stripeState.stripe.accountLinks.create({
+  const link = await stripeState.stripe.v2.core.accountLinks.create({
     account: account.stripe_account_id,
-    refresh_url: `${origin}/training/stripe-return?training=${encodeURIComponent(trainingId)}&refresh=1`,
-    return_url: `${origin}/training/stripe-return?training=${encodeURIComponent(trainingId)}`,
-    type: 'account_onboarding'
+    use_case: {
+      type: 'account_onboarding',
+      account_onboarding: {
+        refresh_url: `${origin}/training/stripe-return?training=${encodeURIComponent(trainingId)}&refresh=1`,
+        return_url: `${origin}/training/stripe-return?training=${encodeURIComponent(trainingId)}`,
+        collection_options: { fields: 'eventually_due' }
+      }
+    }
   })
 
   return {
@@ -120,6 +143,6 @@ export default async function handler(req, res) {
     res.status(result.status).json(result.body)
   } catch (error) {
     console.error('Stripe connect error:', error)
-    res.status(500).json({ error: 'Could not start Stripe onboarding.' })
+    res.status(500).json({ error: publicStripeError(error, 'Could not start Stripe onboarding.') })
   }
 }
