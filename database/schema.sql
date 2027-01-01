@@ -19371,13 +19371,13 @@ BEGIN
       )
       ON CONFLICT (item_id, player_id) DO UPDATE
         SET amount_cents = CASE
-              WHEN public.team_player_payments.payment_status = 'paid' THEN public.team_player_payments.amount_cents
+              WHEN public.team_player_payments.payment_status IN ('paid', 'refunded') THEN public.team_player_payments.amount_cents
               WHEN public.team_player_payments.amount_override IS NOT NULL
                 THEN public.payment_amount_cents(public.team_player_payments.amount_override)
               ELSE EXCLUDED.amount_cents
             END,
             payment_status = CASE
-              WHEN public.team_player_payments.payment_status = 'paid' THEN 'paid'
+              WHEN public.team_player_payments.payment_status IN ('paid', 'refunded') THEN public.team_player_payments.payment_status
               ELSE 'unpaid'
             END,
             pay_token = COALESCE(public.team_player_payments.pay_token, EXCLUDED.pay_token),

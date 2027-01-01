@@ -70,6 +70,15 @@
                 <p v-if="user.email" class="text-sm text-gray-700 dark:text-gray-200 mt-2 break-all">{{ user.email }}</p>
                 <p v-if="user.phone" class="text-sm text-gray-700 dark:text-gray-200 mt-1">{{ user.phone }}</p>
                 <p v-if="user.user_id === authStore.user?.id" class="text-xs text-gray-500 mt-2">This is your account.</p>
+                <button
+                  v-else-if="user.user_id"
+                  type="button"
+                  class="btn btn-secondary text-xs mt-2"
+                  :data-testid="`roster-message-${user.user_id}`"
+                  @click="messageUser(user)"
+                >
+                  Message
+                </button>
               </li>
             </ul>
           </div>
@@ -81,6 +90,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { useRosterStore } from '../stores/roster.js'
 import { useProfileStore } from '../stores/profile.js'
@@ -100,6 +110,7 @@ const props = defineProps({
 
 defineEmits(['close', 'message'])
 
+const router = useRouter()
 const authStore = useAuthStore()
 const rosterStore = useRosterStore()
 const profileStore = useProfileStore()
@@ -144,6 +155,11 @@ const savePhoto = async (event) => {
   if (!file || !props.player?.id) return
   const result = await profileStore.savePlayerAvatar(props.player.id, file)
   if (!result.error) await loadDetails()
+}
+
+const messageUser = (user) => {
+  if (!user?.user_id || user.user_id === authStore.user?.id) return
+  router.push({ path: '/messages', query: { user: user.user_id, from: 'roster' } })
 }
 
 watch(() => [props.teamId, props.player?.id], loadDetails, { immediate: true })

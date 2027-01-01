@@ -27,6 +27,7 @@ import RankingsView from './views/RankingsView.vue'
 import HelpView from './views/HelpView.vue'
 import InviteView from './views/InviteView.vue'
 import OpponentInviteView from './views/OpponentInviteView.vue'
+import MessageView from './views/MessageView.vue'
 
 import { useAuthStore } from './stores/auth.js'
 import { useTeamMembershipStore } from './stores/teamMembership.js'
@@ -70,7 +71,7 @@ const router = createRouter({
     { path: '/help/:slug', name: 'HelpArticle', component: HelpView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
-    { path: '/messages', redirect: '/feed', meta: { requiresAuth: true } },
+    { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId', name: 'TournamentLink', component: TournamentHomeView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/home', name: 'TournamentHomeLink', component: TournamentHomeView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/standings', name: 'TournamentStandingsLink', component: StandingsView, meta: { requiresAuth: true } },
