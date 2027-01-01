@@ -12,6 +12,9 @@ import TrainingView from './views/TrainingView.vue'
 import TrainingPayView from './views/TrainingPayView.vue'
 import TrainingStripeReturnView from './views/TrainingStripeReturnView.vue'
 import TrainingPaymentsView from './views/TrainingPaymentsView.vue'
+import AssignmentPaymentsView from './views/AssignmentPaymentsView.vue'
+import TeamPayView from './views/TeamPayView.vue'
+import TournamentPayView from './views/TournamentPayView.vue'
 import HomeGate from './views/HomeGate.vue'
 import TournamentHomeView from './views/TournamentHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
@@ -27,7 +30,7 @@ import OpponentInviteView from './views/OpponentInviteView.vue'
 import { useAuthStore } from './stores/auth.js'
 import { useTeamMembershipStore } from './stores/teamMembership.js'
 import { useTournamentMembershipStore } from './stores/tournamentMembership.js'
-import { ensureMemberships } from './stores/memberships.js'
+import { ensureMemberships, loadMemberships } from './stores/memberships.js'
 import { useViewingAsTeamStore } from './stores/viewingAsTeam.js'
 import { useTournamentStore } from './stores/tournaments.js'
 import { useTrainingStore } from './stores/trainings.js'
@@ -48,6 +51,9 @@ const router = createRouter({
     { path: '/training/stripe-return', name: 'TrainingStripeReturn', component: TrainingStripeReturnView, meta: { requiresAuth: true } },
     { path: '/profile/stripe-return', name: 'ProfileStripeReturn', component: TrainingStripeReturnView, meta: { requiresAuth: true } },
     { path: '/training/payments', name: 'TrainingPayments', component: TrainingPaymentsView, meta: { requiresAuth: true, needsSelection: true } },
+    { path: '/payments', name: 'AssignmentPayments', component: AssignmentPaymentsView, meta: { requiresAuth: true, needsSelection: true } },
+    { path: '/team/pay/:token', name: 'TeamPay', component: TeamPayView, meta: { requiresAuth: true } },
+    { path: '/tournament/pay/:token', name: 'TournamentPay', component: TournamentPayView, meta: { requiresAuth: true } },
     { path: '/assignments', redirect: '/teams' },
     { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },
     { path: '/home', name: 'OpenHome', component: HomeGate, meta: { requiresAuth: true, needsSelection: true } },
@@ -188,8 +194,23 @@ router.beforeEach(async (to, from, next) => {
       next('/home')
       return
     }
-    if (to.name === 'TrainingPayments' && (viewingAsTeamStore.currentKind !== 'training' || !trainingMembership.isHeadTrainer)) {
+    if (to.name === 'TrainingPayments' || to.name === 'AssignmentPayments') {
+      await loadMemberships()
+    }
+    if (to.name === 'TrainingPayments' && (viewingAsTeamStore.currentKind !== 'training' || !trainingMembership.isStaff)) {
       next(viewingAsTeamStore.currentKind === 'training' ? '/home' : '/training')
+      return
+    }
+    if (to.name === 'AssignmentPayments') {
+      if (viewingAsTeamStore.currentKind === 'team' && (teamMembership.isStaff || teamMembership.isPlayerSide)) {
+        next()
+        return
+      }
+      if (viewingAsTeamStore.currentKind === 'tournament') {
+        next()
+        return
+      }
+      next(viewingAsTeamStore.currentKind === 'training' ? '/training/payments' : '/home')
       return
     }
   }

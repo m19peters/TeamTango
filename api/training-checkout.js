@@ -10,7 +10,7 @@ import {
   requestOrigin,
   requireUser,
   userClient
-} from './stripe-lib.js'
+} from '../lib/stripe-lib.js'
 
 async function loadRegistrationForPayer(admin, accessToken, { registrationId, token }) {
   const supabase = userClient(accessToken)
@@ -24,7 +24,7 @@ async function loadRegistrationForPayer(admin, accessToken, { registrationId, to
 
   const { data: registration, error } = await admin
     .from('training_registrations')
-    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, pay_token, signed_up_by')
+    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, amount_override_cents, pay_token, signed_up_by')
     .eq('id', registrationId)
     .maybeSingle()
   if (error || !registration) return { error: { status: 404, body: { error: 'Signup not found.' } } }
@@ -74,7 +74,10 @@ export async function createTrainingCheckout({ accessToken, registrationId, toke
   if (registration.payment_status === 'paid') {
     return { status: 200, body: { alreadyPaid: true } }
   }
-  if (!needsPayment(event?.cost) && !(registration.amount_cents > 0)) {
+  if (registration.amount_override_cents != null && !(Number(registration.amount_override_cents) >= 50)) {
+    return { status: 400, body: { error: 'This event has no checkout.' } }
+  }
+  if (registration.amount_override_cents == null && !needsPayment(event?.cost) && !(registration.amount_cents > 0)) {
     return { status: 400, body: { error: 'This event has no checkout.' } }
   }
 
@@ -83,7 +86,9 @@ export async function createTrainingCheckout({ accessToken, registrationId, toke
     return { status: 409, body: { error: 'Paid checkout stays off until this trainer can accept charges.' } }
   }
 
-  const cents = amountCents(event.cost, registration.amount_cents)
+  const cents = registration.amount_override_cents != null
+    ? Number(registration.amount_override_cents)
+    : amountCents(event.cost, registration.amount_cents)
   if (cents < 50) {
     return { status: 400, body: { error: 'This event has no checkout.' } }
   }

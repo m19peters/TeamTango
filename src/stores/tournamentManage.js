@@ -229,6 +229,12 @@ export const useTournamentManageStore = defineStore('tournamentManage', () => {
       notificationStore.error('Could Not Withdraw Team', error.message)
       return { error }
     }
+    try {
+      const { refundWithdrawnTournamentTeam } = await import('../services/assignmentPayments.js')
+      await refundWithdrawnTournamentTeam({ tournamentId, teamId })
+    } catch (refundError) {
+      notificationStore.error('Could Not Refund', refundError.message)
+    }
     await Promise.all([loadRegistrations(tournamentId), loadEvents(tournamentId)])
     notificationStore.success('Team Withdrawn', 'Future games for that team were removed.')
     return { error: null }

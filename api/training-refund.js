@@ -6,7 +6,7 @@ import {
   readJsonBody,
   requireUser,
   userClient
-} from './stripe-lib.js'
+} from '../lib/stripe-lib.js'
 
 export async function refundTrainingPayment({ accessToken, eventId, playerId, headOnly = false }) {
   const admin = adminClient()

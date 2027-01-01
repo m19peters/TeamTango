@@ -1,4 +1,4 @@
-import { accessTokenFrom, publicStripeError, readJsonBody } from '../stripe-lib.js'
+import { accessTokenFrom, publicStripeError, readJsonBody } from '../../lib/stripe-lib.js'
 import { refreshConnectStatus } from './connect.js'
 
 export default async function handler(req, res) {

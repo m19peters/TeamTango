@@ -24,7 +24,7 @@
             {{ status.stripeError }}
           </p>
           <button
-            v-if="!status.chargesEnabled"
+            v-if="membership.isHeadTrainer && !status.chargesEnabled"
             type="button"
             class="btn btn-secondary text-sm"
             data-testid="training-payments-profile-stripe"
@@ -33,7 +33,7 @@
             Connect Stripe on Profile
           </button>
           <button
-            v-if="status.connected"
+            v-if="membership.isHeadTrainer && status.connected"
             type="button"
             class="btn btn-secondary text-sm"
             data-testid="training-payments-dashboard"
@@ -57,7 +57,14 @@
             <p class="font-medium">{{ row.playerName }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
             <p class="text-sm">{{ formatAmount(row) }} · {{ statusLabel(row.status) }}</p>
-            <p class="text-xs text-gray-500" data-testid="training-payment-time">{{ formatPaymentTime(row.paidAt) }}</p>
+            <p v-if="row.paidAt" class="text-xs text-gray-500" data-testid="training-payment-time">{{ formatPaymentTime(row.paidAt) }}</p>
+            <div v-if="status.canSetAmount && row.status === 'unpaid' && row.registrationId" class="flex flex-wrap items-end gap-2 pt-1">
+              <label class="text-sm">
+                Amount for this player
+                <input v-model="playerAmounts[row.id]" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`training-player-amount-${row.id}`" />
+              </label>
+              <button type="button" class="btn btn-secondary text-xs" :data-testid="`training-player-amount-save-${row.id}`" @click="savePlayerAmount(row)">Save amount</button>
+            </div>
           </div>
           <div
             v-if="canRefund(row)"
@@ -141,6 +148,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { loadTrainerPayments, openTrainerDashboard, refundSignup } from '../services/trainingPayments.js'
+import { setTrainingRegistrationAmount } from '../services/assignmentPayments.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useTrainingStore } from '../stores/trainings.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
@@ -165,8 +173,10 @@ const status = reactive({
   connected: false,
   chargesEnabled: false,
   stripeError: '',
+  canSetAmount: false,
   payments: []
 })
+const playerAmounts = reactive({})
 
 const refundCrumbs = computed(() => [
   ...assignmentCrumbs.value,
@@ -183,7 +193,7 @@ const formatAmount = (row) => {
   }
 }
 
-const statusLabel = (value) => (value === 'refunded' ? 'Refunded' : 'Paid')
+const statusLabel = (value) => (value === 'refunded' ? 'Refunded' : value === 'paid' ? 'Paid' : 'Unpaid')
 
 const canRefund = (row) => (
   membership.isHeadTrainer
@@ -217,7 +227,7 @@ const ensureTraining = async () => {
     return ''
   }
   await membership.load()
-  if (!membership.isHeadTrainer) {
+  if (!membership.isStaff) {
     router.replace('/home')
     return ''
   }
@@ -234,12 +244,26 @@ const reload = async () => {
     status.connected = Boolean(result.connected)
     status.chargesEnabled = Boolean(result.chargesEnabled)
     status.stripeError = result.stripeError || ''
+    status.canSetAmount = Boolean(result.canSetAmount)
     status.payments = result.payments || []
+    for (const row of status.payments) {
+      playerAmounts[row.id] = String((Number(row.amountCents) || 0) / 100)
+    }
   } catch (error) {
     errorMessage.value = error.message || 'Could not load payments.'
     status.payments = []
   } finally {
     loading.value = false
+  }
+}
+
+const savePlayerAmount = async (row) => {
+  try {
+    await setTrainingRegistrationAmount(row.registrationId, playerAmounts[row.id])
+    notificationStore.success('Amount saved', `${row.playerName} now owes ${formatAmount({ amountCents: Math.round(Number(playerAmounts[row.id] || 0) * 100) })}.`)
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Save Amount', error.message)
   }
 }
 

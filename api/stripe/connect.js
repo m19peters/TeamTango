@@ -10,7 +10,7 @@ import {
   refreshConnectAccount,
   requestOrigin,
   requireUser
-} from '../stripe-lib.js'
+} from '../../lib/stripe-lib.js'
 import {
   DEFAULT_STRIPE_CONNECT_COUNTRY,
   stripeConnectCountry,

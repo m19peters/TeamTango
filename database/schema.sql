@@ -18270,4 +18270,1883 @@ FROM (
 ) chosen
 ON CONFLICT DO NOTHING;
 
+
+-- ---------------------------------------------------------------------------
+-- Team and tournament payments
+-- A team director sets a private dollar amount due per roster player. The
+-- amount is not stored on the public team row. Tournaments store a deposit,
+-- the full amount, and the date the rest is due. Checkout uses the director's
+-- profile Stripe account. Safe to re-run.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.tournaments
+  ADD COLUMN IF NOT EXISTS deposit_amount NUMERIC(10, 2),
+  ADD COLUMN IF NOT EXISTS full_amount NUMERIC(10, 2),
+  ADD COLUMN IF NOT EXISTS balance_due_date DATE;
+
+CREATE OR REPLACE FUNCTION public.is_team_director(team_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.team_staff
+    WHERE team_id = team_uuid
+      AND user_id = auth.uid()
+      AND role = 'director'
+  ) OR EXISTS (
+    SELECT 1 FROM public.teams
+    WHERE id = team_uuid
+      AND user_id = auth.uid()
+      AND NOT EXISTS (
+        SELECT 1 FROM public.team_staff
+        WHERE team_id = team_uuid AND role = 'director'
+      )
+  );
+$$;
+
+CREATE TABLE IF NOT EXISTS public.team_dues (
+  team_id UUID PRIMARY KEY REFERENCES public.teams(id) ON DELETE CASCADE,
+  amount_due NUMERIC(10, 2),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.team_player_payments (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  player_id UUID REFERENCES public.players(id) ON DELETE CASCADE NOT NULL,
+  payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded')),
+  amount_cents INTEGER,
+  stripe_checkout_session_id TEXT,
+  stripe_payment_intent_id TEXT,
+  stripe_refund_id TEXT,
+  pay_token TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (team_id, player_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_team_player_payments_pay_token
+  ON public.team_player_payments (pay_token)
+  WHERE pay_token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_team_player_payments_team
+  ON public.team_player_payments (team_id);
+
+CREATE TABLE IF NOT EXISTS public.tournament_payments (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  tournament_id UUID REFERENCES public.tournaments(id) ON DELETE CASCADE NOT NULL,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  registration_id UUID REFERENCES public.tournament_registrations(id) ON DELETE CASCADE NOT NULL,
+  payment_kind VARCHAR(20) NOT NULL CHECK (payment_kind IN ('deposit', 'balance', 'full')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+  payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded')),
+  stripe_checkout_session_id TEXT,
+  stripe_payment_intent_id TEXT,
+  stripe_refund_id TEXT,
+  pay_token TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (registration_id, payment_kind)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tournament_payments_pay_token
+  ON public.tournament_payments (pay_token)
+  WHERE pay_token IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_tournament_payments_tournament
+  ON public.tournament_payments (tournament_id, team_id);
+
+CREATE OR REPLACE FUNCTION public.payment_amount_cents(p_amount NUMERIC)
+RETURNS INTEGER
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_amount IS NULL OR p_amount <= 0 THEN 0
+    ELSE ROUND(p_amount * 100)::INTEGER
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_view_team_dues(p_team_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.is_team_staff(p_team_id) OR EXISTS (
+    SELECT 1
+    FROM public.team_roster roster
+    JOIN public.player_users link ON link.player_id = roster.player_id
+    WHERE roster.team_id = p_team_id
+      AND link.user_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_pay_team_player(p_team_id UUID, p_player_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.is_team_staff(p_team_id) OR EXISTS (
+    SELECT 1
+    FROM public.team_roster roster
+    JOIN public.player_users link ON link.player_id = roster.player_id
+    WHERE roster.team_id = p_team_id
+      AND roster.player_id = p_player_id
+      AND link.user_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_team_player_payments(p_team_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  dues public.team_dues%ROWTYPE;
+  roster_row public.team_roster%ROWTYPE;
+  cents INTEGER;
+BEGIN
+  SELECT * INTO dues FROM public.team_dues WHERE team_id = p_team_id;
+  cents := public.payment_amount_cents(dues.amount_due);
+  IF cents <= 0 THEN
+    RETURN;
+  END IF;
+
+  FOR roster_row IN
+    SELECT * FROM public.team_roster WHERE team_id = p_team_id
+  LOOP
+    INSERT INTO public.team_player_payments (
+      team_id, player_id, payment_status, amount_cents, pay_token
+    ) VALUES (
+      p_team_id,
+      roster_row.player_id,
+      'unpaid',
+      cents,
+      replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+    )
+    ON CONFLICT (team_id, player_id) DO UPDATE
+      SET amount_cents = CASE
+            WHEN public.team_player_payments.payment_status = 'paid' THEN public.team_player_payments.amount_cents
+            ELSE EXCLUDED.amount_cents
+          END,
+          payment_status = CASE
+            WHEN public.team_player_payments.payment_status = 'paid' THEN 'paid'
+            ELSE 'unpaid'
+          END,
+          pay_token = COALESCE(public.team_player_payments.pay_token, EXCLUDED.pay_token),
+          updated_at = NOW();
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.team_roster_sync_payments()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM public.sync_team_player_payments(OLD.team_id);
+    RETURN OLD;
+  END IF;
+  PERFORM public.sync_team_player_payments(NEW.team_id);
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS team_roster_sync_payments ON public.team_roster;
+CREATE TRIGGER team_roster_sync_payments
+AFTER INSERT OR DELETE ON public.team_roster
+FOR EACH ROW
+EXECUTE FUNCTION public.team_roster_sync_payments();
+
+CREATE OR REPLACE FUNCTION public.save_team_dues(p_team_id UUID, p_amount NUMERIC)
+RETURNS public.team_dues
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.team_dues%ROWTYPE;
+  next_amount NUMERIC;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team dues.';
+  END IF;
+  IF NOT public.is_team_director(p_team_id) THEN
+    RAISE EXCEPTION 'Only a team director can set the amount due.';
+  END IF;
+  next_amount := CASE WHEN p_amount IS NULL OR p_amount <= 0 THEN NULL ELSE ROUND(p_amount, 2) END;
+  INSERT INTO public.team_dues (team_id, amount_due, updated_at)
+  VALUES (p_team_id, next_amount, NOW())
+  ON CONFLICT (team_id) DO UPDATE
+    SET amount_due = EXCLUDED.amount_due, updated_at = NOW()
+  RETURNING * INTO saved;
+  PERFORM public.sync_team_player_payments(p_team_id);
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_team_dues(p_team_id UUID)
+RETURNS TABLE (team_id UUID, amount_due NUMERIC)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view team dues.';
+  END IF;
+  IF NOT public.can_view_team_dues(p_team_id) THEN
+    RAISE EXCEPTION 'You cannot view that team amount.';
+  END IF;
+  RETURN QUERY
+  SELECT p_team_id, dues.amount_due
+  FROM (SELECT 1) requested
+  LEFT JOIN public.team_dues dues ON dues.team_id = p_team_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.protect_tournament_payment_setup()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF (
+    NEW.deposit_amount IS DISTINCT FROM OLD.deposit_amount
+    OR NEW.full_amount IS DISTINCT FROM OLD.full_amount
+    OR NEW.balance_due_date IS DISTINCT FROM OLD.balance_due_date
+  ) AND auth.uid() IS NOT NULL AND NOT public.is_tournament_director(NEW.id) THEN
+    RAISE EXCEPTION 'Only a tournament director can change payment setup.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tournaments_protect_payment_setup ON public.tournaments;
+CREATE TRIGGER tournaments_protect_payment_setup
+BEFORE UPDATE ON public.tournaments
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_tournament_payment_setup();
+
+CREATE OR REPLACE FUNCTION public.protect_tournament_payment_insert()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF (
+    NEW.deposit_amount IS NOT NULL
+    OR NEW.full_amount IS NOT NULL
+    OR NEW.balance_due_date IS NOT NULL
+  ) AND auth.uid() IS NOT NULL AND auth.uid() IS DISTINCT FROM NEW.user_id
+     AND NOT public.is_tournament_director(NEW.id) THEN
+    RAISE EXCEPTION 'Only a tournament director can set payment amounts.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tournaments_protect_payment_insert ON public.tournaments;
+CREATE TRIGGER tournaments_protect_payment_insert
+BEFORE INSERT ON public.tournaments
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_tournament_payment_insert();
+
+CREATE OR REPLACE FUNCTION public.save_tournament_payment_setup(
+  p_tournament_id UUID,
+  p_deposit_amount NUMERIC,
+  p_full_amount NUMERIC,
+  p_balance_due_date DATE
+)
+RETURNS public.tournaments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.tournaments%ROWTYPE;
+  next_deposit NUMERIC;
+  next_full NUMERIC;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set tournament payments.';
+  END IF;
+  IF NOT public.is_tournament_director(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only a tournament director can set payment amounts.';
+  END IF;
+  SELECT * INTO saved FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND OR saved.event_kind <> 'tournament' THEN
+    RAISE EXCEPTION 'Tournament not found.';
+  END IF;
+
+  next_deposit := CASE WHEN p_deposit_amount IS NULL OR p_deposit_amount <= 0 THEN NULL ELSE ROUND(p_deposit_amount, 2) END;
+  next_full := CASE WHEN p_full_amount IS NULL OR p_full_amount <= 0 THEN NULL ELSE ROUND(p_full_amount, 2) END;
+
+  IF next_deposit IS NOT NULL AND next_full IS NULL THEN
+    RAISE EXCEPTION 'Enter the full amount when a deposit is set.';
+  END IF;
+  IF next_deposit IS NOT NULL AND next_full IS NOT NULL AND next_deposit > next_full THEN
+    RAISE EXCEPTION 'The deposit cannot be more than the full amount.';
+  END IF;
+  IF next_full IS NOT NULL AND (next_deposit IS NULL OR next_deposit < next_full) AND p_balance_due_date IS NULL THEN
+    RAISE EXCEPTION 'Enter the date the full amount is due.';
+  END IF;
+
+  UPDATE public.tournaments
+  SET deposit_amount = next_deposit,
+      full_amount = next_full,
+      balance_due_date = CASE WHEN next_full IS NULL THEN NULL ELSE p_balance_due_date END,
+      updated_at = NOW()
+  WHERE id = p_tournament_id
+  RETURNING * INTO saved;
+
+  PERFORM public.sync_tournament_payment_rows(p_tournament_id);
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_tournament_payment_rows(p_tournament_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  event_row public.tournaments%ROWTYPE;
+  registration public.tournament_registrations%ROWTYPE;
+  deposit_cents INTEGER;
+  full_cents INTEGER;
+  balance_cents INTEGER;
+BEGIN
+  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  deposit_cents := public.payment_amount_cents(event_row.deposit_amount);
+  full_cents := public.payment_amount_cents(event_row.full_amount);
+  IF full_cents <= 0 THEN
+    RETURN;
+  END IF;
+  IF deposit_cents > full_cents THEN
+    deposit_cents := full_cents;
+  END IF;
+  balance_cents := full_cents - deposit_cents;
+
+  FOR registration IN
+    SELECT * FROM public.tournament_registrations
+    WHERE tournament_id = p_tournament_id AND status = 'registered'
+  LOOP
+    IF deposit_cents > 0 AND balance_cents > 0 THEN
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'deposit', deposit_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'balance', balance_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    ELSIF deposit_cents > 0 THEN
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'deposit', deposit_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    ELSE
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'full', full_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    END IF;
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ensure_team_player_pay_token(p_payment_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.team_player_payments%ROWTYPE;
+  dues public.team_dues%ROWTYPE;
+  token TEXT;
+BEGIN
+  SELECT * INTO payment FROM public.team_player_payments WHERE id = p_payment_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment not found.';
+  END IF;
+  IF NOT public.can_pay_team_player(payment.team_id, payment.player_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.team_roster
+    WHERE team_id = payment.team_id AND player_id = payment.player_id
+  ) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO dues FROM public.team_dues WHERE team_id = payment.team_id;
+  IF public.payment_amount_cents(dues.amount_due) <= 0 AND COALESCE(payment.amount_cents, 0) <= 0 THEN
+    RETURN NULL;
+  END IF;
+  IF payment.pay_token IS NOT NULL THEN
+    RETURN payment.pay_token;
+  END IF;
+  token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.team_player_payments
+  SET pay_token = token,
+      amount_cents = COALESCE(amount_cents, public.payment_amount_cents(dues.amount_due)),
+      updated_at = NOW()
+  WHERE id = payment.id AND pay_token IS NULL;
+  SELECT pay_token INTO token FROM public.team_player_payments WHERE id = payment.id;
+  RETURN token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.team_connected_stripe_account(p_team_id UUID)
+RETURNS TABLE (
+  stripe_account_id TEXT,
+  charges_enabled BOOLEAN,
+  details_submitted BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT user_account.stripe_account_id, user_account.charges_enabled, user_account.details_submitted
+  FROM public.team_staff staff
+  JOIN public.user_stripe_accounts user_account
+    ON user_account.user_id = staff.user_id
+  WHERE staff.team_id = p_team_id
+    AND staff.role = 'director'
+  ORDER BY user_account.charges_enabled DESC, staff.created_at, staff.user_id
+  LIMIT 1;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.tournament_connected_stripe_account(p_tournament_id UUID)
+RETURNS TABLE (
+  stripe_account_id TEXT,
+  charges_enabled BOOLEAN,
+  details_submitted BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT user_account.stripe_account_id, user_account.charges_enabled, user_account.details_submitted
+  FROM public.tournament_staff staff
+  JOIN public.user_stripe_accounts user_account
+    ON user_account.user_id = staff.user_id
+  WHERE staff.tournament_id = p_tournament_id
+    AND staff.role = 'director'
+  ORDER BY user_account.charges_enabled DESC, staff.created_at, staff.user_id
+  LIMIT 1;
+
+  IF FOUND THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT user_account.stripe_account_id, user_account.charges_enabled, user_account.details_submitted
+  FROM public.tournaments tournament
+  JOIN public.user_stripe_accounts user_account
+    ON user_account.user_id = tournament.user_id
+  WHERE tournament.id = p_tournament_id
+  LIMIT 1;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_team_checkout_status(p_team_id UUID)
+RETURNS TABLE (
+  charges_enabled BOOLEAN,
+  details_submitted BOOLEAN,
+  connected BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view checkout.';
+  END IF;
+  RETURN QUERY
+  SELECT
+    COALESCE(account.charges_enabled, FALSE),
+    COALESCE(account.details_submitted, FALSE),
+    account.stripe_account_id IS NOT NULL
+  FROM (SELECT 1) requested
+  LEFT JOIN LATERAL public.team_connected_stripe_account(p_team_id) account ON TRUE;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_tournament_checkout_status(p_tournament_id UUID)
+RETURNS TABLE (
+  charges_enabled BOOLEAN,
+  details_submitted BOOLEAN,
+  connected BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view checkout.';
+  END IF;
+  RETURN QUERY
+  SELECT
+    COALESCE(account.charges_enabled, FALSE),
+    COALESCE(account.details_submitted, FALSE),
+    account.stripe_account_id IS NOT NULL
+  FROM (SELECT 1) requested
+  LEFT JOIN LATERAL public.tournament_connected_stripe_account(p_tournament_id) account ON TRUE;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_pay_tournament_team(p_tournament_id UUID, p_team_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.is_tournament_staff(p_tournament_id)
+    OR public.is_team_staff(p_team_id)
+    OR EXISTS (
+      SELECT 1
+      FROM public.team_roster roster
+      JOIN public.player_users link ON link.player_id = roster.player_id
+      WHERE roster.team_id = p_team_id
+        AND link.user_id = auth.uid()
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_team_player_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  payment_id UUID,
+  team_id UUID,
+  player_id UUID,
+  team_name TEXT,
+  player_name TEXT,
+  amount_due NUMERIC,
+  amount_cents INTEGER,
+  payment_status TEXT,
+  on_roster BOOLEAN,
+  checkout_ready BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.team_player_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO payment
+  FROM public.team_player_payments
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.can_pay_team_player(payment.team_id, payment.player_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.team_id,
+    payment.player_id,
+    team.name::TEXT,
+    btrim(COALESCE(player.first_name, '') || ' ' || COALESCE(player.last_name, '')),
+    dues.amount_due,
+    COALESCE(payment.amount_cents, public.payment_amount_cents(dues.amount_due)),
+    payment.payment_status,
+    EXISTS (
+      SELECT 1 FROM public.team_roster roster
+      WHERE roster.team_id = payment.team_id AND roster.player_id = payment.player_id
+    ),
+    COALESCE(account.charges_enabled, FALSE)
+  FROM public.teams team
+  JOIN public.players player ON player.id = payment.player_id
+  LEFT JOIN public.team_dues dues ON dues.team_id = payment.team_id
+  LEFT JOIN LATERAL public.team_connected_stripe_account(payment.team_id) account ON TRUE
+  WHERE team.id = payment.team_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ensure_tournament_pay_token(p_payment_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.tournament_payments%ROWTYPE;
+  registration public.tournament_registrations%ROWTYPE;
+  token TEXT;
+BEGIN
+  SELECT * INTO payment FROM public.tournament_payments WHERE id = p_payment_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment not found.';
+  END IF;
+  SELECT * INTO registration FROM public.tournament_registrations WHERE id = payment.registration_id;
+  IF NOT FOUND OR registration.status <> 'registered' THEN
+    RETURN NULL;
+  END IF;
+  IF NOT public.can_pay_tournament_team(payment.tournament_id, payment.team_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+  IF payment.pay_token IS NOT NULL THEN
+    RETURN payment.pay_token;
+  END IF;
+  token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.tournament_payments
+  SET pay_token = token, updated_at = NOW()
+  WHERE id = payment.id AND pay_token IS NULL;
+  SELECT pay_token INTO token FROM public.tournament_payments WHERE id = payment.id;
+  RETURN token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_tournament_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  payment_id UUID,
+  registration_id UUID,
+  tournament_id UUID,
+  team_id UUID,
+  tournament_name TEXT,
+  team_name TEXT,
+  payment_kind TEXT,
+  amount_cents INTEGER,
+  deposit_amount NUMERIC,
+  full_amount NUMERIC,
+  balance_due_date DATE,
+  registration_status TEXT,
+  payment_status TEXT,
+  deposit_paid BOOLEAN,
+  checkout_ready BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.tournament_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO payment
+  FROM public.tournament_payments
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.can_pay_tournament_team(payment.tournament_id, payment.team_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.registration_id,
+    payment.tournament_id,
+    payment.team_id,
+    tournament.name::TEXT,
+    team.name::TEXT,
+    payment.payment_kind::TEXT,
+    payment.amount_cents,
+    tournament.deposit_amount,
+    tournament.full_amount,
+    tournament.balance_due_date,
+    registration.status::TEXT,
+    payment.payment_status,
+    EXISTS (
+      SELECT 1 FROM public.tournament_payments deposit
+      WHERE deposit.registration_id = payment.registration_id
+        AND deposit.payment_kind = 'deposit'
+        AND deposit.payment_status = 'paid'
+    ) OR payment.payment_kind <> 'balance',
+    COALESCE(account.charges_enabled, FALSE)
+  FROM public.tournaments tournament
+  JOIN public.teams team ON team.id = payment.team_id
+  JOIN public.tournament_registrations registration ON registration.id = payment.registration_id
+  LEFT JOIN LATERAL public.tournament_connected_stripe_account(payment.tournament_id) account ON TRUE
+  WHERE tournament.id = payment.tournament_id;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.list_team_player_payments(UUID);
+
+CREATE OR REPLACE FUNCTION public.list_team_player_payments(p_team_id UUID)
+RETURNS TABLE (
+  id UUID,
+  team_id UUID,
+  player_id UUID,
+  payment_status TEXT,
+  amount_cents INTEGER,
+  amount_due NUMERIC,
+  pay_token TEXT,
+  player_first_name TEXT,
+  player_last_name TEXT,
+  on_roster BOOLEAN,
+  updated_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view payments.';
+  END IF;
+  IF NOT public.can_view_team_dues(p_team_id) THEN
+    RAISE EXCEPTION 'You cannot view those payments.';
+  END IF;
+  PERFORM public.sync_team_player_payments(p_team_id);
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.team_id,
+    payment.player_id,
+    payment.payment_status,
+    payment.amount_cents,
+    dues.amount_due,
+    CASE WHEN public.can_pay_team_player(payment.team_id, payment.player_id) THEN payment.pay_token ELSE NULL END,
+    player.first_name::TEXT,
+    player.last_name::TEXT,
+    EXISTS (
+      SELECT 1 FROM public.team_roster roster
+      WHERE roster.team_id = payment.team_id AND roster.player_id = payment.player_id
+    ),
+    payment.updated_at
+  FROM public.team_player_payments payment
+  JOIN public.players player ON player.id = payment.player_id
+  LEFT JOIN public.team_dues dues ON dues.team_id = payment.team_id
+  WHERE payment.team_id = p_team_id
+    AND (
+      public.is_team_staff(p_team_id)
+      OR public.can_pay_team_player(payment.team_id, payment.player_id)
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_tournament_payments(p_tournament_id UUID, p_team_id UUID DEFAULT NULL)
+RETURNS SETOF public.tournament_payments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view payments.';
+  END IF;
+  PERFORM public.sync_tournament_payment_rows(p_tournament_id);
+  RETURN QUERY
+  SELECT payment.*
+  FROM public.tournament_payments payment
+  WHERE payment.tournament_id = p_tournament_id
+    AND (p_team_id IS NULL OR payment.team_id = p_team_id)
+    AND (
+      public.is_tournament_staff(p_tournament_id)
+      OR public.can_pay_tournament_team(payment.tournament_id, payment.team_id)
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.register_tournament_team(
+  p_tournament_id UUID,
+  p_team_id UUID,
+  p_age_group TEXT
+)
+RETURNS public.tournament_registrations
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  event_row public.tournaments%ROWTYPE;
+  team_row public.teams%ROWTYPE;
+  saved public.tournament_registrations%ROWTYPE;
+  age_text TEXT := btrim(COALESCE(p_age_group, ''));
+  was_registered BOOLEAN := FALSE;
+BEGIN
+  IF NOT public.is_tournament_staff(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only tournament staff can register a team.';
+  END IF;
+  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND OR event_row.event_kind <> 'tournament' THEN
+    RAISE EXCEPTION 'Teams register for a tournament.';
+  END IF;
+  IF age_text = '' THEN
+    RAISE EXCEPTION 'Choose an age group.';
+  END IF;
+  SELECT * INTO team_row FROM public.teams WHERE id = p_team_id AND active = TRUE AND listing_status = 'official';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Choose an official team.';
+  END IF;
+  IF event_row.sport_id IS NOT NULL AND team_row.sport_id IS DISTINCT FROM event_row.sport_id THEN
+    RAISE EXCEPTION 'That team plays a different sport.';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.tournament_registrations
+    WHERE tournament_id = p_tournament_id AND team_id = p_team_id AND status = 'registered'
+  ) INTO was_registered;
+
+  INSERT INTO public.tournament_registrations (tournament_id, team_id, age_group, division_id, status, updated_at)
+  VALUES (p_tournament_id, p_team_id, age_text, NULL, 'registered', NOW())
+  ON CONFLICT (tournament_id, team_id) DO UPDATE
+    SET age_group = EXCLUDED.age_group,
+        division_id = CASE
+          WHEN public.tournament_registrations.status = 'withdrawn' THEN NULL
+          ELSE public.tournament_registrations.division_id
+        END,
+        status = 'registered',
+        updated_at = NOW()
+  RETURNING * INTO saved;
+
+  PERFORM public.follow_registered_tournament_team(p_tournament_id, p_team_id);
+  PERFORM public.sync_tournament_payment_rows(p_tournament_id);
+
+  IF NOT was_registered THEN
+    INSERT INTO public.feed_posts (
+      owner_kind, owner_id, author_id, author_role, post_kind, body,
+      audience_players, audience_guardians, audience_staff, is_public, promotion_status
+    ) VALUES (
+      'tournament', p_tournament_id, auth.uid(), 'staff', 'feed',
+      public.feed_team_tag(team_row.id, team_row.name) || ' is registered for ' || age_text || '.'
+        || E'\n[View tournament](/tournaments/' || p_tournament_id::TEXT || ')',
+      FALSE, FALSE, TRUE, TRUE, 'approved'
+    );
+  END IF;
+
+  RETURN saved;
+END;
+$$;
+
+ALTER TABLE public.team_dues ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_player_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_payments ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Team dues viewers can see amount" ON public.team_dues;
+CREATE POLICY "Team dues viewers can see amount" ON public.team_dues
+  FOR SELECT TO authenticated USING (public.can_view_team_dues(team_id));
+
+DROP POLICY IF EXISTS "Team payment viewers can see player payments" ON public.team_player_payments;
+CREATE POLICY "Team payment viewers can see player payments" ON public.team_player_payments
+  FOR SELECT TO authenticated USING (
+    public.is_team_staff(team_id)
+    OR public.can_pay_team_player(team_id, player_id)
+  );
+
+DROP POLICY IF EXISTS "Tournament payment viewers can see payments" ON public.tournament_payments;
+CREATE POLICY "Tournament payment viewers can see payments" ON public.tournament_payments
+  FOR SELECT TO authenticated USING (
+    public.is_tournament_staff(tournament_id)
+    OR public.can_pay_tournament_team(tournament_id, team_id)
+  );
+
+GRANT SELECT ON public.team_dues TO authenticated;
+GRANT SELECT ON public.team_player_payments TO authenticated;
+GRANT SELECT ON public.tournament_payments TO authenticated;
+
+REVOKE ALL ON FUNCTION public.is_team_director(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.save_team_dues(UUID, NUMERIC) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_team_dues(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.sync_team_player_payments(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.save_tournament_payment_setup(UUID, NUMERIC, NUMERIC, DATE) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.sync_tournament_payment_rows(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ensure_team_player_pay_token(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.ensure_tournament_pay_token(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_team_checkout_status(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_tournament_checkout_status(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_team_player_pay_offer(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_tournament_pay_offer(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_team_player_payments(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_tournament_payments(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.team_connected_stripe_account(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.tournament_connected_stripe_account(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.can_view_team_dues(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_pay_team_player(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_pay_tournament_team(UUID, UUID) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.is_team_director(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_team_dues(UUID, NUMERIC) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_team_dues(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_tournament_payment_setup(UUID, NUMERIC, NUMERIC, DATE) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ensure_team_player_pay_token(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ensure_tournament_pay_token(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_team_checkout_status(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_checkout_status(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_team_player_pay_offer(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_pay_offer(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_team_player_payments(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_tournament_payments(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_view_team_dues(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_pay_team_player(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_pay_tournament_team(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_tournament_director(UUID) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Team payment items and per-player amount overrides
+-- A director adds named charge items after the team exists. Each roster player
+-- owes the item's usual amount unless the director sets a different amount,
+-- including zero. Tournament directors and head trainers can override one
+-- team or player the same way. A zero amount stays unpaid and is not checked
+-- out. Safe to re-run.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.team_payment_items (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  name TEXT NOT NULL,
+  usual_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_team_payment_items_team
+  ON public.team_payment_items (team_id);
+
+ALTER TABLE public.team_player_payments
+  ADD COLUMN IF NOT EXISTS item_id UUID REFERENCES public.team_payment_items(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS amount_override NUMERIC(10, 2);
+
+INSERT INTO public.team_payment_items (team_id, name, usual_amount)
+SELECT dues.team_id, 'Team dues', dues.amount_due
+FROM public.team_dues dues
+WHERE dues.amount_due IS NOT NULL
+  AND dues.amount_due > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM public.team_payment_items item
+    WHERE item.team_id = dues.team_id AND item.name = 'Team dues'
+  );
+
+UPDATE public.team_player_payments payment
+SET item_id = item.id
+FROM public.team_payment_items item
+WHERE payment.item_id IS NULL
+  AND item.team_id = payment.team_id
+  AND item.name = 'Team dues';
+
+DELETE FROM public.team_player_payments WHERE item_id IS NULL;
+
+ALTER TABLE public.team_player_payments
+  DROP CONSTRAINT IF EXISTS team_player_payments_team_id_player_id_key;
+
+ALTER TABLE public.team_player_payments
+  ALTER COLUMN item_id SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_team_player_payments_item_player
+  ON public.team_player_payments (item_id, player_id);
+
+CREATE TABLE IF NOT EXISTS public.tournament_team_amounts (
+  tournament_id UUID REFERENCES public.tournaments(id) ON DELETE CASCADE NOT NULL,
+  team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
+  deposit_amount NUMERIC(10, 2),
+  full_amount NUMERIC(10, 2),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (tournament_id, team_id)
+);
+
+ALTER TABLE public.training_registrations
+  ADD COLUMN IF NOT EXISTS amount_override_cents INTEGER;
+
+CREATE OR REPLACE FUNCTION public.sync_team_player_payments(p_team_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  item_row public.team_payment_items%ROWTYPE;
+  roster_row public.team_roster%ROWTYPE;
+  cents INTEGER;
+BEGIN
+  FOR item_row IN
+    SELECT * FROM public.team_payment_items WHERE team_id = p_team_id
+  LOOP
+    cents := public.payment_amount_cents(item_row.usual_amount);
+    FOR roster_row IN
+      SELECT * FROM public.team_roster WHERE team_id = p_team_id
+    LOOP
+      INSERT INTO public.team_player_payments (
+        team_id, player_id, item_id, payment_status, amount_cents, pay_token
+      ) VALUES (
+        p_team_id,
+        roster_row.player_id,
+        item_row.id,
+        'unpaid',
+        cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (item_id, player_id) DO UPDATE
+        SET amount_cents = CASE
+              WHEN public.team_player_payments.payment_status = 'paid' THEN public.team_player_payments.amount_cents
+              WHEN public.team_player_payments.amount_override IS NOT NULL
+                THEN public.payment_amount_cents(public.team_player_payments.amount_override)
+              ELSE EXCLUDED.amount_cents
+            END,
+            payment_status = CASE
+              WHEN public.team_player_payments.payment_status = 'paid' THEN 'paid'
+              ELSE 'unpaid'
+            END,
+            pay_token = COALESCE(public.team_player_payments.pay_token, EXCLUDED.pay_token),
+            updated_at = NOW();
+    END LOOP;
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_team_payment_items(p_team_id UUID)
+RETURNS TABLE (
+  id UUID,
+  team_id UUID,
+  name TEXT,
+  usual_amount NUMERIC
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view payments.';
+  END IF;
+  IF NOT public.can_view_team_dues(p_team_id) THEN
+    RAISE EXCEPTION 'You cannot view those payments.';
+  END IF;
+  RETURN QUERY
+  SELECT item.id, item.team_id, item.name, item.usual_amount
+  FROM public.team_payment_items item
+  WHERE item.team_id = p_team_id
+  ORDER BY item.created_at, item.name;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.save_team_payment_item(
+  p_team_id UUID,
+  p_item_id UUID,
+  p_name TEXT,
+  p_usual_amount NUMERIC
+)
+RETURNS public.team_payment_items
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.team_payment_items%ROWTYPE;
+  item_name TEXT := btrim(COALESCE(p_name, ''));
+  next_amount NUMERIC;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team payments.';
+  END IF;
+  IF NOT public.is_team_director(p_team_id) THEN
+    RAISE EXCEPTION 'Only a team director can change payment items.';
+  END IF;
+  IF item_name = '' THEN
+    RAISE EXCEPTION 'Enter a payment name.';
+  END IF;
+  next_amount := CASE WHEN p_usual_amount IS NULL OR p_usual_amount < 0 THEN 0 ELSE ROUND(p_usual_amount, 2) END;
+
+  IF p_item_id IS NULL THEN
+    INSERT INTO public.team_payment_items (team_id, name, usual_amount)
+    VALUES (p_team_id, item_name, next_amount)
+    RETURNING * INTO saved;
+  ELSE
+    UPDATE public.team_payment_items
+    SET name = item_name,
+        usual_amount = next_amount,
+        updated_at = NOW()
+    WHERE id = p_item_id AND team_id = p_team_id
+    RETURNING * INTO saved;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Payment item not found.';
+    END IF;
+  END IF;
+
+  PERFORM public.sync_team_player_payments(p_team_id);
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_team_payment_item(p_item_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  item_row public.team_payment_items%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team payments.';
+  END IF;
+  SELECT * INTO item_row FROM public.team_payment_items WHERE id = p_item_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment item not found.';
+  END IF;
+  IF NOT public.is_team_director(item_row.team_id) THEN
+    RAISE EXCEPTION 'Only a team director can change payment items.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.team_player_payments
+    WHERE item_id = p_item_id AND payment_status = 'paid'
+  ) THEN
+    RAISE EXCEPTION 'Refund paid amounts before removing this item.';
+  END IF;
+  DELETE FROM public.team_payment_items WHERE id = p_item_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.set_team_player_item_amount(
+  p_item_id UUID,
+  p_player_id UUID,
+  p_amount NUMERIC
+)
+RETURNS public.team_player_payments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  item_row public.team_payment_items%ROWTYPE;
+  saved public.team_player_payments%ROWTYPE;
+  next_amount NUMERIC;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team payments.';
+  END IF;
+  SELECT * INTO item_row FROM public.team_payment_items WHERE id = p_item_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment item not found.';
+  END IF;
+  IF NOT public.is_team_director(item_row.team_id) THEN
+    RAISE EXCEPTION 'Only a team director can change a player amount.';
+  END IF;
+  PERFORM public.sync_team_player_payments(item_row.team_id);
+  SELECT * INTO saved
+  FROM public.team_player_payments
+  WHERE item_id = p_item_id AND player_id = p_player_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That player is not on this payment.';
+  END IF;
+  IF saved.payment_status = 'paid' THEN
+    RAISE EXCEPTION 'A paid amount cannot be changed.';
+  END IF;
+  next_amount := CASE WHEN p_amount IS NULL THEN NULL WHEN p_amount < 0 THEN 0 ELSE ROUND(p_amount, 2) END;
+  UPDATE public.team_player_payments
+  SET amount_override = next_amount,
+      amount_cents = CASE
+        WHEN next_amount IS NULL THEN public.payment_amount_cents(item_row.usual_amount)
+        ELSE public.payment_amount_cents(next_amount)
+      END,
+      payment_status = 'unpaid',
+      updated_at = NOW()
+  WHERE id = saved.id
+  RETURNING * INTO saved;
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ensure_team_player_pay_token(p_payment_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.team_player_payments%ROWTYPE;
+  token TEXT;
+BEGIN
+  SELECT * INTO payment FROM public.team_player_payments WHERE id = p_payment_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment not found.';
+  END IF;
+  IF NOT public.can_pay_team_player(payment.team_id, payment.player_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.team_roster
+    WHERE team_id = payment.team_id AND player_id = payment.player_id
+  ) THEN
+    RETURN NULL;
+  END IF;
+  IF COALESCE(payment.amount_cents, 0) < 50 THEN
+    RETURN NULL;
+  END IF;
+  IF payment.pay_token IS NOT NULL THEN
+    RETURN payment.pay_token;
+  END IF;
+  token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.team_player_payments
+  SET pay_token = token, updated_at = NOW()
+  WHERE id = payment.id AND pay_token IS NULL;
+  SELECT pay_token INTO token FROM public.team_player_payments WHERE id = payment.id;
+  RETURN token;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.get_team_player_pay_offer(TEXT);
+
+CREATE OR REPLACE FUNCTION public.get_team_player_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  payment_id UUID,
+  team_id UUID,
+  player_id UUID,
+  team_name TEXT,
+  player_name TEXT,
+  item_name TEXT,
+  amount_due NUMERIC,
+  amount_cents INTEGER,
+  payment_status TEXT,
+  on_roster BOOLEAN,
+  checkout_ready BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.team_player_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO payment
+  FROM public.team_player_payments
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.can_pay_team_player(payment.team_id, payment.player_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.team_id,
+    payment.player_id,
+    team.name::TEXT,
+    btrim(COALESCE(player.first_name, '') || ' ' || COALESCE(player.last_name, '')),
+    item.name,
+    COALESCE(payment.amount_override, item.usual_amount),
+    COALESCE(payment.amount_cents, 0),
+    payment.payment_status,
+    EXISTS (
+      SELECT 1 FROM public.team_roster roster
+      WHERE roster.team_id = payment.team_id AND roster.player_id = payment.player_id
+    ),
+    COALESCE(account.charges_enabled, FALSE)
+  FROM public.teams team
+  JOIN public.players player ON player.id = payment.player_id
+  JOIN public.team_payment_items item ON item.id = payment.item_id
+  LEFT JOIN LATERAL public.team_connected_stripe_account(payment.team_id) account ON TRUE
+  WHERE team.id = payment.team_id;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.list_team_player_payments(UUID);
+
+CREATE OR REPLACE FUNCTION public.list_team_player_payments(p_team_id UUID)
+RETURNS TABLE (
+  id UUID,
+  team_id UUID,
+  player_id UUID,
+  item_id UUID,
+  item_name TEXT,
+  usual_amount NUMERIC,
+  amount_override NUMERIC,
+  payment_status TEXT,
+  amount_cents INTEGER,
+  amount_due NUMERIC,
+  pay_token TEXT,
+  player_first_name TEXT,
+  player_last_name TEXT,
+  on_roster BOOLEAN,
+  updated_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view payments.';
+  END IF;
+  IF NOT public.can_view_team_dues(p_team_id) THEN
+    RAISE EXCEPTION 'You cannot view those payments.';
+  END IF;
+  PERFORM public.sync_team_player_payments(p_team_id);
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.team_id,
+    payment.player_id,
+    payment.item_id,
+    item.name,
+    item.usual_amount,
+    payment.amount_override,
+    payment.payment_status,
+    payment.amount_cents,
+    COALESCE(payment.amount_override, item.usual_amount),
+    CASE WHEN public.can_pay_team_player(payment.team_id, payment.player_id) THEN payment.pay_token ELSE NULL END,
+    player.first_name::TEXT,
+    player.last_name::TEXT,
+    EXISTS (
+      SELECT 1 FROM public.team_roster roster
+      WHERE roster.team_id = payment.team_id AND roster.player_id = payment.player_id
+    ),
+    payment.updated_at
+  FROM public.team_player_payments payment
+  JOIN public.team_payment_items item ON item.id = payment.item_id
+  JOIN public.players player ON player.id = payment.player_id
+  WHERE payment.team_id = p_team_id
+    AND (
+      public.is_team_staff(p_team_id)
+      OR public.can_pay_team_player(payment.team_id, payment.player_id)
+    )
+  ORDER BY item.created_at, player.last_name, player.first_name;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.sync_tournament_payment_rows(p_tournament_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  event_row public.tournaments%ROWTYPE;
+  registration public.tournament_registrations%ROWTYPE;
+  override_row public.tournament_team_amounts%ROWTYPE;
+  deposit_amount NUMERIC;
+  full_amount NUMERIC;
+  deposit_cents INTEGER;
+  full_cents INTEGER;
+  balance_cents INTEGER;
+BEGIN
+  SELECT * INTO event_row FROM public.tournaments WHERE id = p_tournament_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  FOR registration IN
+    SELECT * FROM public.tournament_registrations
+    WHERE tournament_id = p_tournament_id AND status = 'registered'
+  LOOP
+    SELECT * INTO override_row
+    FROM public.tournament_team_amounts
+    WHERE tournament_id = p_tournament_id AND team_id = registration.team_id;
+
+    deposit_amount := CASE
+      WHEN FOUND AND override_row.deposit_amount IS NOT NULL THEN override_row.deposit_amount
+      ELSE event_row.deposit_amount
+    END;
+    full_amount := CASE
+      WHEN FOUND AND override_row.full_amount IS NOT NULL THEN override_row.full_amount
+      ELSE event_row.full_amount
+    END;
+    deposit_cents := public.payment_amount_cents(deposit_amount);
+    full_cents := public.payment_amount_cents(full_amount);
+    IF deposit_cents > full_cents AND full_cents > 0 THEN
+      deposit_cents := full_cents;
+    END IF;
+    balance_cents := GREATEST(full_cents - deposit_cents, 0);
+
+    DELETE FROM public.tournament_payments
+    WHERE registration_id = registration.id
+      AND payment_status = 'unpaid'
+      AND (
+        (full_cents < 50 AND payment_kind IN ('deposit', 'balance', 'full'))
+        OR (deposit_cents >= 50 AND balance_cents >= 50 AND payment_kind = 'full')
+        OR (deposit_cents < 50 AND payment_kind IN ('deposit', 'balance'))
+        OR (deposit_cents >= 50 AND balance_cents < 50 AND payment_kind IN ('balance', 'full'))
+      );
+
+    IF full_cents < 50 THEN
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'full', 0,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN 0
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    ELSIF deposit_cents >= 50 AND balance_cents >= 50 THEN
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'deposit', deposit_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'balance', balance_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    ELSIF deposit_cents >= 50 THEN
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'deposit', deposit_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    ELSE
+      INSERT INTO public.tournament_payments (
+        tournament_id, team_id, registration_id, payment_kind, amount_cents, pay_token
+      ) VALUES (
+        p_tournament_id, registration.team_id, registration.id, 'full', full_cents,
+        replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+      )
+      ON CONFLICT (registration_id, payment_kind) DO UPDATE
+        SET amount_cents = CASE
+          WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
+          ELSE public.tournament_payments.amount_cents
+        END,
+        updated_at = NOW();
+    END IF;
+  END LOOP;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.set_tournament_team_amounts(
+  p_tournament_id UUID,
+  p_team_id UUID,
+  p_deposit_amount NUMERIC,
+  p_full_amount NUMERIC
+)
+RETURNS public.tournament_team_amounts
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.tournament_team_amounts%ROWTYPE;
+  next_deposit NUMERIC;
+  next_full NUMERIC;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set tournament payments.';
+  END IF;
+  IF NOT public.is_tournament_director(p_tournament_id) THEN
+    RAISE EXCEPTION 'Only a tournament director can change a team amount.';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tournament_registrations
+    WHERE tournament_id = p_tournament_id AND team_id = p_team_id AND status = 'registered'
+  ) THEN
+    RAISE EXCEPTION 'That team is not registered.';
+  END IF;
+  next_deposit := CASE WHEN p_deposit_amount IS NULL THEN NULL WHEN p_deposit_amount < 0 THEN 0 ELSE ROUND(p_deposit_amount, 2) END;
+  next_full := CASE WHEN p_full_amount IS NULL THEN NULL WHEN p_full_amount < 0 THEN 0 ELSE ROUND(p_full_amount, 2) END;
+  IF next_deposit IS NOT NULL AND next_full IS NOT NULL AND next_deposit > next_full THEN
+    RAISE EXCEPTION 'The deposit cannot be more than the full amount.';
+  END IF;
+
+  INSERT INTO public.tournament_team_amounts (tournament_id, team_id, deposit_amount, full_amount, updated_at)
+  VALUES (p_tournament_id, p_team_id, next_deposit, next_full, NOW())
+  ON CONFLICT (tournament_id, team_id) DO UPDATE
+    SET deposit_amount = EXCLUDED.deposit_amount,
+        full_amount = EXCLUDED.full_amount,
+        updated_at = NOW()
+  RETURNING * INTO saved;
+
+  PERFORM public.sync_tournament_payment_rows(p_tournament_id);
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_tournament_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  payment_id UUID,
+  registration_id UUID,
+  tournament_id UUID,
+  team_id UUID,
+  tournament_name TEXT,
+  team_name TEXT,
+  payment_kind TEXT,
+  amount_cents INTEGER,
+  deposit_amount NUMERIC,
+  full_amount NUMERIC,
+  balance_due_date DATE,
+  registration_status TEXT,
+  payment_status TEXT,
+  deposit_paid BOOLEAN,
+  checkout_ready BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.tournament_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO payment
+  FROM public.tournament_payments
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.can_pay_tournament_team(payment.tournament_id, payment.team_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.registration_id,
+    payment.tournament_id,
+    payment.team_id,
+    tournament.name::TEXT,
+    team.name::TEXT,
+    payment.payment_kind::TEXT,
+    payment.amount_cents,
+    tournament.deposit_amount,
+    tournament.full_amount,
+    tournament.balance_due_date,
+    registration.status::TEXT,
+    payment.payment_status,
+    NOT EXISTS (
+      SELECT 1 FROM public.tournament_payments deposit
+      WHERE deposit.registration_id = payment.registration_id
+        AND deposit.payment_kind = 'deposit'
+        AND deposit.amount_cents >= 50
+        AND deposit.payment_status <> 'paid'
+    ),
+    COALESCE(account.charges_enabled, FALSE)
+  FROM public.tournaments tournament
+  JOIN public.teams team ON team.id = payment.team_id
+  JOIN public.tournament_registrations registration ON registration.id = payment.registration_id
+  LEFT JOIN LATERAL public.tournament_connected_stripe_account(payment.tournament_id) account ON TRUE
+  WHERE tournament.id = payment.tournament_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.training_registration_amount_cents(p_registration public.training_registrations, p_cost NUMERIC)
+RETURNS INTEGER
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_registration.amount_override_cents IS NOT NULL THEN GREATEST(p_registration.amount_override_cents, 0)
+    WHEN p_registration.amount_cents IS NOT NULL THEN GREATEST(p_registration.amount_cents, 0)
+    WHEN p_cost IS NOT NULL AND p_cost > 0 THEN ROUND(p_cost * 100)::INTEGER
+    ELSE 0
+  END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.keep_training_amount_override()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.payment_status = 'unpaid' AND NEW.amount_override_cents IS NOT NULL THEN
+    NEW.amount_cents := GREATEST(NEW.amount_override_cents, 0);
+    IF NEW.status = 'registered' AND NEW.amount_cents >= 50 AND NEW.pay_token IS NULL THEN
+      NEW.pay_token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS training_registrations_keep_amount_override ON public.training_registrations;
+CREATE TRIGGER training_registrations_keep_amount_override
+BEFORE INSERT OR UPDATE ON public.training_registrations
+FOR EACH ROW
+EXECUTE FUNCTION public.keep_training_amount_override();
+
+CREATE OR REPLACE FUNCTION public.set_training_registration_amount(
+  p_registration_id UUID,
+  p_amount NUMERIC
+)
+RETURNS public.training_registrations
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.training_registrations%ROWTYPE;
+  next_cents INTEGER;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set training payments.';
+  END IF;
+  SELECT * INTO saved FROM public.training_registrations WHERE id = p_registration_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Signup not found.';
+  END IF;
+  IF NOT public.is_training_head(saved.training_id) THEN
+    RAISE EXCEPTION 'Only the head trainer can change a player amount.';
+  END IF;
+  IF saved.status <> 'registered' THEN
+    RAISE EXCEPTION 'A player is charged only after a confirmed spot.';
+  END IF;
+  IF saved.payment_status = 'paid' THEN
+    RAISE EXCEPTION 'A paid amount cannot be changed.';
+  END IF;
+  next_cents := CASE
+    WHEN p_amount IS NULL OR p_amount < 0 THEN 0
+    ELSE ROUND(p_amount * 100)::INTEGER
+  END;
+  UPDATE public.training_registrations
+  SET amount_override_cents = next_cents,
+      amount_cents = next_cents,
+      payment_status = 'unpaid',
+      pay_token = CASE
+        WHEN next_cents >= 50 THEN COALESCE(pay_token, replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+        ELSE pay_token
+      END,
+      updated_at = NOW()
+  WHERE id = p_registration_id
+  RETURNING * INTO saved;
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ensure_training_pay_token(p_registration_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  registration public.training_registrations%ROWTYPE;
+  event_row public.training_events%ROWTYPE;
+  token TEXT;
+  cents INTEGER;
+BEGIN
+  SELECT * INTO registration FROM public.training_registrations WHERE id = p_registration_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Signup not found.';
+  END IF;
+  IF NOT public.is_training_staff(registration.training_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM public.player_users pu
+       WHERE pu.player_id = registration.player_id AND pu.user_id = auth.uid()
+     ) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+  SELECT * INTO event_row FROM public.training_events WHERE id = registration.event_id;
+  cents := public.training_registration_amount_cents(registration, event_row.cost);
+  IF registration.status <> 'registered' OR cents < 50 THEN
+    RETURN NULL;
+  END IF;
+  IF registration.pay_token IS NOT NULL THEN
+    RETURN registration.pay_token;
+  END IF;
+  token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.training_registrations
+  SET pay_token = token,
+      amount_cents = COALESCE(amount_cents, cents),
+      updated_at = NOW()
+  WHERE id = registration.id
+    AND pay_token IS NULL;
+  SELECT pay_token INTO token FROM public.training_registrations WHERE id = registration.id;
+  RETURN token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_training_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  registration_id UUID,
+  training_id UUID,
+  event_id UUID,
+  player_id UUID,
+  training_name TEXT,
+  player_name TEXT,
+  event_date DATE,
+  event_time TIME,
+  location TEXT,
+  cost NUMERIC,
+  amount_cents INTEGER,
+  status TEXT,
+  payment_status TEXT,
+  checkout_ready BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  registration public.training_registrations%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO registration
+  FROM public.training_registrations
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.is_training_staff(registration.training_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM public.player_users pu
+       WHERE pu.player_id = registration.player_id AND pu.user_id = auth.uid()
+     ) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    registration.id,
+    registration.training_id,
+    registration.event_id,
+    registration.player_id,
+    training.name::TEXT,
+    btrim(COALESCE(player.first_name, '') || ' ' || COALESCE(player.last_name, '')),
+    event.event_date,
+    event.event_time,
+    event.location::TEXT,
+    (public.training_registration_amount_cents(registration, event.cost)::NUMERIC / 100),
+    public.training_registration_amount_cents(registration, event.cost),
+    registration.status::TEXT,
+    registration.payment_status,
+    COALESCE(account.charges_enabled, FALSE)
+  FROM public.trainings training
+  JOIN public.training_events event ON event.id = registration.event_id
+  JOIN public.players player ON player.id = registration.player_id
+  LEFT JOIN LATERAL public.training_connected_stripe_account(registration.training_id) account ON TRUE
+  WHERE training.id = registration.training_id;
+END;
+$$;
+
+ALTER TABLE public.team_payment_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_team_amounts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Team payment viewers can see items" ON public.team_payment_items;
+CREATE POLICY "Team payment viewers can see items" ON public.team_payment_items
+  FOR SELECT TO authenticated USING (public.can_view_team_dues(team_id));
+
+DROP POLICY IF EXISTS "Tournament payment viewers can see team amounts" ON public.tournament_team_amounts;
+CREATE POLICY "Tournament payment viewers can see team amounts" ON public.tournament_team_amounts
+  FOR SELECT TO authenticated USING (
+    public.is_tournament_staff(tournament_id)
+    OR public.can_pay_tournament_team(tournament_id, team_id)
+  );
+
+GRANT SELECT ON public.team_payment_items TO authenticated;
+GRANT SELECT ON public.tournament_team_amounts TO authenticated;
+
+REVOKE ALL ON FUNCTION public.list_team_payment_items(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.save_team_payment_item(UUID, UUID, TEXT, NUMERIC) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_team_payment_item(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.set_team_player_item_amount(UUID, UUID, NUMERIC) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.set_tournament_team_amounts(UUID, UUID, NUMERIC, NUMERIC) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.set_training_registration_amount(UUID, NUMERIC) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_team_player_pay_offer(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_team_player_payments(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.training_registration_amount_cents(public.training_registrations, NUMERIC) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.list_team_payment_items(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_team_payment_item(UUID, UUID, TEXT, NUMERIC) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_team_payment_item(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_team_player_item_amount(UUID, UUID, NUMERIC) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_tournament_team_amounts(UUID, UUID, NUMERIC, NUMERIC) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_training_registration_amount(UUID, NUMERIC) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_team_player_pay_offer(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_team_player_payments(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ensure_team_player_pay_token(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.ensure_training_pay_token(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_training_pay_offer(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_tournament_pay_offer(TEXT) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';

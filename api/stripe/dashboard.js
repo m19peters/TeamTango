@@ -1,4 +1,4 @@
-import { accessTokenFrom, publicStripeError, readJsonBody, requestOrigin } from '../stripe-lib.js'
+import { accessTokenFrom, publicStripeError, readJsonBody, requestOrigin } from '../../lib/stripe-lib.js'
 import { createOwnDashboardLink, createTrainerDashboardLink } from './payments.js'
 
 export default async function handler(req, res) {

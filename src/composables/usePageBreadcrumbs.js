@@ -10,6 +10,7 @@ const PAGE_LABELS = {
   '/training': 'Training',
   '/training/discover': 'Discover',
   '/training/payments': 'Payments',
+  '/payments': 'Payments',
   '/feed': 'Feed',
   '/rankings': 'Rankings',
   '/profile': 'Profile',
@@ -21,7 +22,7 @@ const PAGE_LABELS = {
   '/standings': 'Standings'
 }
 
-const ASSIGNMENT_PATHS = new Set(['/home', '/discovery', '/roster', '/calendar', '/standings'])
+const ASSIGNMENT_PATHS = new Set(['/home', '/discovery', '/roster', '/calendar', '/standings', '/payments', '/training/payments'])
 
 export function usePageBreadcrumbs() {
   const router = useRouter()

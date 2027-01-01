@@ -11,19 +11,29 @@ import {
   requestOrigin,
   requireUser,
   userClient
-} from '../stripe-lib.js'
+} from '../../lib/stripe-lib.js'
 import { formatTrainingEventWhen } from '../../src/utils/trainingFormat.js'
 
-async function requireHeadTrainer(accessToken, trainingId) {
+async function requireTrainingStaff(accessToken, trainingId) {
   const auth = await requireUser(accessToken)
   if (auth.error) return auth
   if (!trainingId) {
     return { error: { status: 400, body: { error: 'Choose a training.' } } }
   }
   const supabase = userClient(accessToken)
-  const { data, error } = await supabase.rpc('is_training_head', { training_uuid: trainingId })
+  const { data, error } = await supabase.rpc('is_training_staff', { training_uuid: trainingId })
   if (error || !data) {
-    return { error: { status: 403, body: { error: 'Only the head trainer can view payments.' } } }
+    return { error: { status: 403, body: { error: 'Only training staff can view payments.' } } }
+  }
+  return { ...auth, supabase }
+}
+
+async function requireHeadTrainer(accessToken, trainingId) {
+  const auth = await requireTrainingStaff(accessToken, trainingId)
+  if (auth.error) return auth
+  const { data, error } = await auth.supabase.rpc('is_training_head', { training_uuid: trainingId })
+  if (error || !data) {
+    return { error: { status: 403, body: { error: 'Only the head trainer can change payment setup or refund.' } } }
   }
   return auth
 }
@@ -96,7 +106,7 @@ async function markRegistrationRefundedFromStripe(admin, { registrationId, payme
 async function loadTrainingPayments(admin, trainingId) {
   const { data: registrations, error } = await admin
     .from('training_registrations')
-    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
+    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, amount_override_cents, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
     .eq('training_id', trainingId)
   if (error) throw error
 
@@ -127,18 +137,27 @@ function eventLabel(event) {
   return [formatTrainingEventWhen(event), event.location].filter(Boolean).join(' · ')
 }
 
+function registrationAmountCents(registration, event) {
+  if (registration.amount_override_cents != null) return Math.max(Number(registration.amount_override_cents) || 0, 0)
+  if (registration.amount_cents != null) return Math.max(Number(registration.amount_cents) || 0, 0)
+  return event?.cost != null ? Math.round(Number(event.cost) * 100) : 0
+}
+
 function storedPaymentRow(registration, playersById, eventsById) {
-  if (registration.payment_status !== 'paid' && registration.payment_status !== 'refunded') return null
   const event = eventsById[registration.event_id]
-  const amountCents = Number(registration.amount_cents) || (event?.cost != null ? Math.round(Number(event.cost) * 100) : 0)
+  const unpaidRegistered = registration.status === 'registered' && registration.payment_status === 'unpaid'
+  if (registration.payment_status !== 'paid' && registration.payment_status !== 'refunded' && !unpaidRegistered) return null
+  const amountCents = registrationAmountCents(registration, event)
   return {
     id: registration.id,
+    registrationId: registration.id,
     playerName: playerName(playersById[registration.player_id]),
     eventLabel: eventLabel(event),
     amountCents,
+    amountOverrideCents: registration.amount_override_cents,
     currency: 'usd',
-    status: registration.payment_status,
-    paidAt: registration.updated_at || registration.created_at,
+    status: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? registration.payment_status : 'unpaid',
+    paidAt: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? (registration.updated_at || registration.created_at) : null,
     eventId: registration.event_id || null,
     playerId: registration.player_id || null,
     source: 'signup'
@@ -202,8 +221,9 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
 
-  const auth = await requireHeadTrainer(accessToken, trainingId)
+  const auth = await requireTrainingStaff(accessToken, trainingId)
   if (auth.error) return auth.error
+  const { data: isHead } = await auth.supabase.rpc('is_training_head', { training_uuid: trainingId })
 
   const stripeState = getStripe()
   const existing = await loadCheckoutAccount(admin, trainingId)
@@ -285,6 +305,9 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
       detailsSubmitted: Boolean(account?.details_submitted),
       stripeLive,
       stripeError,
+      canManageSetup: Boolean(isHead),
+      canRefund: Boolean(isHead),
+      canSetAmount: Boolean(isHead),
       payments
     }
   }

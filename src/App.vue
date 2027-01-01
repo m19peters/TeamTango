@@ -88,7 +88,7 @@ const assignmentNav = computed(() => {
         { to: '/calendar', label: 'Calendar', icon: 'calendar' },
         { to: '/roster', label: 'Roster', icon: 'roster' }
       ]
-      if (trainingMembership.isHeadTrainer) {
+      if (trainingMembership.isStaff) {
         items.push({ to: '/training/payments', label: 'Payments', icon: 'payments' })
       }
       return items
@@ -108,6 +108,7 @@ const assignmentNav = computed(() => {
     if (tournamentMembership.isTournamentStaff) {
       items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
     }
+    items.push({ to: '/payments', label: 'Payments', icon: 'payments' })
     return items
   }
   const items = [{ to: '/home', label: 'Home', icon: 'home' }]
@@ -115,6 +116,9 @@ const assignmentNav = computed(() => {
     items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
   }
   items.push({ to: '/roster', label: 'Roster', icon: 'roster' }, { to: '/calendar', label: 'Calendar', icon: 'calendar' })
+  if (teamMembership.isStaff || teamMembership.isPlayerSide) {
+    items.push({ to: '/payments', label: 'Payments', icon: 'payments' })
+  }
   return items
 })
 
@@ -292,10 +296,10 @@ onUnmounted(() => {
 
         <nav v-if="viewingAsTeamStore.isOpen" class="relative z-10 shrink-0 bg-white dark:bg-slate-800 border-t border-gray-200 dark:border-slate-700 pb-[env(safe-area-inset-bottom,0px)] md:hidden">
           <div class="grid h-[4.75rem]" :style="{ gridTemplateColumns: `repeat(${assignmentNav.length}, minmax(0, 1fr))` }">
-            <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link !py-1.5 gap-1 justify-center" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
-              <img :src="bottomNavIcons[item.icon]" alt="" class="h-9 w-auto max-w-[3.5rem] object-contain" />
-              <span class="flex items-center gap-1">
-                <span>{{ item.label }}</span>
+            <router-link v-for="item in assignmentNav" :key="item.to" :to="item.to" class="nav-link !py-1 !px-0.5 gap-0.5 justify-center min-w-0 overflow-hidden" :class="route.path === item.to ? 'nav-link-active' : 'nav-link-inactive'">
+              <img :src="bottomNavIcons[item.icon]" alt="" class="w-auto object-contain shrink-0" :class="assignmentNav.length > 4 ? 'h-6 max-w-[1.75rem]' : 'h-9 max-w-[3.5rem]'" />
+              <span class="flex items-center justify-center gap-1 max-w-full min-w-0">
+                <span class="truncate max-w-full" :class="assignmentNav.length > 4 ? 'text-[10px] leading-none' : ''">{{ item.label }}</span>
                 <span v-if="item.to === '/home' && homeUnread > 0" class="text-[10px] text-red-600">{{ homeUnread }}</span>
               </span>
             </router-link>
