@@ -23,26 +23,31 @@
           <button
             v-if="canPay"
             type="button"
-            class="btn btn-primary"
+            class="btn btn-primary inline-flex items-center justify-center"
             data-testid="team-pay-submit"
             :disabled="paying"
+            :aria-busy="paying"
             @click="pay(false)"
           >
-            {{ paying ? 'Opening checkout...' : 'Pay in full' }}
+            <CheckoutOpeningLabel v-if="paying" />
+            <template v-else>Pay in full</template>
           </button>
           <button
             v-if="canStartPlan"
             type="button"
-            class="btn btn-secondary"
+            class="btn btn-secondary inline-flex items-center justify-center"
             data-testid="team-pay-plan-submit"
             :disabled="paying"
+            :aria-busy="paying"
             @click="pay(true)"
           >
-            {{ paying ? 'Opening checkout...' : `Start ${offer.installment_count} monthly payments` }}
+            <CheckoutOpeningLabel v-if="paying" />
+            <template v-else>Start {{ offer.installment_count }} monthly payments</template>
           </button>
         </template>
       </div>
     </div>
+    <CheckoutOpeningOverlay :show="paying" />
   </div>
 </template>
 
@@ -50,8 +55,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
+import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
 import { supabase } from '../config/supabase.js'
 import { confirmTeamCheckout, formatMoney, loadTeamPayOffer, monthlyAmount, startTeamCheckout } from '../services/assignmentPayments.js'
+import { leaveForCheckout } from '../utils/checkoutLeave.js'
 
 const route = useRoute()
 const loading = ref(true)
@@ -134,14 +142,18 @@ const reload = async () => {
 
 const pay = async (installments = false) => {
   paying.value = true
+  let leaving = false
   try {
     const result = await startTeamCheckout({ token: route.params.token, paymentId: offer.value.payment_id, installments })
-    if (result.url) window.location.assign(result.url)
-    else await reload()
+    if (leaveForCheckout(result.url)) {
+      leaving = true
+      return
+    }
+    await reload()
   } catch (error) {
     errorMessage.value = error.message || 'Could not start checkout.'
   } finally {
-    paying.value = false
+    if (!leaving) paying.value = false
   }
 }
 

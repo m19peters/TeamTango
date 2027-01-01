@@ -98,11 +98,14 @@
               <button
                 v-if="canPay(row)"
                 type="button"
-                class="btn btn-primary text-xs"
+                class="btn btn-primary text-xs inline-flex items-center justify-center"
                 :data-testid="`training-pay-${row.id}`"
+                :disabled="Boolean(payingId)"
+                :aria-busy="payingId === row.id"
                 @click="paySignup(row)"
               >
-                Pay
+                <CheckoutOpeningLabel v-if="payingId === row.id" />
+                <template v-else>Pay</template>
               </button>
               <button
                 v-if="row.status === 'registered' || row.status === 'waitlisted'"
@@ -151,6 +154,7 @@
       :ancestors="[{ label: assignmentLabel, onClick: () => { selectedFollower = null } }]"
       @close="selectedFollower = null"
     />
+    <CheckoutOpeningOverlay :show="Boolean(payingId)" />
   </div>
 </template>
 
@@ -166,6 +170,8 @@ import { useTrainingManageStore } from '../stores/trainingManage.js'
 import { useFollowStore } from '../stores/follows.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
+import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
 import FollowCount from '../components/FollowCount.vue'
 import TrainingFeed from '../components/TrainingFeed.vue'
 import TrainingEditorModal from '../components/TrainingEditorModal.vue'
@@ -173,6 +179,7 @@ import UserAvatar from '../components/UserAvatar.vue'
 import FollowerSummaryModal from '../components/FollowerSummaryModal.vue'
 import { costLabel, formatTrainingTime, paymentStatusLabel, playerDisplayName, statusLabel } from '../utils/trainingFormat.js'
 import { payLinkFor, startCheckout } from '../services/trainingPayments.js'
+import { leaveForCheckout } from '../utils/checkoutLeave.js'
 import { useNotificationStore } from '../stores/notifications.js'
 
 const router = useRouter()
@@ -194,6 +201,7 @@ const staffInvite = reactive({ email: '', role: 'trainer' })
 const staffInviteLink = ref('')
 const tabList = ref(null)
 const staffPayLink = ref('')
+const payingId = ref('')
 
 const training = computed(() => viewingAsTeamStore.selectedTraining)
 const roleLabel = computed(() => {
@@ -244,13 +252,19 @@ const loadFollowers = async () => {
 const canPay = (row) => row.status === 'registered' && paymentStatusLabel(row) === 'Unpaid'
 
 const paySignup = async (row) => {
+  payingId.value = row.id
+  let leaving = false
   try {
     const token = row.pay_token || await payLinkFor(row.id)
     const result = await startCheckout({ registrationId: row.id, token: row.pay_token })
-    if (result.url) window.location.assign(result.url)
-    else if (token) window.location.assign(token)
+    if (leaveForCheckout(result.url) || (!result.url && token && leaveForCheckout(token))) {
+      leaving = true
+      return
+    }
   } catch (error) {
     notificationStore.error('Could Not Start Checkout', error.message)
+  } finally {
+    if (!leaving) payingId.value = ''
   }
 }
 
