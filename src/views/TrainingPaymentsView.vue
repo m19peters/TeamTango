@@ -58,6 +58,15 @@
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
             <p class="text-sm">{{ formatAmount(row) }} · {{ statusLabel(row.status) }}</p>
             <p v-if="row.paidAt" class="text-xs text-gray-500" data-testid="training-payment-time">{{ formatPaymentTime(row.paidAt) }}</p>
+            <button
+              v-if="canCopyLink(row)"
+              type="button"
+              class="btn btn-secondary text-xs"
+              :data-testid="`training-payment-copy-${row.id}`"
+              @click="copyLink(row)"
+            >
+              Copy pay link
+            </button>
             <div v-if="status.canSetAmount && row.status === 'unpaid' && row.registrationId" class="flex flex-wrap items-end gap-2 pt-1">
               <label class="text-sm">
                 Amount for this player
@@ -147,7 +156,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
-import { loadTrainerPayments, openTrainerDashboard, refundSignup } from '../services/trainingPayments.js'
+import { loadTrainerPayments, openTrainerDashboard, payLinkFor, refundSignup } from '../services/trainingPayments.js'
 import { setTrainingRegistrationAmount } from '../services/assignmentPayments.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useTrainingStore } from '../stores/trainings.js'
@@ -201,6 +210,7 @@ const canRefund = (row) => (
   && row?.eventId
   && row?.playerId
 )
+const canCopyLink = (row) => row?.status === 'unpaid' && Boolean(row?.registrationId)
 
 const toggleMenu = (rowId) => {
   openMenuId.value = openMenuId.value === rowId ? null : rowId
@@ -254,6 +264,18 @@ const reload = async () => {
     status.payments = []
   } finally {
     loading.value = false
+  }
+}
+
+const copyLink = async (row) => {
+  if (!row?.registrationId) return
+  const link = await payLinkFor(row.registrationId)
+  if (!link) return
+  try {
+    await navigator.clipboard.writeText(link)
+    notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')
+  } catch {
+    notificationStore.success('Pay link', link)
   }
 }
 

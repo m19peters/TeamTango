@@ -69,7 +69,6 @@
           </button>
           <span v-else class="text-xs text-gray-500">{{ rosterPaymentLabel(row.player_id) }}</span>
         </div>
-        <p v-if="staffPayLink" class="text-xs break-all" data-testid="training-staff-pay-link">Pay link: {{ staffPayLink }}</p>
         <button v-if="staffPayLink" type="button" class="btn btn-secondary text-xs" data-testid="training-copy-pay-link" @click="copyPayLink">Copy pay link</button>
         <p v-if="!roster.length" class="text-sm text-gray-500">No players on the master roster yet.</p>
       </div>
@@ -149,7 +148,7 @@ const copyPayLink = async () => {
   if (!staffPayLink.value) return
   try {
     await navigator.clipboard.writeText(staffPayLink.value)
-    notificationStore.success('Pay link copied', staffPayLink.value)
+    notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')
   } catch {
     notificationStore.success('Pay link', staffPayLink.value)
   }
