@@ -19,16 +19,19 @@
           <button
             v-if="canPay"
             type="button"
-            class="btn btn-primary"
+            class="btn btn-primary inline-flex items-center justify-center"
             data-testid="training-pay-submit"
             :disabled="paying"
+            :aria-busy="paying"
             @click="pay"
           >
-            {{ paying ? 'Opening checkout...' : 'Pay' }}
+            <CheckoutOpeningLabel v-if="paying" />
+            <template v-else>Pay</template>
           </button>
         </template>
       </div>
     </div>
+    <CheckoutOpeningOverlay :show="paying" />
   </div>
 </template>
 
@@ -36,8 +39,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
+import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
 import { costLabel, formatTrainingTime, statusLabel } from '../utils/trainingFormat.js'
 import { confirmCheckout, loadPayOffer, startCheckout } from '../services/trainingPayments.js'
+import { leaveForCheckout } from '../utils/checkoutLeave.js'
 
 const route = useRoute()
 const loading = ref(true)
@@ -72,14 +78,18 @@ const reload = async () => {
 
 const pay = async () => {
   paying.value = true
+  let leaving = false
   try {
     const result = await startCheckout({ token: route.params.token, registrationId: offer.value.registration_id })
-    if (result.url) window.location.assign(result.url)
-    else await reload()
+    if (leaveForCheckout(result.url)) {
+      leaving = true
+      return
+    }
+    await reload()
   } catch (error) {
     errorMessage.value = error.message || 'Could not start checkout.'
   } finally {
-    paying.value = false
+    if (!leaving) paying.value = false
   }
 }
 

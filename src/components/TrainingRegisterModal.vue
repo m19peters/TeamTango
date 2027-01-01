@@ -29,15 +29,21 @@
       </template>
       <div class="flex gap-2">
         <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
-        <button type="submit" class="btn btn-primary flex-1" :disabled="saving" data-testid="training-register-submit">{{ saving ? 'Saving...' : submitLabel }}</button>
+        <button type="submit" class="btn btn-primary flex-1 inline-flex items-center justify-center" :disabled="saving" :aria-busy="saving" data-testid="training-register-submit">
+          <CheckoutOpeningLabel v-if="openingCheckout" />
+          <template v-else>{{ saving ? 'Saving...' : submitLabel }}</template>
+        </button>
       </div>
     </form>
+    <CheckoutOpeningOverlay :show="openingCheckout" />
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import Breadcrumbs from './Breadcrumbs.vue'
+import CheckoutOpeningLabel from './CheckoutOpeningLabel.vue'
+import CheckoutOpeningOverlay from './CheckoutOpeningOverlay.vue'
 import { useRosterStore } from '../stores/roster.js'
 import { useTrainingManageStore } from '../stores/trainingManage.js'
 import { costLabel, eventIsFull, playerDisplayName } from '../utils/trainingFormat.js'
@@ -56,6 +62,7 @@ const firstName = ref('')
 const lastName = ref('')
 const relationship = ref('guardian')
 const saving = ref(false)
+const openingCheckout = ref(false)
 const addingPlayer = ref(false)
 const checkoutReady = ref(false)
 const players = computed(() => rosterStore.myPlayers)
@@ -82,12 +89,12 @@ const submit = async () => {
   }
   await rosterStore.loadRosterContext()
   if (result.data?.status === 'registered' && paidEvent.value && checkoutReady.value) {
+    openingCheckout.value = true
     const checkout = await manage.checkoutRegistration(result.data)
-    saving.value = false
     if (checkout.redirected) return
-  } else {
-    saving.value = false
+    openingCheckout.value = false
   }
+  saving.value = false
   emit('saved', result.data)
 }
 

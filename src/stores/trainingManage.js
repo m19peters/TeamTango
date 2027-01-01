@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from './notifications.js'
 import { payLinkFor, refundSignup, startCheckout } from '../services/trainingPayments.js'
+import { leaveForCheckout } from '../utils/checkoutLeave.js'
 
 export const useTrainingManageStore = defineStore('trainingManage', () => {
   const events = ref([])
@@ -100,8 +101,7 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
     }
     try {
       const result = await startCheckout({ registrationId: registration.id, token: registration.pay_token })
-      if (result.url) {
-        window.location.assign(result.url)
+      if (leaveForCheckout(result.url)) {
         return { redirected: true }
       }
       return result

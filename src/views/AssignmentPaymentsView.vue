@@ -185,6 +185,13 @@
                     <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ row.eventLabel }}</p>
                     <p v-if="row.amountOverride != null" class="text-[11px] leading-4 text-gray-500">Amount {{ formatDue(row.usualAmount) }}</p>
                     <p v-if="playerPlanLabel(row)" class="text-[11px] leading-4 text-gray-600 dark:text-gray-300" :data-testid="`team-player-plan-${row.id}`">{{ playerPlanLabel(row) }}</p>
+                    <p
+                      v-if="payingId === row.id"
+                      class="text-[11px] leading-4 text-primary-700 dark:text-primary-300"
+                      :data-testid="`assignment-payment-opening-${row.id}`"
+                    >
+                      <CheckoutOpeningLabel />
+                    </p>
                     <p v-else-if="row.status !== 'unpaid'" class="text-[11px] leading-4 text-gray-500">{{ statusLabel(row.status) }}</p>
                     <p
                       v-if="showPlanOffer(row)"
@@ -225,24 +232,28 @@
                         <button
                           v-if="canPay(row)"
                           type="button"
-                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          class="flex w-full items-center gap-2 text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
                           role="menuitem"
                           :data-testid="`assignment-payment-pay-${row.id}`"
-                          :disabled="payingId === row.id"
+                          :disabled="Boolean(payingId)"
+                          :aria-busy="payingId === row.id"
                           @click="payFromMenu(row)"
                         >
-                          {{ payingId === row.id ? 'Opening checkout...' : 'Pay' }}
+                          <CheckoutOpeningLabel v-if="payingId === row.id" />
+                          <template v-else>Pay</template>
                         </button>
                         <button
                           v-if="canStartPlan(row)"
                           type="button"
-                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          class="flex w-full items-center gap-2 text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
                           role="menuitem"
                           :data-testid="`assignment-payment-plan-${row.id}`"
-                          :disabled="payingId === row.id"
+                          :disabled="Boolean(payingId)"
+                          :aria-busy="payingId === row.id"
                           @click="payFromMenu(row, true)"
                         >
-                          {{ payingId === row.id ? 'Opening checkout...' : 'Setup payments' }}
+                          <CheckoutOpeningLabel v-if="payingId === row.id" />
+                          <template v-else>Setup payments</template>
                         </button>
                         <button
                           v-if="canCopyLink(row)"
@@ -328,12 +339,14 @@
                 <button
                   v-if="canPay(row)"
                   type="button"
-                  class="btn btn-primary text-xs"
+                  class="btn btn-primary text-xs inline-flex items-center justify-center"
                   :data-testid="`assignment-payment-pay-${row.id}`"
-                  :disabled="payingId === row.id"
+                  :disabled="Boolean(payingId)"
+                  :aria-busy="payingId === row.id"
                   @click="pay(row)"
                 >
-                  {{ payingId === row.id ? 'Opening checkout...' : 'Pay' }}
+                  <CheckoutOpeningLabel v-if="payingId === row.id" />
+                  <template v-else>Pay</template>
                 </button>
                 <button
                   v-if="canCopyLink(row)"
@@ -387,6 +400,7 @@
         </p>
       </div>
     </div>
+    <CheckoutOpeningOverlay :show="Boolean(payingId)" />
 
     <div v-if="itemModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
@@ -526,6 +540,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
+import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { openOwnDashboard } from '../services/trainingPayments.js'
 import {
@@ -550,6 +566,7 @@ import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import { leaveForCheckout } from '../utils/checkoutLeave.js'
 import { formatPaymentTime, formatTrainingDate } from '../utils/trainingFormat.js'
 
 const router = useRouter()
@@ -945,16 +962,20 @@ const reload = async () => {
 
 const pay = async (row, installments = false) => {
   payingId.value = row.id
+  let leaving = false
   try {
     const result = kind.value === 'team'
       ? await startTeamCheckout({ paymentId: row.id, installments })
       : await startTournamentCheckout({ paymentId: row.id })
-    if (result.url) window.location.assign(result.url)
-    else await reload()
+    if (leaveForCheckout(result.url)) {
+      leaving = true
+      return
+    }
+    await reload()
   } catch (error) {
     notificationStore.error('Could Not Start Checkout', error.message)
   } finally {
-    payingId.value = ''
+    if (!leaving) payingId.value = ''
   }
 }
 
