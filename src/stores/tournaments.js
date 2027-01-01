@@ -197,7 +197,7 @@ export const useTournamentStore = defineStore('tournaments', () => {
       const today = new Date().toISOString().split('T')[0]
       let query = supabase
         .from('tournaments')
-        .select('*, sports(name)')
+        .select('id, name, sport_id, start_date, end_date, city, state, venue, registration, details, age_groups, skill_levels, gender, event_kind, join_code, published, user_id, latitude, longitude, sports(name)')
         .eq('published', true)
         .eq('event_kind', 'tournament')
         .neq('user_id', authStore.user?.id)

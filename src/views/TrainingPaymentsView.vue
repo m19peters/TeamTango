@@ -24,7 +24,7 @@
             {{ status.stripeError }}
           </p>
           <button
-            v-if="!status.chargesEnabled"
+            v-if="membership.isHeadTrainer && !status.chargesEnabled"
             type="button"
             class="btn btn-secondary text-sm"
             data-testid="training-payments-profile-stripe"
@@ -33,7 +33,7 @@
             Connect Stripe on Profile
           </button>
           <button
-            v-if="status.connected"
+            v-if="membership.isHeadTrainer && status.connected"
             type="button"
             class="btn btn-secondary text-sm"
             data-testid="training-payments-dashboard"
@@ -217,7 +217,7 @@ const ensureTraining = async () => {
     return ''
   }
   await membership.load()
-  if (!membership.isHeadTrainer) {
+  if (!membership.isStaff) {
     router.replace('/home')
     return ''
   }

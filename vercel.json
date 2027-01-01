@@ -69,6 +69,22 @@
       "destination": "/index.html"
     },
     {
+      "source": "/payments",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/payments/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/team/pay/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tournament/pay/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/login",
       "destination": "/index.html"
     },

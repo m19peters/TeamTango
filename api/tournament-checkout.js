@@ -1,0 +1,195 @@
+import {
+  accessTokenFrom,
+  adminClient,
+  confirmCheckoutSession,
+  getStripe,
+  loadTournamentCheckoutAccount,
+  readJsonBody,
+  requestOrigin,
+  requireUser,
+  userClient
+} from './stripe-lib.js'
+
+async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
+  const supabase = userClient(accessToken)
+  if (token) {
+    const { data, error } = await supabase.rpc('get_tournament_pay_offer', { p_token: token })
+    if (error) return { error: { status: 403, body: { error: error.message } } }
+    const offer = Array.isArray(data) ? data[0] : data
+    if (!offer) return { error: { status: 404, body: { error: 'Pay link not found.' } } }
+    paymentId = offer.payment_id
+  }
+
+  const { data: payment, error } = await admin
+    .from('tournament_payments')
+    .select('id, tournament_id, team_id, registration_id, payment_kind, amount_cents, payment_status, pay_token')
+    .eq('id', paymentId)
+    .maybeSingle()
+  if (error || !payment) return { error: { status: 404, body: { error: 'Payment not found.' } } }
+
+  const { data: allowed } = await supabase
+    .from('tournament_payments')
+    .select('id')
+    .eq('id', payment.id)
+    .maybeSingle()
+  if (!allowed) return { error: { status: 403, body: { error: 'You cannot pay that tournament charge.' } } }
+
+  const { data: registration } = await admin
+    .from('tournament_registrations')
+    .select('id, status, tournament_id, team_id')
+    .eq('id', payment.registration_id)
+    .maybeSingle()
+  const { data: tournament } = await admin
+    .from('tournaments')
+    .select('id, name, deposit_amount, full_amount, balance_due_date')
+    .eq('id', payment.tournament_id)
+    .maybeSingle()
+  const { data: team } = await admin.from('teams').select('id, name').eq('id', payment.team_id).maybeSingle()
+  return { payment, registration, tournament, team }
+}
+
+function kindLabel(kind) {
+  if (kind === 'deposit') return 'Deposit'
+  if (kind === 'balance') return 'Balance'
+  return 'Full amount'
+}
+
+export async function createTournamentCheckout({ accessToken, paymentId, token, origin }) {
+  const stripeState = getStripe()
+  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth.error
+
+  const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
+  if (loaded.error) return loaded.error
+  const { payment, registration, tournament, team } = loaded
+
+  if (registration?.status !== 'registered') {
+    return { status: 400, body: { error: 'A team is charged only after it has a confirmed spot.' } }
+  }
+  if (payment.payment_status === 'paid') {
+    return { status: 200, body: { alreadyPaid: true } }
+  }
+  if (!(payment.amount_cents >= 50)) {
+    return { status: 400, body: { error: 'This tournament has no checkout.' } }
+  }
+
+  if (payment.payment_kind === 'balance') {
+    const { data: deposit } = await admin
+      .from('tournament_payments')
+      .select('id, payment_status')
+      .eq('registration_id', payment.registration_id)
+      .eq('payment_kind', 'deposit')
+      .maybeSingle()
+    if (deposit && deposit.payment_status !== 'paid') {
+      return { status: 400, body: { error: 'Pay the deposit before the rest of the tournament amount.' } }
+    }
+  }
+
+  const account = await loadTournamentCheckoutAccount(admin, payment.tournament_id)
+  if (!account?.charges_enabled) {
+    return { status: 409, body: { error: 'Paid checkout stays off until this tournament director can accept charges.' } }
+  }
+
+  const payPath = payment.pay_token ? `/tournament/pay/${payment.pay_token}` : '/home'
+  const session = await stripeState.stripe.checkout.sessions.create({
+    mode: 'payment',
+    line_items: [{
+      quantity: 1,
+      price_data: {
+        currency: 'usd',
+        unit_amount: payment.amount_cents,
+        product_data: {
+          name: `${tournament?.name || 'Tournament'} · ${kindLabel(payment.payment_kind)}`,
+          description: team?.name || 'Registered team'
+        }
+      }
+    }],
+    success_url: `${origin}${payPath}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}${payPath}?cancelled=1`,
+    metadata: {
+      kind: 'tournament',
+      payment_id: payment.id,
+      registration_id: payment.registration_id,
+      tournament_id: payment.tournament_id,
+      team_id: payment.team_id,
+      event_id: payment.tournament_id,
+      payment_kind: payment.payment_kind
+    },
+    payment_intent_data: {
+      metadata: {
+        kind: 'tournament',
+        payment_id: payment.id,
+        registration_id: payment.registration_id,
+        tournament_id: payment.tournament_id,
+        team_id: payment.team_id,
+        event_id: payment.tournament_id,
+        payment_kind: payment.payment_kind
+      }
+    }
+  }, { stripeAccount: account.stripe_account_id })
+
+  await admin
+    .from('tournament_payments')
+    .update({
+      stripe_checkout_session_id: session.id,
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', payment.id)
+
+  return { status: 200, body: { url: session.url } }
+}
+
+export async function confirmTournamentCheckout({ accessToken, sessionId, token, paymentId }) {
+  const stripeState = getStripe()
+  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth.error
+  if (!sessionId) return { status: 400, body: { error: 'Missing checkout session.' } }
+
+  const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
+  if (loaded.error) return loaded.error
+  const account = await loadTournamentCheckoutAccount(admin, loaded.payment.tournament_id)
+  if (!account) return { status: 409, body: { error: 'This tournament director has not connected Stripe.' } }
+
+  const result = await confirmCheckoutSession(stripeState.stripe, admin, {
+    sessionId,
+    accountId: account.stripe_account_id
+  })
+  if (result.paymentId && result.paymentId !== loaded.payment.id) {
+    return { status: 403, body: { error: 'That payment does not match this tournament charge.' } }
+  }
+  return { status: 200, body: { paid: Boolean(result.paid) } }
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    res.status(405).json({ error: 'Use POST.' })
+    return
+  }
+  try {
+    const body = await readJsonBody(req)
+    const accessToken = accessTokenFrom(req)
+    const result = body.sessionId
+      ? await confirmTournamentCheckout({
+        accessToken,
+        sessionId: body.sessionId,
+        token: body.token,
+        paymentId: body.paymentId
+      })
+      : await createTournamentCheckout({
+        accessToken,
+        paymentId: body.paymentId,
+        token: body.token,
+        origin: requestOrigin(req)
+      })
+    res.status(result.status).json(result.body)
+  } catch (error) {
+    console.error('Tournament checkout error:', error)
+    res.status(500).json({ error: 'Could not start checkout.' })
+  }
+}

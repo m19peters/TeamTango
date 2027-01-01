@@ -3,7 +3,11 @@ import {
   confirmCheckoutSession,
   getStripe,
   loadCheckoutAccount,
+  loadTeamCheckoutAccount,
+  loadTournamentCheckoutAccount,
   markRegistrationRefunded,
+  markTeamPlayerRefunded,
+  markTournamentPaymentRefunded,
   readRawBody,
   refreshConnectAccount
 } from '../stripe-lib.js'
@@ -23,6 +27,29 @@ async function handleEvent(stripe, admin, event) {
 
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
     const session = event.data.object
+    const kind = session.metadata?.kind
+    if (kind === 'team') {
+      const teamId = session.metadata?.team_id
+      if (!session.metadata?.payment_id || !teamId) return
+      const account = await loadTeamCheckoutAccount(admin, teamId)
+      if (!account) return
+      await confirmCheckoutSession(stripe, admin, {
+        sessionId: session.id,
+        accountId: account.stripe_account_id
+      })
+      return
+    }
+    if (kind === 'tournament') {
+      const tournamentId = session.metadata?.tournament_id
+      if (!session.metadata?.payment_id || !tournamentId) return
+      const account = await loadTournamentCheckoutAccount(admin, tournamentId)
+      if (!account) return
+      await confirmCheckoutSession(stripe, admin, {
+        sessionId: session.id,
+        accountId: account.stripe_account_id
+      })
+      return
+    }
     const registrationId = session.metadata?.registration_id
     const trainingId = session.metadata?.training_id
     if (!registrationId || !trainingId) return
@@ -40,6 +67,8 @@ async function handleEvent(stripe, admin, event) {
     const paymentIntentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id
     const refundId = charge.refunds?.data?.[0]?.id || null
     await markRegistrationRefunded(admin, { paymentIntentId, refundId })
+    await markTeamPlayerRefunded(admin, { paymentIntentId, refundId })
+    await markTournamentPaymentRefunded(admin, { paymentIntentId, refundId })
   }
 }
 

@@ -27,6 +27,7 @@ export const useTournamentMembershipStore = defineStore('tournamentMembership', 
   // Includes staff of a registered team, whose role is manager or coach.
   const isStaff = computed(() => STAFF_ROLES.has(currentRole.value))
   const isTournamentStaff = computed(() => currentRole.value === 'director' || currentRole.value === 'staff')
+  const isDirector = computed(() => currentRole.value === 'director')
   const isPlayerSide = computed(() => currentRole.value === 'player' || currentRole.value === 'guardian')
 
   const load = () => runLoad(async (isCurrent) => {
@@ -89,6 +90,7 @@ export const useTournamentMembershipStore = defineStore('tournamentMembership', 
     currentRole,
     isStaff,
     isTournamentStaff,
+    isDirector,
     isPlayerSide,
     roleFor,
     isHidden,

@@ -82,6 +82,21 @@
           <label class="block text-sm font-medium mb-1" for="tournament-registration">Registration</label>
           <textarea id="tournament-registration" v-model="form.registration" class="input-field" rows="2"></textarea>
         </div>
+        <div v-if="canSetPayments" class="space-y-3" data-testid="tournament-payment-setup">
+          <div>
+            <label class="block text-sm font-medium mb-1" for="tournament-deposit">Deposit amount</label>
+            <input id="tournament-deposit" v-model="form.depositAmount" class="input-field" type="number" min="0" step="0.01" inputmode="decimal" data-testid="tournament-deposit" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="tournament-full-amount">Full amount</label>
+            <input id="tournament-full-amount" v-model="form.fullAmount" class="input-field" type="number" min="0" step="0.01" inputmode="decimal" data-testid="tournament-full-amount" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1" for="tournament-balance-due">Date the full amount is due</label>
+            <input id="tournament-balance-due" v-model="form.balanceDueDate" class="input-field" type="date" data-testid="tournament-balance-due" />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400">A confirmed team pays the deposit first, then the rest by that date. Leave the amounts blank if the tournament is free.</p>
+        </div>
         <div>
           <label class="block text-sm font-medium mb-1" for="tournament-details">Details</label>
           <textarea id="tournament-details" v-model="form.details" class="input-field" rows="3"></textarea>
@@ -104,6 +119,8 @@ import { getSportAgeGroups, getSportLevels, withCurrentValue } from '../data/spo
 import { isTraining } from '../utils/eventKind.js'
 import { defaultTournamentGender, genderLabel, tournamentGenderChoices } from '../data/teamGender.js'
 import Breadcrumbs from './Breadcrumbs.vue'
+import { isTournamentDirector, saveTournamentPaymentSetup } from '../services/assignmentPayments.js'
+import { useNotificationStore } from '../stores/notifications.js'
 
 const props = defineProps({
   tournament: { type: Object, default: null },
@@ -113,6 +130,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()
 const tournamentStore = useTournamentStore()
+const notificationStore = useNotificationStore()
 const saving = ref(false)
 const resolvedKind = computed(() => (isTraining(props.tournament) || props.eventKind === 'training' ? 'training' : 'tournament'))
 const kindNoun = computed(() => resolvedKind.value)
@@ -132,8 +150,12 @@ const form = reactive({
   eventKind: 'tournament',
   ageGroups: [],
   skillLevels: [],
-  gender: ''
+  gender: '',
+  depositAmount: '',
+  fullAmount: '',
+  balanceDueDate: ''
 })
+const canSetPayments = ref(!props.tournament && props.eventKind !== 'training')
 const sportName = computed(() => teamStore.sports.find(sport => sport.id === form.sportId)?.name || '')
 const ageOptions = computed(() => form.ageGroups.reduce((options, age) => withCurrentValue(options, age), getSportAgeGroups(sportName.value)))
 const levelOptions = computed(() => form.skillLevels.reduce((options, level) => withCurrentValue(options, level), getSportLevels(sportName.value)))
@@ -143,6 +165,19 @@ const save = async () => {
   form.eventKind = resolvedKind.value
   if (resolvedKind.value === 'tournament' && genderChoices.value.length === 1) form.gender = genderChoices.value[0]
   const result = await tournamentStore.saveTournament(form, props.tournament?.id || null)
+  if (!result.error && canSetPayments.value && result.data?.id) {
+    try {
+      await saveTournamentPaymentSetup(result.data.id, {
+        depositAmount: form.depositAmount,
+        fullAmount: form.fullAmount,
+        balanceDueDate: form.balanceDueDate
+      })
+    } catch (error) {
+      saving.value = false
+      notificationStore.error('Could Not Save Tournament Payments', error.message)
+      return
+    }
+  }
   saving.value = false
   if (!result.error) emit('saved', result.data)
 }
@@ -150,7 +185,11 @@ const save = async () => {
 onMounted(async () => {
   form.eventKind = resolvedKind.value
   if (!teamStore.sports.length) await teamStore.loadSports()
+  canSetPayments.value = resolvedKind.value === 'tournament' && (!props.tournament || await isTournamentDirector(props.tournament.id))
   if (!props.tournament) return
+  form.depositAmount = props.tournament.deposit_amount ?? ''
+  form.fullAmount = props.tournament.full_amount ?? ''
+  form.balanceDueDate = props.tournament.balance_due_date || ''
   form.name = props.tournament.name || ''
   form.sportId = props.tournament.sport_id || ''
   form.startDate = props.tournament.start_date || ''

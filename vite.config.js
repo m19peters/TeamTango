@@ -6,8 +6,13 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 import { searchPlaces } from './api/places.js'
 import { startConnectOnboarding, refreshConnectStatus } from './api/stripe/connect.js'
 import { loadTrainerPaymentStatus, createTrainerDashboardLink, createOwnDashboardLink } from './api/stripe/payments.js'
+import { loadTeamPaymentStatus, loadTournamentPaymentStatus } from './api/stripe/assignment-payments.js'
 import { createTrainingCheckout, confirmTrainingCheckout } from './api/training-checkout.js'
 import { refundTrainingPayment } from './api/training-refund.js'
+import { createTeamCheckout, confirmTeamCheckout } from './api/team-checkout.js'
+import { refundTeamPayment } from './api/team-refund.js'
+import { createTournamentCheckout, confirmTournamentCheckout } from './api/tournament-checkout.js'
+import { refundTournamentPayment } from './api/tournament-refund.js'
 import { handleStripeWebhook } from './api/stripe/webhook.js'
 
 function applyServerEnv(mode) {
@@ -124,6 +129,59 @@ function apiPlugin() {
               eventId: body.eventId,
               playerId: body.playerId,
               headOnly: Boolean(body.headOnly)
+            })
+          } else if (url === '/api/stripe/assignment-payments') {
+            result = body.tournamentId
+              ? await loadTournamentPaymentStatus({
+                accessToken: token,
+                tournamentId: body.tournamentId,
+                teamId: body.teamId
+              })
+              : await loadTeamPaymentStatus({
+                accessToken: token,
+                teamId: body.teamId
+              })
+          } else if (url === '/api/team-checkout') {
+            result = body.sessionId
+              ? await confirmTeamCheckout({
+                accessToken: token,
+                sessionId: body.sessionId,
+                token: body.token,
+                paymentId: body.paymentId
+              })
+              : await createTeamCheckout({
+                accessToken: token,
+                paymentId: body.paymentId,
+                token: body.token,
+                origin: originFrom(req)
+              })
+          } else if (url === '/api/team-refund') {
+            result = await refundTeamPayment({
+              accessToken: token,
+              paymentId: body.paymentId,
+              directorOnly: Boolean(body.directorOnly)
+            })
+          } else if (url === '/api/tournament-checkout') {
+            result = body.sessionId
+              ? await confirmTournamentCheckout({
+                accessToken: token,
+                sessionId: body.sessionId,
+                token: body.token,
+                paymentId: body.paymentId
+              })
+              : await createTournamentCheckout({
+                accessToken: token,
+                paymentId: body.paymentId,
+                token: body.token,
+                origin: originFrom(req)
+              })
+          } else if (url === '/api/tournament-refund') {
+            result = await refundTournamentPayment({
+              accessToken: token,
+              paymentId: body.paymentId,
+              tournamentId: body.tournamentId,
+              teamId: body.teamId,
+              directorOnly: Boolean(body.directorOnly)
             })
           }
 

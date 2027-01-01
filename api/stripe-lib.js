@@ -144,6 +144,53 @@ async function loadHeadTrainerAccount(admin, trainingId) {
   return connected.find(row => row.charges_enabled) || connected[0] || null
 }
 
+async function loadDirectorAccount(admin, { staffTable, idColumn, id, role }) {
+  const { data: directors } = await admin
+    .from(staffTable)
+    .select('user_id, created_at')
+    .eq(idColumn, id)
+    .eq('role', role)
+    .order('created_at', { ascending: true })
+  const userIds = (directors || []).map(row => row.user_id).filter(Boolean)
+  if (!userIds.length) return null
+  const { data: accounts } = await admin
+    .from('user_stripe_accounts')
+    .select('user_id, stripe_account_id, charges_enabled, details_submitted')
+    .in('user_id', userIds)
+  const byUser = Object.fromEntries((accounts || []).map(row => [row.user_id, row]))
+  const connected = userIds.map(userId => byUser[userId]).filter(Boolean)
+  return connected.find(row => row.charges_enabled) || connected[0] || null
+}
+
+export async function loadTeamCheckoutAccount(admin, teamId) {
+  const account = await loadDirectorAccount(admin, {
+    staffTable: 'team_staff',
+    idColumn: 'team_id',
+    id: teamId,
+    role: 'director'
+  })
+  if (!account) return null
+  return { team_id: teamId, ...account }
+}
+
+export async function loadTournamentCheckoutAccount(admin, tournamentId) {
+  const account = await loadDirectorAccount(admin, {
+    staffTable: 'tournament_staff',
+    idColumn: 'tournament_id',
+    id: tournamentId,
+    role: 'director'
+  })
+  if (account) return { tournament_id: tournamentId, ...account }
+  const { data: tournament } = await admin
+    .from('tournaments')
+    .select('user_id')
+    .eq('id', tournamentId)
+    .maybeSingle()
+  const owner = await loadUserStripeAccount(admin, tournament?.user_id)
+  if (!owner) return null
+  return { tournament_id: tournamentId, ...owner }
+}
+
 export async function loadCheckoutAccount(admin, trainingId) {
   const { data: trainingAccount } = await admin
     .from('training_stripe_accounts')
@@ -265,15 +312,130 @@ export async function markRegistrationRefunded(admin, { paymentIntentId, refundI
   return data
 }
 
+export async function markTeamPlayerPaid(admin, { paymentId, sessionId, paymentIntentId }) {
+  const { data: current } = await admin
+    .from('team_player_payments')
+    .select('id, team_id, player_id, payment_status, stripe_checkout_session_id, stripe_payment_intent_id')
+    .eq('id', paymentId)
+    .maybeSingle()
+  if (!current) return current
+  const { data: roster } = await admin
+    .from('team_roster')
+    .select('id')
+    .eq('team_id', current.team_id)
+    .eq('player_id', current.player_id)
+    .maybeSingle()
+  if (!roster) return current
+  if (current.payment_status === 'paid') return current
+  const patch = {
+    payment_status: 'paid',
+    stripe_payment_intent_id: paymentIntentId || current.stripe_payment_intent_id || null,
+    updated_at: new Date().toISOString()
+  }
+  if (sessionId) patch.stripe_checkout_session_id = sessionId
+  const { data, error } = await admin
+    .from('team_player_payments')
+    .update(patch)
+    .eq('id', paymentId)
+    .select('id, payment_status')
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
+export async function markTournamentPaymentPaid(admin, { paymentId, sessionId, paymentIntentId }) {
+  const { data: current } = await admin
+    .from('tournament_payments')
+    .select('id, payment_status, stripe_checkout_session_id, stripe_payment_intent_id, registration_id')
+    .eq('id', paymentId)
+    .maybeSingle()
+  if (!current) return current
+  const { data: registration } = await admin
+    .from('tournament_registrations')
+    .select('id, status')
+    .eq('id', current.registration_id)
+    .maybeSingle()
+  if (!registration || registration.status !== 'registered') return current
+  if (current.payment_status === 'paid') return current
+  const patch = {
+    payment_status: 'paid',
+    stripe_payment_intent_id: paymentIntentId || current.stripe_payment_intent_id || null,
+    updated_at: new Date().toISOString()
+  }
+  if (sessionId) patch.stripe_checkout_session_id = sessionId
+  const { data, error } = await admin
+    .from('tournament_payments')
+    .update(patch)
+    .eq('id', paymentId)
+    .select('id, payment_status')
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
+export async function markTeamPlayerRefunded(admin, { paymentIntentId, refundId }) {
+  if (!paymentIntentId) return null
+  const { data, error } = await admin
+    .from('team_player_payments')
+    .update({
+      payment_status: 'refunded',
+      stripe_refund_id: refundId || null,
+      updated_at: new Date().toISOString()
+    })
+    .eq('stripe_payment_intent_id', paymentIntentId)
+    .eq('payment_status', 'paid')
+    .select('id, payment_status')
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
+export async function markTournamentPaymentRefunded(admin, { paymentIntentId, refundId }) {
+  if (!paymentIntentId) return null
+  const { data, error } = await admin
+    .from('tournament_payments')
+    .update({
+      payment_status: 'refunded',
+      stripe_refund_id: refundId || null,
+      updated_at: new Date().toISOString()
+    })
+    .eq('stripe_payment_intent_id', paymentIntentId)
+    .eq('payment_status', 'paid')
+    .select('id, payment_status')
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
 export async function confirmCheckoutSession(stripe, admin, { sessionId, accountId }) {
   const session = await stripe.checkout.sessions.retrieve(sessionId, {}, { stripeAccount: accountId })
+  const paymentIntentId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id
+  const kind = session.metadata?.kind
+  if (kind === 'team') {
+    const paymentId = session.metadata?.payment_id
+    if (!paymentId) return { paid: false }
+    if (session.payment_status === 'paid') {
+      await markTeamPlayerPaid(admin, { paymentId, sessionId: session.id, paymentIntentId })
+      return { paid: true, paymentId }
+    }
+    return { paid: false, paymentId }
+  }
+  if (kind === 'tournament') {
+    const paymentId = session.metadata?.payment_id
+    if (!paymentId) return { paid: false }
+    if (session.payment_status === 'paid') {
+      await markTournamentPaymentPaid(admin, { paymentId, sessionId: session.id, paymentIntentId })
+      return { paid: true, paymentId }
+    }
+    return { paid: false, paymentId }
+  }
   const registrationId = session.metadata?.registration_id
   if (!registrationId) return { paid: false }
   if (session.payment_status === 'paid') {
     await markRegistrationPaid(admin, {
       registrationId,
       sessionId: session.id,
-      paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id
+      paymentIntentId
     })
     return { paid: true, registrationId }
   }

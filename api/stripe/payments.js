@@ -14,16 +14,26 @@ import {
 } from '../stripe-lib.js'
 import { formatTrainingEventWhen } from '../../src/utils/trainingFormat.js'
 
-async function requireHeadTrainer(accessToken, trainingId) {
+async function requireTrainingStaff(accessToken, trainingId) {
   const auth = await requireUser(accessToken)
   if (auth.error) return auth
   if (!trainingId) {
     return { error: { status: 400, body: { error: 'Choose a training.' } } }
   }
   const supabase = userClient(accessToken)
-  const { data, error } = await supabase.rpc('is_training_head', { training_uuid: trainingId })
+  const { data, error } = await supabase.rpc('is_training_staff', { training_uuid: trainingId })
   if (error || !data) {
-    return { error: { status: 403, body: { error: 'Only the head trainer can view payments.' } } }
+    return { error: { status: 403, body: { error: 'Only training staff can view payments.' } } }
+  }
+  return { ...auth, supabase }
+}
+
+async function requireHeadTrainer(accessToken, trainingId) {
+  const auth = await requireTrainingStaff(accessToken, trainingId)
+  if (auth.error) return auth
+  const { data, error } = await auth.supabase.rpc('is_training_head', { training_uuid: trainingId })
+  if (error || !data) {
+    return { error: { status: 403, body: { error: 'Only the head trainer can change payment setup or refund.' } } }
   }
   return auth
 }
@@ -202,8 +212,9 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
 
-  const auth = await requireHeadTrainer(accessToken, trainingId)
+  const auth = await requireTrainingStaff(accessToken, trainingId)
   if (auth.error) return auth.error
+  const { data: isHead } = await auth.supabase.rpc('is_training_head', { training_uuid: trainingId })
 
   const stripeState = getStripe()
   const existing = await loadCheckoutAccount(admin, trainingId)
@@ -285,6 +296,8 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
       detailsSubmitted: Boolean(account?.details_submitted),
       stripeLive,
       stripeError,
+      canManageSetup: Boolean(isHead),
+      canRefund: Boolean(isHead),
       payments
     }
   }
