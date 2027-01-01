@@ -20,7 +20,7 @@
                 <thead>
                   <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
                     <th class="py-1 pr-2 font-medium">Item</th>
-                    <th class="py-1 px-2 font-medium text-right w-16 sm:w-24">Usual</th>
+                    <th class="py-1 px-2 font-medium text-right w-16 sm:w-24">Amount</th>
                     <th class="py-1 px-2 font-medium w-[5.5rem] sm:w-36">Plan</th>
                     <th class="py-1 pl-1 w-9"><span class="sr-only">Actions</span></th>
                   </tr>
@@ -89,7 +89,7 @@
             </div>
             <ul v-else class="text-sm space-y-1" data-testid="team-payment-items-view">
               <li v-for="item in status.items" :key="item.id">
-                {{ item.name }}: {{ formatDue(item.usualAmount) }} usual
+                {{ item.name }}: {{ formatDue(item.usualAmount) }}
                 <span v-if="itemPlanLabel(item)"> · {{ itemPlanLabel(item) }}</span>
               </li>
             </ul>
@@ -183,7 +183,7 @@
                 >
                   <td class="py-2 pr-2 min-w-0">
                     <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ row.eventLabel }}</p>
-                    <p v-if="row.amountOverride != null" class="text-[11px] leading-4 text-gray-500">Usual {{ formatDue(row.usualAmount) }}</p>
+                    <p v-if="row.amountOverride != null" class="text-[11px] leading-4 text-gray-500">Amount {{ formatDue(row.usualAmount) }}</p>
                     <p v-if="playerPlanLabel(row)" class="text-[11px] leading-4 text-gray-600 dark:text-gray-300" :data-testid="`team-player-plan-${row.id}`">{{ playerPlanLabel(row) }}</p>
                     <p v-else-if="row.status !== 'unpaid'" class="text-[11px] leading-4 text-gray-500">{{ statusLabel(row.status) }}</p>
                     <p
@@ -405,7 +405,7 @@
             <input v-model="itemModal.name" class="input-field mt-1" data-testid="team-item-modal-name" />
           </label>
           <label class="block text-sm">
-            Usual amount
+            Amount
             <input v-model="itemModal.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-modal-amount" />
           </label>
           <label class="block text-sm">
