@@ -15588,6 +15588,17 @@ CREATE TABLE IF NOT EXISTS public.training_stripe_accounts (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- One Stripe Connect account per user. Shared by every training, team, and
+-- tournament that person heads or directs. A training that already connected
+-- keeps its own training_stripe_accounts row so charges stay on that account.
+CREATE TABLE IF NOT EXISTS public.user_stripe_accounts (
+  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  stripe_account_id TEXT NOT NULL UNIQUE,
+  charges_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  details_submitted BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_training_events_training_date
   ON public.training_events (training_id, event_date);
 CREATE INDEX IF NOT EXISTS idx_training_registrations_event_status
@@ -18010,6 +18021,42 @@ BEGIN
 END;
 $$;
 
+-- Prefer a training's own connected account so an already-connected training
+-- keeps charging that same Stripe account. Otherwise use a head trainer's
+-- profile account.
+CREATE OR REPLACE FUNCTION public.training_connected_stripe_account(p_training_id UUID)
+RETURNS TABLE (
+  stripe_account_id TEXT,
+  charges_enabled BOOLEAN,
+  details_submitted BOOLEAN
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT account.stripe_account_id, account.charges_enabled, account.details_submitted
+  FROM public.training_stripe_accounts account
+  WHERE account.training_id = p_training_id;
+
+  IF FOUND THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  SELECT user_account.stripe_account_id, user_account.charges_enabled, user_account.details_submitted
+  FROM public.training_staff staff
+  JOIN public.user_stripe_accounts user_account
+    ON user_account.user_id = staff.user_id
+  WHERE staff.training_id = p_training_id
+    AND staff.role = 'head_trainer'
+  ORDER BY user_account.charges_enabled DESC, staff.created_at, staff.user_id
+  LIMIT 1;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.get_training_checkout_status(p_training_id UUID)
 RETURNS TABLE (
   charges_enabled BOOLEAN,
@@ -18029,10 +18076,9 @@ BEGIN
   SELECT
     COALESCE(account.charges_enabled, FALSE),
     COALESCE(account.details_submitted, FALSE),
-    account.training_id IS NOT NULL
-  FROM (SELECT p_training_id AS training_id) requested
-  LEFT JOIN public.training_stripe_accounts account
-    ON account.training_id = requested.training_id;
+    account.stripe_account_id IS NOT NULL
+  FROM (SELECT 1) requested
+  LEFT JOIN LATERAL public.training_connected_stripe_account(p_training_id) account ON TRUE;
 END;
 $$;
 
@@ -18097,7 +18143,7 @@ BEGIN
   FROM public.trainings training
   JOIN public.training_events event ON event.id = registration.event_id
   JOIN public.players player ON player.id = registration.player_id
-  LEFT JOIN public.training_stripe_accounts account ON account.training_id = registration.training_id
+  LEFT JOIN LATERAL public.training_connected_stripe_account(registration.training_id) account ON TRUE
   WHERE training.id = registration.training_id;
 END;
 $$;
@@ -18109,6 +18155,15 @@ CREATE POLICY "Training staff can view stripe account status" ON public.training
   FOR SELECT TO authenticated USING (public.is_training_staff(training_id));
 
 GRANT SELECT ON public.training_stripe_accounts TO authenticated;
+
+ALTER TABLE public.user_stripe_accounts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view their own stripe account status" ON public.user_stripe_accounts;
+CREATE POLICY "Users can view their own stripe account status" ON public.user_stripe_accounts
+  FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+GRANT SELECT ON public.user_stripe_accounts TO authenticated;
+REVOKE ALL ON FUNCTION public.training_connected_stripe_account(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.ensure_training_pay_token(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_training_checkout_status(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_training_pay_offer(TEXT) FROM PUBLIC, anon;
@@ -18183,5 +18238,36 @@ WHERE t.user_id IS NOT NULL
     WHERE ts.team_id = t.id AND ts.user_id = t.user_id
   )
 ON CONFLICT (team_id, user_id) DO NOTHING;
+
+-- Copy each already-connected training account onto its head trainer's profile
+-- when that person does not already have a profile account. Leave every
+-- training_stripe_accounts row in place so existing charges stay on the same
+-- connected account.
+INSERT INTO public.user_stripe_accounts (
+  user_id, stripe_account_id, charges_enabled, details_submitted, updated_at
+)
+SELECT chosen.user_id, chosen.stripe_account_id, chosen.charges_enabled, chosen.details_submitted, chosen.updated_at
+FROM (
+  SELECT DISTINCT ON (staff.user_id)
+    staff.user_id,
+    account.stripe_account_id,
+    account.charges_enabled,
+    account.details_submitted,
+    account.updated_at
+  FROM public.training_stripe_accounts account
+  JOIN public.training_staff staff
+    ON staff.training_id = account.training_id
+   AND staff.role = 'head_trainer'
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.user_stripe_accounts existing_user
+    WHERE existing_user.user_id = staff.user_id
+  )
+    AND NOT EXISTS (
+      SELECT 1 FROM public.user_stripe_accounts existing_account
+      WHERE existing_account.stripe_account_id = account.stripe_account_id
+    )
+  ORDER BY staff.user_id, account.charges_enabled DESC, account.updated_at DESC, account.training_id
+) chosen
+ON CONFLICT DO NOTHING;
 
 NOTIFY pgrst, 'reload schema';

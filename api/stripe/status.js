@@ -7,10 +7,9 @@ export default async function handler(req, res) {
     return
   }
   try {
-    const body = await readJsonBody(req)
+    await readJsonBody(req)
     const result = await refreshConnectStatus({
-      accessToken: accessTokenFrom(req),
-      trainingId: body.trainingId
+      accessToken: accessTokenFrom(req)
     })
     res.status(result.status).json(result.body)
   } catch (error) {

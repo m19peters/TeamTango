@@ -13,6 +13,8 @@ const PAGE_LABELS = {
   '/feed': 'Feed',
   '/rankings': 'Rankings',
   '/profile': 'Profile',
+  '/profile/stripe-return': 'Stripe',
+  '/training/stripe-return': 'Stripe',
   '/discovery': 'Discover',
   '/roster': 'Roster',
   '/calendar': 'Calendar',

@@ -8,23 +8,23 @@
         testid="modal-breadcrumbs"
       />
       <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">Connect Stripe</h3>
-      <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Which country is this trainer based in?</p>
+      <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Which country are you based in?</p>
       <form class="space-y-4" @submit.prevent="confirm">
         <div>
-          <label class="block text-sm font-medium mb-1" for="training-stripe-country">Country</label>
+          <label class="block text-sm font-medium mb-1" for="profile-stripe-country">Country</label>
           <select
-            id="training-stripe-country"
+            id="profile-stripe-country"
             v-model="country"
             class="input-field"
             required
-            data-testid="training-stripe-country"
+            data-testid="profile-stripe-country"
           >
             <option v-for="option in countries" :key="option.code" :value="option.code">{{ option.name }}</option>
           </select>
         </div>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
-          <button type="submit" class="btn btn-primary flex-1" :disabled="busy" data-testid="training-stripe-country-continue">
+          <button type="submit" class="btn btn-primary flex-1" :disabled="busy" data-testid="profile-stripe-country-continue">
             {{ busy ? 'Connecting...' : 'Continue' }}
           </button>
         </div>
@@ -39,7 +39,7 @@ import Breadcrumbs from './Breadcrumbs.vue'
 import { DEFAULT_STRIPE_CONNECT_COUNTRY, STRIPE_CONNECT_COUNTRIES } from '../data/stripeConnectCountries.js'
 
 defineProps({
-  backLabel: { type: String, default: 'Training' },
+  backLabel: { type: String, default: 'Profile' },
   busy: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close', 'confirm'])

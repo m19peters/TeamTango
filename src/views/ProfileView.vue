@@ -3,6 +3,7 @@
     <div class="max-w-3xl mx-auto px-4 py-6 space-y-6">
       <Breadcrumbs :parents="crumbs" current="Profile" />
       <ProfileEditor />
+      <ProfileStripeSetup />
 
       <div class="card space-y-3">
         <div class="flex items-center justify-between">
@@ -20,6 +21,7 @@
 <script setup>
 import { inject } from 'vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
+import ProfileStripeSetup from '../components/ProfileStripeSetup.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useThemeStore } from '../stores/theme.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'

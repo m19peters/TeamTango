@@ -3,6 +3,7 @@ import {
   adminClient,
   getStripe,
   loadCheckoutAccount,
+  loadUserStripeAccount,
   markRegistrationPaid,
   publicStripeError,
   readJsonBody,
@@ -208,7 +209,12 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   const existing = await loadCheckoutAccount(admin, trainingId)
   let account = existing
   if (existing && stripeState.ok) {
-    account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, existing.stripe_account_id)
+    const refreshed = await refreshConnectAccount(stripeState.stripe, admin, existing.stripe_account_id)
+    account = {
+      ...existing,
+      charges_enabled: Boolean(refreshed.charges_enabled),
+      details_submitted: Boolean(refreshed.details_submitted)
+    }
   }
 
   const loaded = await loadTrainingPayments(admin, trainingId)
@@ -284,8 +290,8 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   }
 }
 
-async function dashboardLinkForAccount(stripe, accountId, origin, trainingId) {
-  const refreshUrl = `${origin}/training/payments?training=${encodeURIComponent(trainingId)}`
+async function dashboardLinkForAccount(stripe, accountId, origin, refreshPath) {
+  const refreshUrl = `${origin}${refreshPath}`
   try {
     const link = await stripe.v2.core.accountLinks.create({
       account: accountId,
@@ -327,7 +333,34 @@ export async function createTrainerDashboardLink({ accessToken, trainingId, orig
     }
   }
 
-  const url = await dashboardLinkForAccount(stripeState.stripe, account.stripe_account_id, origin, trainingId)
+  const url = await dashboardLinkForAccount(
+    stripeState.stripe,
+    account.stripe_account_id,
+    origin,
+    `/training/payments?training=${encodeURIComponent(trainingId)}`
+  )
+  return { status: 200, body: { url, configured: true } }
+}
+
+export async function createOwnDashboardLink({ accessToken, origin }) {
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth.error
+
+  const account = await loadUserStripeAccount(admin, auth.user.id)
+  if (!account) return { status: 409, body: { error: 'Connect Stripe on your profile first.' } }
+
+  const stripeState = getStripe()
+  if (!stripeState.ok) {
+    return {
+      status: 200,
+      body: { url: 'https://dashboard.stripe.com', configured: false }
+    }
+  }
+
+  const url = await dashboardLinkForAccount(stripeState.stripe, account.stripe_account_id, origin, '/profile')
   return { status: 200, body: { url, configured: true } }
 }
 
@@ -340,11 +373,16 @@ export default async function handler(req, res) {
     const body = await readJsonBody(req)
     const accessToken = accessTokenFrom(req)
     const result = body.dashboard
-      ? await createTrainerDashboardLink({
-        accessToken,
-        trainingId: body.trainingId,
-        origin: requestOrigin(req)
-      })
+      ? (body.trainingId
+        ? await createTrainerDashboardLink({
+          accessToken,
+          trainingId: body.trainingId,
+          origin: requestOrigin(req)
+        })
+        : await createOwnDashboardLink({
+          accessToken,
+          origin: requestOrigin(req)
+        }))
       : await loadTrainerPaymentStatus({
         accessToken,
         trainingId: body.trainingId

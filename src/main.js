@@ -46,6 +46,7 @@ const router = createRouter({
     { path: '/training/discover', name: 'TrainingDiscover', component: DiscoveryGate, meta: { requiresAuth: true } },
     { path: '/training/pay/:token', name: 'TrainingPay', component: TrainingPayView, meta: { requiresAuth: true } },
     { path: '/training/stripe-return', name: 'TrainingStripeReturn', component: TrainingStripeReturnView, meta: { requiresAuth: true } },
+    { path: '/profile/stripe-return', name: 'ProfileStripeReturn', component: TrainingStripeReturnView, meta: { requiresAuth: true } },
     { path: '/training/payments', name: 'TrainingPayments', component: TrainingPaymentsView, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/assignments', redirect: '/teams' },
     { path: '/feed', name: 'Feed', component: FeedView, meta: { requiresAuth: true } },

@@ -2,6 +2,7 @@ import {
   adminClient,
   confirmCheckoutSession,
   getStripe,
+  loadCheckoutAccount,
   markRegistrationRefunded,
   readRawBody,
   refreshConnectAccount
@@ -13,24 +14,10 @@ export const config = {
   }
 }
 
-async function accountIdForTraining(admin, trainingId) {
-  const { data } = await admin
-    .from('training_stripe_accounts')
-    .select('stripe_account_id, training_id')
-    .eq('training_id', trainingId)
-    .maybeSingle()
-  return data
-}
-
 async function handleEvent(stripe, admin, event) {
   if (event.type === 'account.updated') {
     const account = event.data.object
-    const { data: row } = await admin
-      .from('training_stripe_accounts')
-      .select('training_id, stripe_account_id')
-      .eq('stripe_account_id', account.id)
-      .maybeSingle()
-    if (row) await refreshConnectAccount(stripe, admin, row.training_id, account.id)
+    await refreshConnectAccount(stripe, admin, account.id)
     return
   }
 
@@ -39,7 +26,7 @@ async function handleEvent(stripe, admin, event) {
     const registrationId = session.metadata?.registration_id
     const trainingId = session.metadata?.training_id
     if (!registrationId || !trainingId) return
-    const account = await accountIdForTraining(admin, trainingId)
+    const account = await loadCheckoutAccount(admin, trainingId)
     if (!account) return
     await confirmCheckoutSession(stripe, admin, {
       sessionId: session.id,
