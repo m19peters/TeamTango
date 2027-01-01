@@ -361,11 +361,11 @@ const statusLabel = (value) => {
 const canRefund = (row) => status.canRefund && row?.status === 'paid'
 const remainingCents = (row) => Math.max((Number(row?.amountCents) || 0) - (Number(row?.collectedCents) || 0), 0)
 const planOpen = (row) => row?.planStatus === 'active' || row?.planStatus === 'past_due'
-const familyPayer = computed(() => kind.value === 'team' && !staffViewer.value)
+const linkedPayer = (row) => kind.value === 'team' && Boolean(row?.linkedToViewer)
 const canPay = (row) => (
   row?.status === 'unpaid'
   && remainingCents(row) >= 50
-  && (kind.value !== 'team' || familyPayer.value)
+  && (kind.value !== 'team' || linkedPayer(row))
   && (kind.value !== 'team' || row.onRoster !== false)
   && (kind.value !== 'team' || !planOpen(row))
   && status.chargesEnabled
@@ -376,7 +376,7 @@ const playerMonthlyCents = (row) => {
   return monthly == null ? 0 : Math.round(monthly * 100)
 }
 const canStartPlan = (row) => (
-  familyPayer.value
+  linkedPayer(row)
   && row?.status === 'unpaid'
   && row?.onRoster !== false
   && !planOpen(row)
@@ -387,7 +387,7 @@ const canStartPlan = (row) => (
   && status.chargesEnabled
 )
 const showPlanOffer = (row) => (
-  familyPayer.value
+  linkedPayer(row)
   && row?.status === 'unpaid'
   && row?.onRoster !== false
   && !planOpen(row)
