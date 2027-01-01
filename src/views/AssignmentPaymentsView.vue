@@ -12,43 +12,84 @@
               Payment items are private to the team. They are not shown on the public team page.
             </p>
             <div v-if="status.canManageItems" class="space-y-2" data-testid="team-payment-items">
-              <h2 class="text-sm font-medium">Payment items</h2>
-              <div v-for="item in status.items" :key="item.id" class="flex flex-wrap items-end gap-2">
-                <label class="text-sm">
-                  Name
-                  <input v-model="itemDrafts[item.id].name" class="input-field mt-1" :data-testid="`team-item-name-${item.id}`" />
-                </label>
-                <label class="text-sm">
-                  Usual amount
-                  <input v-model="itemDrafts[item.id].usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`team-item-amount-${item.id}`" />
-                </label>
-                <label class="text-sm">
-                  Monthly payments
-                  <input v-model="itemDrafts[item.id].installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" :data-testid="`team-item-installments-${item.id}`" />
-                </label>
-                <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-save-${item.id}`" @click="saveItem(item.id)">Save item</button>
-                <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-remove-${item.id}`" @click="removeItem(item.id)">Remove</button>
-                <p v-if="itemPlanLabel(item)" class="w-full text-xs text-gray-600 dark:text-gray-300" :data-testid="`team-item-plan-${item.id}`">{{ itemPlanLabel(item) }}</p>
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-medium">Payment items</h2>
+                <button type="button" class="btn btn-primary text-xs" data-testid="team-item-create" @click="openCreateItem">Create</button>
               </div>
-              <div class="flex flex-wrap items-end gap-2">
-                <label class="text-sm">
-                  Name
-                  <input v-model="newItem.name" class="input-field mt-1" data-testid="team-item-new-name" />
-                </label>
-                <label class="text-sm">
-                  Usual amount
-                  <input v-model="newItem.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-new-amount" />
-                </label>
-                <label class="text-sm">
-                  Monthly payments
-                  <input v-model="newItem.installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" data-testid="team-item-new-installments" />
-                </label>
-                <button type="button" class="btn btn-primary text-xs" data-testid="team-item-add" @click="addItem">Add item</button>
-              </div>
+              <table class="w-full table-fixed text-sm" data-testid="team-payment-items-table">
+                <thead>
+                  <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
+                    <th class="py-1 pr-2 font-medium">Item</th>
+                    <th class="py-1 px-2 font-medium text-right w-16 sm:w-24">Amount</th>
+                    <th class="py-1 px-2 font-medium w-[5.5rem] sm:w-36">Plan</th>
+                    <th class="py-1 pl-1 w-9"><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="item in status.items"
+                    :key="item.id"
+                    class="border-t border-gray-100 dark:border-slate-700 align-top"
+                    :data-testid="`team-payment-item-${item.id}`"
+                  >
+                    <td class="py-2 pr-2 min-w-0">
+                      <p class="font-medium text-gray-900 dark:text-gray-100 break-words" :data-testid="`team-item-name-${item.id}`">{{ item.name }}</p>
+                    </td>
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap" :data-testid="`team-item-amount-${item.id}`">{{ formatDue(item.usualAmount) }}</td>
+                    <td class="py-2 px-2 text-xs text-gray-600 dark:text-gray-300 break-words" :data-testid="`team-item-plan-${item.id}`">{{ itemPlanSummary(item) }}</td>
+                    <td class="py-1 pl-1 text-right">
+                      <div class="relative row-menu-root inline-flex" @click.stop>
+                        <button
+                          type="button"
+                          class="p-1 rounded-md text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                          :aria-label="`Actions for ${item.name}`"
+                          :aria-expanded="openMenuId === `item-${item.id}`"
+                          aria-haspopup="menu"
+                          :data-testid="`team-item-menu-button-${item.id}`"
+                          @click="toggleMenu(`item-${item.id}`, $event)"
+                        >
+                          <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+                          </svg>
+                        </button>
+                        <div
+                          v-if="openMenuId === `item-${item.id}`"
+                          class="absolute right-0 w-36 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                          :class="menuOpensUp ? 'bottom-full mb-1' : 'mt-1'"
+                          role="menu"
+                          :data-testid="`team-item-menu-${item.id}`"
+                        >
+                          <button
+                            type="button"
+                            class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                            role="menuitem"
+                            :data-testid="`team-item-edit-${item.id}`"
+                            @click="openEditItem(item)"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            role="menuitem"
+                            :data-testid="`team-item-delete-${item.id}`"
+                            @click="askDeleteItem(item)"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="!status.items.length">
+                    <td colspan="4" class="py-2 text-sm text-gray-600 dark:text-gray-300">No payment items yet.</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
             <ul v-else class="text-sm space-y-1" data-testid="team-payment-items-view">
               <li v-for="item in status.items" :key="item.id">
-                {{ item.name }}: {{ formatDue(item.usualAmount) }} usual
+                {{ item.name }}: {{ formatDue(item.usualAmount) }}
                 <span v-if="itemPlanLabel(item)"> · {{ itemPlanLabel(item) }}</span>
               </li>
             </ul>
@@ -115,125 +156,340 @@
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
           {{ kind === 'team' ? 'Roster payments' : 'Team payments' }}
         </h2>
-        <div
-          v-for="row in visiblePayments"
-          :key="row.id"
-          class="card flex items-start justify-between gap-3"
-          :data-testid="`assignment-payment-${row.id}`"
-        >
-          <div class="space-y-1 min-w-0">
-            <p class="font-medium">{{ row.playerName }}</p>
-            <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
-            <p class="text-sm">{{ formatDueCents(row.amountCents) }} · {{ statusLabel(row.status) }}</p>
-            <p v-if="row.amountOverride != null" class="text-xs text-gray-500">Usual amount: {{ formatDue(row.usualAmount) }}</p>
-            <p v-if="kind === 'team' && playerPlanLabel(row)" class="text-xs text-gray-600 dark:text-gray-300" :data-testid="`team-player-plan-${row.id}`">{{ playerPlanLabel(row) }}</p>
-            <p v-if="kind === 'team' && row.onRoster === false" class="text-xs text-gray-500">No longer on the roster</p>
-            <div v-if="kind === 'team' && status.canManageItems && row.status === 'unpaid'" class="flex flex-wrap items-end gap-2 pt-1">
-              <label class="text-sm">
-                Amount for this player
-                <input v-model="playerAmounts[row.id]" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`team-player-amount-${row.id}`" />
-              </label>
-              <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-player-amount-save-${row.id}`" @click="savePlayerAmount(row)">Save amount</button>
-            </div>
-            <div v-if="kind === 'tournament' && status.canManageItems && row.paymentKind !== 'balance'" class="flex flex-wrap items-end gap-2 pt-1">
-              <label class="text-sm">
-                Deposit for this team
-                <input v-model="teamAmountDrafts[row.teamId].depositAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`tournament-team-deposit-${row.teamId}`" />
-              </label>
-              <label class="text-sm">
-                Full amount for this team
-                <input v-model="teamAmountDrafts[row.teamId].fullAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`tournament-team-full-${row.teamId}`" />
-              </label>
-              <button type="button" class="btn btn-secondary text-xs" :data-testid="`tournament-team-amount-save-${row.teamId}`" @click="saveTeamAmount(row.teamId)">Save team amount</button>
-            </div>
-            <p v-if="row.paidAt" class="text-xs text-gray-500">{{ formatPaymentTime(row.paidAt) }}</p>
-            <div class="flex flex-wrap gap-2 pt-1">
-              <button
-                v-if="canPay(row)"
-                type="button"
-                class="btn btn-primary text-xs"
-                :data-testid="`assignment-payment-pay-${row.id}`"
-                :disabled="payingId === row.id"
-                @click="pay(row)"
-              >
-                {{ payingId === row.id ? 'Opening checkout...' : (kind === 'team' ? 'Pay in full' : 'Pay') }}
-              </button>
-              <button
-                v-if="canStartPlan(row)"
-                type="button"
-                class="btn btn-secondary text-xs"
-                :data-testid="`assignment-payment-plan-${row.id}`"
-                :disabled="payingId === row.id"
-                @click="pay(row, true)"
-              >
-                {{ payingId === row.id ? 'Opening checkout...' : `Start ${row.installmentCount} monthly payments` }}
-              </button>
-              <p
-                v-else-if="showPlanOffer(row)"
-                class="text-xs text-gray-600 dark:text-gray-300"
-                :data-testid="`assignment-payment-plan-offer-${row.id}`"
-              >
-                Pay in full {{ formatDueCents(remainingCents(row)) }}, or {{ row.installmentCount }} monthly payments of {{ formatDueCents(playerMonthlyCents(row)) }}.
-              </p>
-              <button
-                v-if="canCancelPlan(row)"
-                type="button"
-                class="btn btn-secondary text-xs"
-                :data-testid="`assignment-payment-cancel-plan-${row.id}`"
-                :disabled="cancelBusy"
-                @click="cancelPlan(row)"
-              >
-                {{ cancelBusy ? 'Cancelling...' : 'Cancel remaining installments' }}
-              </button>
-              <button
-                v-if="canCopyLink(row)"
-                type="button"
-                class="btn btn-secondary text-xs"
-                @click="copyLink(row)"
-              >
-                Copy pay link
-              </button>
-            </div>
-          </div>
+        <template v-if="kind === 'team'">
           <div
-            v-if="canRefund(row)"
-            class="relative row-menu-root shrink-0"
-            @click.stop
+            v-for="card in playerCards"
+            :key="card.playerId"
+            class="card !p-3 sm:!p-4 space-y-2"
+            :data-testid="`team-player-card-${card.playerId}`"
           >
-            <button
-              type="button"
-              class="p-1 rounded-full text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
-              :aria-label="`Payment actions for ${row.playerName}`"
-              :data-testid="`assignment-payment-menu-button-${row.id}`"
-              @click="toggleMenu(row.id)"
-            >
-              <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
-                <circle cx="6" cy="12" r="1.6" />
-                <circle cx="12" cy="12" r="1.6" />
-                <circle cx="18" cy="12" r="1.6" />
-              </svg>
-            </button>
+            <p class="font-medium text-gray-900 dark:text-gray-100" :data-testid="`team-player-name-${card.playerId}`">{{ card.playerName }}</p>
+            <p v-if="card.onRoster === false" class="text-xs text-gray-500">No longer on the roster</p>
+            <table class="w-full table-fixed text-sm" :data-testid="`team-player-table-${card.playerId}`">
+              <thead>
+                <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
+                  <th class="py-1 pr-2 font-medium">Item</th>
+                  <th class="py-1 px-1 font-medium text-right w-16 sm:w-20">Paid</th>
+                  <th class="py-1 px-1 font-medium text-right w-16 sm:w-20">Due</th>
+                  <th class="py-1 pl-1 w-9"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in card.items"
+                  :key="row.id"
+                  class="border-t border-gray-100 dark:border-slate-700 align-top"
+                  :data-testid="`assignment-payment-${row.id}`"
+                >
+                  <td class="py-2 pr-2 min-w-0">
+                    <p class="font-medium text-gray-900 dark:text-gray-100 break-words">{{ row.eventLabel }}</p>
+                    <p v-if="row.amountOverride != null" class="text-[11px] leading-4 text-gray-500">Amount {{ formatDue(row.usualAmount) }}</p>
+                    <p v-if="playerPlanLabel(row)" class="text-[11px] leading-4 text-gray-600 dark:text-gray-300" :data-testid="`team-player-plan-${row.id}`">{{ playerPlanLabel(row) }}</p>
+                    <p v-else-if="row.status !== 'unpaid'" class="text-[11px] leading-4 text-gray-500">{{ statusLabel(row.status) }}</p>
+                    <p
+                      v-if="showPlanOffer(row)"
+                      class="text-[11px] leading-4 text-gray-600 dark:text-gray-300"
+                      :data-testid="`assignment-payment-plan-offer-${row.id}`"
+                    >
+                      {{ row.installmentCount }} monthly payments of {{ formatDueCents(playerMonthlyCents(row)) }}
+                    </p>
+                  </td>
+                  <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap" :data-testid="`team-player-paid-${row.id}`">{{ formatTableCents(paidCents(row)) }}</td>
+                  <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap" :data-testid="`team-player-due-${row.id}`">{{ formatTableCents(dueCents(row)) }}</td>
+                  <td class="py-1 pl-1 text-right">
+                    <div
+                      v-if="hasItemMenu(row)"
+                      class="relative row-menu-root inline-flex"
+                      @click.stop
+                    >
+                      <button
+                        type="button"
+                        class="p-1 rounded-md text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                        :aria-label="`Actions for ${row.eventLabel}`"
+                        :aria-expanded="openMenuId === row.id"
+                        aria-haspopup="menu"
+                        :data-testid="`assignment-payment-menu-button-${row.id}`"
+                        @click="toggleMenu(row.id, $event)"
+                      >
+                        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+                        </svg>
+                      </button>
+                      <div
+                        v-if="openMenuId === row.id"
+                        class="absolute right-0 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                        :class="menuOpensUp ? 'bottom-full mb-1' : 'mt-1'"
+                        role="menu"
+                        :data-testid="`assignment-payment-menu-${row.id}`"
+                      >
+                        <button
+                          v-if="canPay(row)"
+                          type="button"
+                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`assignment-payment-pay-${row.id}`"
+                          :disabled="payingId === row.id"
+                          @click="payFromMenu(row)"
+                        >
+                          {{ payingId === row.id ? 'Opening checkout...' : 'Pay' }}
+                        </button>
+                        <button
+                          v-if="canStartPlan(row)"
+                          type="button"
+                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`assignment-payment-plan-${row.id}`"
+                          :disabled="payingId === row.id"
+                          @click="payFromMenu(row, true)"
+                        >
+                          {{ payingId === row.id ? 'Opening checkout...' : 'Setup payments' }}
+                        </button>
+                        <button
+                          v-if="canCopyLink(row)"
+                          type="button"
+                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`assignment-payment-copy-${row.id}`"
+                          @click="copyFromMenu(row)"
+                        >
+                          Copy link
+                        </button>
+                        <button
+                          v-if="canEditAmount(row)"
+                          type="button"
+                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`assignment-payment-edit-${row.id}`"
+                          @click="openEdit(row)"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          v-if="canCancelPlan(row)"
+                          type="button"
+                          class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`assignment-payment-cancel-plan-${row.id}`"
+                          :disabled="cancelBusy"
+                          @click="cancelFromMenu(row)"
+                        >
+                          {{ cancelBusy ? 'Cancelling...' : 'Cancel remaining installments' }}
+                        </button>
+                        <button
+                          v-if="canRefund(row)"
+                          type="button"
+                          class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                          role="menuitem"
+                          data-testid="assignment-payment-refund"
+                          :disabled="refundBusy"
+                          @click="askRefund(row)"
+                        >
+                          Refund
+                        </button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+                <tr class="border-t border-gray-200 dark:border-slate-600 font-medium" :data-testid="`team-player-total-${card.playerId}`">
+                  <td class="py-2 pr-2">Total</td>
+                  <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap">{{ formatTableCents(card.paidCents) }}</td>
+                  <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap">{{ formatTableCents(card.dueCents) }}</td>
+                  <td></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <template v-else>
+          <div
+            v-for="row in visiblePayments"
+            :key="row.id"
+            class="card flex items-start justify-between gap-3"
+            :data-testid="`assignment-payment-${row.id}`"
+          >
+            <div class="space-y-1 min-w-0">
+              <p class="font-medium">{{ row.playerName }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
+              <p class="text-sm">{{ formatDueCents(row.amountCents) }} · {{ statusLabel(row.status) }}</p>
+              <p v-if="row.amountOverride != null" class="text-xs text-gray-500">Usual amount: {{ formatDue(row.usualAmount) }}</p>
+              <div v-if="status.canManageItems && row.paymentKind !== 'balance'" class="flex flex-wrap items-end gap-2 pt-1">
+                <label class="text-sm">
+                  Deposit for this team
+                  <input v-model="teamAmountDrafts[row.teamId].depositAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`tournament-team-deposit-${row.teamId}`" />
+                </label>
+                <label class="text-sm">
+                  Full amount for this team
+                  <input v-model="teamAmountDrafts[row.teamId].fullAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`tournament-team-full-${row.teamId}`" />
+                </label>
+                <button type="button" class="btn btn-secondary text-xs" :data-testid="`tournament-team-amount-save-${row.teamId}`" @click="saveTeamAmount(row.teamId)">Save team amount</button>
+              </div>
+              <p v-if="row.paidAt" class="text-xs text-gray-500">{{ formatPaymentTime(row.paidAt) }}</p>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button
+                  v-if="canPay(row)"
+                  type="button"
+                  class="btn btn-primary text-xs"
+                  :data-testid="`assignment-payment-pay-${row.id}`"
+                  :disabled="payingId === row.id"
+                  @click="pay(row)"
+                >
+                  {{ payingId === row.id ? 'Opening checkout...' : 'Pay' }}
+                </button>
+                <button
+                  v-if="canCopyLink(row)"
+                  type="button"
+                  class="btn btn-secondary text-xs"
+                  @click="copyLink(row)"
+                >
+                  Copy pay link
+                </button>
+              </div>
+            </div>
             <div
-              v-if="openMenuId === row.id"
-              class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
-              role="menu"
+              v-if="canRefund(row)"
+              class="relative row-menu-root shrink-0"
+              @click.stop
             >
               <button
                 type="button"
-                class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
-                role="menuitem"
-                data-testid="assignment-payment-refund"
-                :disabled="refundBusy"
-                @click="askRefund(row)"
+                class="p-1 rounded-full text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                :aria-label="`Payment actions for ${row.playerName}`"
+                :data-testid="`assignment-payment-menu-button-${row.id}`"
+                @click="toggleMenu(row.id)"
               >
-                Refund
+                <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+                  <circle cx="6" cy="12" r="1.6" />
+                  <circle cx="12" cy="12" r="1.6" />
+                  <circle cx="18" cy="12" r="1.6" />
+                </svg>
               </button>
+              <div
+                v-if="openMenuId === row.id"
+                class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                role="menu"
+              >
+                <button
+                  type="button"
+                  class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  role="menuitem"
+                  data-testid="assignment-payment-refund"
+                  :disabled="refundBusy"
+                  @click="askRefund(row)"
+                >
+                  Refund
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-        <p v-if="!visiblePayments.length" class="card text-sm text-gray-600 dark:text-gray-300" data-testid="assignment-payments-empty">
+        </template>
+        <p v-if="!(kind === 'team' ? playerCards.length : visiblePayments.length)" class="card text-sm text-gray-600 dark:text-gray-300" data-testid="assignment-payments-empty">
           {{ emptyLabel }}
         </p>
+      </div>
+    </div>
+
+    <div v-if="itemModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="itemModalCrumbs"
+          :current="itemModal.itemId ? 'Edit' : 'Create'"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">
+          {{ itemModal.itemId ? 'Edit payment item' : 'Create payment item' }}
+        </h3>
+        <div class="space-y-3 mb-6">
+          <label class="block text-sm">
+            Name
+            <input v-model="itemModal.name" class="input-field mt-1" data-testid="team-item-modal-name" />
+          </label>
+          <label class="block text-sm">
+            Amount
+            <input v-model="itemModal.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-modal-amount" />
+          </label>
+          <label class="block text-sm">
+            Monthly payments
+            <input v-model="itemModal.installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" data-testid="team-item-modal-installments" />
+          </label>
+        </div>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" :disabled="itemBusy" @click="itemModal = null">Cancel</button>
+          <button
+            type="button"
+            class="btn btn-primary flex-1"
+            :disabled="itemBusy"
+            data-testid="team-item-modal-save"
+            @click="saveItemModal"
+          >
+            {{ itemBusy ? 'Saving...' : (itemModal.itemId ? 'Save item' : 'Create') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="deleteItemTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="deleteItemCrumbs"
+          current="Delete"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Delete this payment item?</h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ deleteItemTarget.name }} will be removed from the team.
+        </p>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" :disabled="itemBusy" @click="deleteItemTarget = null">Cancel</button>
+          <button
+            type="button"
+            class="btn flex-1 bg-red-600 text-white"
+            :disabled="itemBusy"
+            data-testid="team-item-delete-confirm"
+            @click="confirmDeleteItem"
+          >
+            {{ itemBusy ? 'Deleting...' : 'Delete' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="editTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="editCrumbs"
+          current="Edit"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Edit amount</h3>
+        <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+          {{ editTarget.playerName }} · {{ editTarget.eventLabel }}
+        </p>
+        <label class="block text-sm mb-6">
+          Amount for this player
+          <input
+            v-model="playerAmounts[editTarget.id]"
+            class="input-field mt-1"
+            type="number"
+            min="0"
+            step="0.01"
+            :data-testid="`team-player-amount-${editTarget.id}`"
+          />
+        </label>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" :disabled="editBusy" @click="editTarget = null">Cancel</button>
+          <button
+            type="button"
+            class="btn btn-primary flex-1"
+            :disabled="editBusy"
+            :data-testid="`team-player-amount-save-${editTarget.id}`"
+            @click="savePlayerAmount(editTarget)"
+          >
+            {{ editBusy ? 'Saving...' : 'Save amount' }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -308,9 +564,15 @@ const dashboardBusy = ref(false)
 const refundBusy = ref(false)
 const payingId = ref('')
 const cancelBusy = ref(false)
+const editBusy = ref(false)
+const itemBusy = ref(false)
 const errorMessage = ref('')
 const openMenuId = ref(null)
+const menuOpensUp = ref(false)
 const refundTarget = ref(null)
+const editTarget = ref(null)
+const itemModal = ref(null)
+const deleteItemTarget = ref(null)
 const statusFilter = ref('all')
 const status = reactive({
   connected: false,
@@ -327,8 +589,6 @@ const status = reactive({
   teamAmounts: [],
   payments: []
 })
-const newItem = reactive({ name: '', usualAmount: '', installmentCount: '' })
-const itemDrafts = reactive({})
 const playerAmounts = reactive({})
 const teamAmountDrafts = reactive({})
 
@@ -340,12 +600,61 @@ const refundCrumbs = computed(() => [
   ...assignmentCrumbs.value,
   { label: 'Payments', onClick: () => { if (!refundBusy.value) refundTarget.value = null } }
 ])
+const editCrumbs = computed(() => [
+  ...assignmentCrumbs.value,
+  { label: 'Payments', onClick: () => { if (!editBusy.value) editTarget.value = null } }
+])
+const itemModalCrumbs = computed(() => [
+  ...assignmentCrumbs.value,
+  { label: 'Payments', onClick: () => { if (!itemBusy.value) itemModal.value = null } }
+])
+const deleteItemCrumbs = computed(() => [
+  ...assignmentCrumbs.value,
+  { label: 'Payments', onClick: () => { if (!itemBusy.value) deleteItemTarget.value = null } }
+])
 const visiblePayments = computed(() => {
   const rows = status.payments.filter(row => {
     if (statusFilter.value === 'all') return true
     return row.status === statusFilter.value
   })
   return rows
+})
+const itemOrder = computed(() => {
+  const order = new Map()
+  status.items.forEach((item, index) => order.set(item.id, index))
+  return order
+})
+const playerCards = computed(() => {
+  const cards = new Map()
+  for (const row of visiblePayments.value) {
+    const playerId = row.playerId || row.id
+    if (!cards.has(playerId)) {
+      cards.set(playerId, {
+        playerId,
+        playerName: row.playerName,
+        onRoster: row.onRoster,
+        items: [],
+        paidCents: 0,
+        dueCents: 0
+      })
+    }
+    const card = cards.get(playerId)
+    card.items.push(row)
+    card.paidCents += paidCents(row)
+    card.dueCents += dueCents(row)
+    if (row.onRoster === false) card.onRoster = false
+  }
+  return [...cards.values()]
+    .map(card => ({
+      ...card,
+      items: [...card.items].sort((left, right) => {
+        const leftOrder = itemOrder.value.has(left.itemId) ? itemOrder.value.get(left.itemId) : 999
+        const rightOrder = itemOrder.value.has(right.itemId) ? itemOrder.value.get(right.itemId) : 999
+        if (leftOrder !== rightOrder) return leftOrder - rightOrder
+        return String(left.eventLabel || '').localeCompare(String(right.eventLabel || ''))
+      })
+    }))
+    .sort((left, right) => String(left.playerName || '').localeCompare(String(right.playerName || '')))
 })
 const emptyLabel = computed(() => {
   if (kind.value === 'team' && !status.items.length) return 'No payment items yet.'
@@ -402,6 +711,7 @@ const itemPlanLabel = (item) => {
   if (monthly == null) return ''
   return `${item.installmentCount} monthly payments of ${formatDue(monthly)}`
 }
+const itemPlanSummary = (item) => itemPlanLabel(item) || 'Pay in full'
 const playerPlanLabel = (row) => {
   if (row?.status === 'paid' && row?.planStatus === 'complete') {
     return `Paid in ${row.installmentCount} monthly payments`
@@ -421,6 +731,14 @@ const playerPlanLabel = (row) => {
   return `${row.installmentCount} monthly payments of ${formatDue(monthly)}`
 }
 const canCopyLink = (row) => canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
+const canEditAmount = (row) => kind.value === 'team' && status.canManageItems && row?.status === 'unpaid'
+const hasItemMenu = (row) => canPay(row) || canStartPlan(row) || canCopyLink(row) || canEditAmount(row) || canCancelPlan(row) || canRefund(row)
+const paidCents = (row) => {
+  if (row?.status === 'refunded') return 0
+  if (row?.status === 'paid') return Number(row?.collectedCents || row?.amountCents || 0)
+  return Number(row?.collectedCents || 0)
+}
+const dueCents = (row) => (row?.status === 'unpaid' ? remainingCents(row) : 0)
 
 const formatDue = (amount) => {
   if (amount == null || amount === '') return 'Free'
@@ -429,15 +747,13 @@ const formatDue = (amount) => {
   return formatMoney(value)
 }
 const formatDueCents = (cents) => formatDue(Number(cents || 0) / 100)
+const formatTableCents = (cents) => {
+  const amount = Number(cents || 0) / 100
+  if (!Number.isFinite(amount) || amount <= 0) return '$0'
+  return formatMoney(amount)
+}
 
 const syncDrafts = () => {
-  for (const item of status.items) {
-    itemDrafts[item.id] = {
-      name: item.name,
-      usualAmount: item.usualAmount == null ? '' : String(item.usualAmount),
-      installmentCount: item.installmentCount == null ? '' : String(item.installmentCount)
-    }
-  }
   for (const row of status.payments) {
     playerAmounts[row.id] = row.amountDue == null ? '' : String(row.amountDue)
     if (row.teamId && !teamAmountDrafts[row.teamId]) {
@@ -450,43 +766,67 @@ const syncDrafts = () => {
   }
 }
 
-const addItem = async () => {
-  try {
-    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { name: newItem.name, usualAmount: newItem.usualAmount, installmentCount: newItem.installmentCount })
-    newItem.name = ''
-    newItem.usualAmount = ''
-    newItem.installmentCount = ''
-    await reload()
-  } catch (error) {
-    notificationStore.error('Could Not Add Item', error.message)
+const openCreateItem = () => {
+  openMenuId.value = null
+  itemModal.value = { itemId: null, name: '', usualAmount: '', installmentCount: '' }
+}
+const openEditItem = (item) => {
+  openMenuId.value = null
+  itemModal.value = {
+    itemId: item.id,
+    name: item.name || '',
+    usualAmount: item.usualAmount == null ? '' : String(item.usualAmount),
+    installmentCount: item.installmentCount == null ? '' : String(item.installmentCount)
   }
 }
-
-const saveItem = async (itemId) => {
+const saveItemModal = async () => {
+  const draft = itemModal.value
+  if (!draft) return
+  itemBusy.value = true
   try {
-    const draft = itemDrafts[itemId]
-    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { itemId, name: draft.name, usualAmount: draft.usualAmount, installmentCount: draft.installmentCount })
+    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, {
+      itemId: draft.itemId,
+      name: draft.name,
+      usualAmount: draft.usualAmount,
+      installmentCount: draft.installmentCount
+    })
+    itemModal.value = null
     await reload()
   } catch (error) {
-    notificationStore.error('Could Not Save Item', error.message)
+    notificationStore.error(draft.itemId ? 'Could Not Save Item' : 'Could Not Add Item', error.message)
+  } finally {
+    itemBusy.value = false
   }
 }
-
-const removeItem = async (itemId) => {
+const askDeleteItem = (item) => {
+  openMenuId.value = null
+  deleteItemTarget.value = item
+}
+const confirmDeleteItem = async () => {
+  const item = deleteItemTarget.value
+  if (!item?.id) return
+  itemBusy.value = true
   try {
-    await deleteTeamPaymentItem(itemId)
+    await deleteTeamPaymentItem(item.id)
+    deleteItemTarget.value = null
     await reload()
   } catch (error) {
     notificationStore.error('Could Not Remove Item', error.message)
+  } finally {
+    itemBusy.value = false
   }
 }
 
 const savePlayerAmount = async (row) => {
+  editBusy.value = true
   try {
     await setTeamPlayerItemAmount(row.itemId, row.playerId, playerAmounts[row.id])
+    editTarget.value = null
     await reload()
   } catch (error) {
     notificationStore.error('Could Not Save Amount', error.message)
+  } finally {
+    editBusy.value = false
   }
 }
 
@@ -500,8 +840,14 @@ const saveTeamAmount = async (teamId) => {
   }
 }
 
-const toggleMenu = (rowId) => {
-  openMenuId.value = openMenuId.value === rowId ? null : rowId
+const toggleMenu = (rowId, event) => {
+  if (openMenuId.value === rowId) {
+    openMenuId.value = null
+    return
+  }
+  const rect = event?.currentTarget?.getBoundingClientRect?.()
+  menuOpensUp.value = Boolean(rect && window.innerHeight - rect.bottom < 200)
+  openMenuId.value = rowId
 }
 const onDocumentClick = (event) => {
   if (event.target.closest?.('.row-menu-root')) return
@@ -510,6 +856,25 @@ const onDocumentClick = (event) => {
 const askRefund = (row) => {
   openMenuId.value = null
   refundTarget.value = row
+}
+const openEdit = (row) => {
+  openMenuId.value = null
+  if (playerAmounts[row.id] == null) {
+    playerAmounts[row.id] = row.amountDue == null ? '' : String(row.amountDue)
+  }
+  editTarget.value = row
+}
+const payFromMenu = async (row, installments = false) => {
+  openMenuId.value = null
+  await pay(row, installments)
+}
+const copyFromMenu = async (row) => {
+  openMenuId.value = null
+  await copyLink(row)
+}
+const cancelFromMenu = async (row) => {
+  openMenuId.value = null
+  await cancelPlan(row)
 }
 
 const existingPayLink = (row) => {
@@ -613,7 +978,7 @@ const copyLink = async (row) => {
     await navigator.clipboard.writeText(link)
     notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')
   } catch {
-    notificationStore.success('Pay link', link)
+    notificationStore.error('Could Not Copy Link', 'The pay link could not be copied.')
   }
 }
 
