@@ -106,7 +106,7 @@ async function markRegistrationRefundedFromStripe(admin, { registrationId, payme
 async function loadTrainingPayments(admin, trainingId) {
   const { data: registrations, error } = await admin
     .from('training_registrations')
-    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, amount_override_cents, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
+    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, amount_override_cents, pay_token, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
     .eq('training_id', trainingId)
   if (error) throw error
 
@@ -160,6 +160,7 @@ function storedPaymentRow(registration, playersById, eventsById) {
     paidAt: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? (registration.updated_at || registration.created_at) : null,
     eventId: registration.event_id || null,
     playerId: registration.player_id || null,
+    payToken: registration.pay_token || null,
     source: 'signup'
   }
 }
