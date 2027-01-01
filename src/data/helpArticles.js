@@ -97,7 +97,7 @@ export const HELP_ARTICLES = [
     role: 'Invited contact',
     body: [
       'When a game invites a team that is not in TeamTango, staff copy the invite link. TeamTango does not send the email.',
-      'The invited contact opens that link, signs in or creates an account with that email, and claims the team. Teams then shows the unofficial team. Create team stays blocked until Resolve teams finishes.',
+      'The invited contact opens that link, signs in or creates an account with that email, and claims the team. Creating the account from the invite uses that email and does not wait for a confirmation email. Teams then shows the unofficial team. Create team stays blocked until Resolve teams finishes.',
       'Resolve teams can promote the unofficial team to official, or match it to an official team you already manage. Game times on that list use the same 12-hour display as Calendar.'
     ]
   },

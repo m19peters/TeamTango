@@ -63,6 +63,7 @@ import { useAuthStore } from '../stores/auth.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { useTeamMembershipStore } from '../stores/teamMembership.js'
+import { friendlyAuthError } from '../utils/authMessages.js'
 
 const route = useRoute()
 const { homeCrumbs } = usePageBreadcrumbs()
@@ -115,13 +116,32 @@ const claim = async () => {
 const submitAccount = async () => {
   busy.value = true
   errorMessage.value = ''
-  const action = creatingAccount.value
-    ? authStore.signUp(invite.value.email, password.value, 'manager', route.fullPath)
-    : authStore.signIn(invite.value.email, password.value)
-  const { error } = await action
+  if (creatingAccount.value && password.value.length < 6) {
+    busy.value = false
+    errorMessage.value = 'Password must be at least 6 characters long'
+    return
+  }
+  if (creatingAccount.value) {
+    const created = await supabase.rpc('create_opponent_invite_account', {
+      invite_token: route.params.token,
+      new_password: password.value
+    })
+    if (created.error) {
+      busy.value = false
+      errorMessage.value = created.error.message
+      return
+    }
+    if (created.data === 'exists') {
+      creatingAccount.value = false
+      errorMessage.value = 'An account already uses this email. Sign in with the password you already chose.'
+      busy.value = false
+      return
+    }
+  }
+  const { error } = await authStore.signIn(invite.value.email, password.value)
   busy.value = false
   if (error) {
-    errorMessage.value = error.message
+    errorMessage.value = friendlyAuthError(error.message)
     return
   }
   if (authStore.isAuthenticated) await claim()

@@ -40,6 +40,9 @@ export function friendlyAuthError(rawMessage) {
   if (lower.includes('email address not authorized') || lower.includes('not authorized')) {
     return 'TeamTango could not send email to that address yet. The account owner needs to finish email setup, or confirm the account directly.'
   }
+  if (lower.includes('is invalid') && lower.includes('email address')) {
+    return 'That email address cannot receive a TeamTango confirmation email. Use an address that can receive mail.'
+  }
   if (lower.includes('expired') || lower.includes('otp_expired') || lower.includes('invalid or has expired') || lower.includes('email link is invalid')) {
     return 'That email link is expired or already used. Request a new one, and open only the newest email.'
   }

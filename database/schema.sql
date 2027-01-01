@@ -7165,6 +7165,119 @@ BEGIN
 END;
 $$;
 
+-- Invite create-account cannot use public signup. Auth sends a confirmation
+-- email, and hosted Auth rejects example.com and other test domains as invalid.
+-- The invite link is the credential: staff copy it, and TeamTango does not send it.
+CREATE OR REPLACE FUNCTION public.create_opponent_invite_account(
+  invite_token UUID,
+  new_password TEXT
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  invite_email TEXT;
+  existing_id UUID;
+  new_id UUID;
+BEGIN
+  IF new_password IS NULL OR char_length(new_password) < 6 THEN
+    RAISE EXCEPTION 'Password must be at least 6 characters long';
+  END IF;
+
+  SELECT lower(btrim(i.email))
+    INTO invite_email
+  FROM public.opponent_invites i
+  WHERE i.token = invite_token
+    AND i.status = 'pending';
+
+  IF invite_email IS NULL OR invite_email = '' THEN
+    RAISE EXCEPTION 'This invite link is not valid.';
+  END IF;
+
+  SELECT u.id
+    INTO existing_id
+  FROM auth.users u
+  WHERE lower(u.email) = invite_email
+    AND u.deleted_at IS NULL
+  LIMIT 1;
+
+  IF existing_id IS NOT NULL THEN
+    RETURN 'exists';
+  END IF;
+
+  new_id := gen_random_uuid();
+
+  INSERT INTO auth.users (
+    instance_id,
+    id,
+    aud,
+    role,
+    email,
+    encrypted_password,
+    email_confirmed_at,
+    confirmation_token,
+    recovery_token,
+    email_change_token_new,
+    email_change,
+    email_change_token_current,
+    raw_app_meta_data,
+    raw_user_meta_data,
+    created_at,
+    updated_at,
+    is_sso_user,
+    is_anonymous
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000000',
+    new_id,
+    'authenticated',
+    'authenticated',
+    invite_email,
+    extensions.crypt(new_password, extensions.gen_salt('bf', 10)),
+    NOW(),
+    '',
+    '',
+    '',
+    '',
+    '',
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    jsonb_build_object('account_kind', 'manager', 'email_verified', true),
+    NOW(),
+    NOW(),
+    FALSE,
+    FALSE
+  );
+
+  INSERT INTO auth.identities (
+    id,
+    user_id,
+    provider_id,
+    identity_data,
+    provider,
+    last_sign_in_at,
+    created_at,
+    updated_at
+  ) VALUES (
+    gen_random_uuid(),
+    new_id,
+    new_id::text,
+    jsonb_build_object(
+      'sub', new_id::text,
+      'email', invite_email,
+      'email_verified', true,
+      'phone_verified', false
+    ),
+    'email',
+    NOW(),
+    NOW(),
+    NOW()
+  );
+
+  RETURN 'created';
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.list_unofficial_team_games(p_team_id UUID)
 RETURNS TABLE (
   id UUID,
@@ -7653,6 +7766,7 @@ REVOKE ALL ON FUNCTION public.find_or_create_unofficial_opponent(UUID, TEXT) FRO
 REVOKE ALL ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.store_opponent_invite(UUID, UUID, TEXT, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.get_opponent_invite_preview(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.create_opponent_invite_account(UUID, TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.claim_pending_opponent_invites() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.list_unofficial_team_games(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN) FROM PUBLIC, anon;
@@ -7667,6 +7781,7 @@ GRANT EXECUTE ON FUNCTION public.lookup_opponents(UUID, TEXT, BOOLEAN) TO authen
 GRANT EXECUTE ON FUNCTION public.save_mapped_game(UUID, UUID, DATE, TIME, UUID, BOOLEAN, TEXT, TEXT, TEXT, INTEGER, TEXT, TEXT, TEXT, INTEGER, INTEGER) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.store_opponent_invite(UUID, UUID, TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_opponent_invite_preview(UUID) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_opponent_invite_account(UUID, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_pending_opponent_invites() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.list_unofficial_team_games(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.resolve_unofficial_team(UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INTEGER, JSONB, BOOLEAN) TO authenticated;
