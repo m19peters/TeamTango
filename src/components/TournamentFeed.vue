@@ -38,7 +38,8 @@
         </select>
       </div>
       <textarea ref="draftInput" v-model="draft" class="input-field" rows="3" maxlength="2000" :placeholder="placeholder" data-testid="tournament-feed-body"></textarea>
-      <button type="submit" class="btn btn-primary text-sm" :disabled="saving || !canSubmit" data-testid="tournament-feed-submit">{{ saving ? 'Posting...' : submitLabel }}</button>
+      <button type="submit" class="btn btn-primary text-sm" :disabled="saving" data-testid="tournament-feed-submit">{{ saving ? 'Posting...' : submitLabel }}</button>
+      <FormError :message="postError" testid="tournament-feed-error" />
     </form>
     <HomeFeedControls
       :has-older="feedStore.tournamentHomeHasOlder"
@@ -169,6 +170,7 @@ import TournamentTeamsModal from './TournamentTeamsModal.vue'
 import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
+import FormError from './FormError.vue'
 import { groupRegistrations, registrationTeamLabel } from '../utils/tournamentAudience.js'
 
 const props = defineProps({
@@ -317,8 +319,18 @@ const saveEdit = async (post) => {
   if (!result.error) editingId.value = null
 }
 
+const postError = ref('')
+
 const submit = async () => {
-  if (!canSubmit.value) return
+  postError.value = ''
+  if (!draft.value.trim()) {
+    postError.value = 'Write a post before submitting.'
+    return
+  }
+  if (!canSubmit.value) {
+    postError.value = props.canPost ? 'Choose at least one team for a private post.' : 'Choose a team to post as.'
+    return
+  }
   saving.value = true
   const body = draft.value
   let result
@@ -376,7 +388,11 @@ const { settle } = useFeedTarget({
 
 const reload = async () => {
   const token = feedStore.target?.token
-  await feedStore.loadTournamentHomeFeed(props.tournamentId)
+  await Promise.all([
+    feedStore.loadTournamentHomeFeed(props.tournamentId),
+    teamMessaging.value ? manage.loadRegistrations(props.tournamentId) : Promise.resolve(),
+    teamMessaging.value ? manage.loadDivisions(props.tournamentId) : Promise.resolve()
+  ])
   await settle(token)
   await markVisibleRead()
 }

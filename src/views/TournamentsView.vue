@@ -80,6 +80,7 @@ import MembershipRow from '../components/MembershipRow.vue'
 import ListPageHeader from '../components/ListPageHeader.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { isTraining } from '../utils/eventKind.js'
+import { formatTournamentDateRange } from '../utils/tournamentDates.js'
 
 const router = useRouter()
 const membership = useTournamentMembershipStore()
@@ -97,7 +98,7 @@ const tournaments = computed(() => tournamentStore.tournaments
   .filter(tournament => !isTraining(tournament))
   .map((tournament) => {
     const role = membership.roleFor(tournament.id)
-    const dates = tournament.start_date && tournament.end_date ? `${tournament.start_date} to ${tournament.end_date}` : ''
+    const dates = formatTournamentDateRange(tournament.start_date, tournament.end_date)
     return {
       id: tournament.id,
       name: tournament.name,

@@ -635,7 +635,7 @@
       </div>
     </div>
 
-    <div v-if="teamAmountTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="teamAmountTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="teamAmountTarget = null">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <Breadcrumbs
           class="mb-3"
@@ -648,28 +648,20 @@
           {{ teamAmountTarget.teamName || teamAmountTarget.playerName }}
         </p>
         <div class="space-y-3 mb-6">
-          <label class="block text-sm">
-            Deposit for this team
-            <input
-              v-model="teamAmountDrafts[teamAmountTarget.teamId].depositAmount"
-              class="input-field mt-1"
-              type="number"
-              min="0"
-              step="0.01"
-              :data-testid="`tournament-team-deposit-${teamAmountTarget.teamId}`"
-            />
-          </label>
-          <label class="block text-sm">
-            Full amount for this team
-            <input
-              v-model="teamAmountDrafts[teamAmountTarget.teamId].fullAmount"
-              class="input-field mt-1"
-              type="number"
-              min="0"
-              step="0.01"
-              :data-testid="`tournament-team-full-${teamAmountTarget.teamId}`"
-            />
-          </label>
+          <MoneyField
+            :id="`tournament-team-deposit-${teamAmountTarget.teamId}`"
+            v-model="teamAmountDrafts[teamAmountTarget.teamId].depositAmount"
+            label="Deposit for this team"
+            :testid="`tournament-team-deposit-${teamAmountTarget.teamId}`"
+            :error="teamAmountError"
+          />
+          <MoneyField
+            :id="`tournament-team-full-${teamAmountTarget.teamId}`"
+            v-model="teamAmountDrafts[teamAmountTarget.teamId].fullAmount"
+            label="Full amount for this team"
+            :testid="`tournament-team-full-${teamAmountTarget.teamId}`"
+            :error="teamAmountError"
+          />
           <p class="text-xs text-gray-500 dark:text-gray-400">Leave a field blank to use the tournament amount. Set 0 to make that amount free.</p>
         </div>
         <div class="flex gap-3">
@@ -687,7 +679,7 @@
       </div>
     </div>
 
-    <div v-if="refundTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="refundTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="refundTarget = null">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <Breadcrumbs
           class="mb-3"
@@ -776,6 +768,7 @@ const menuOpensUp = ref(false)
 const refundTarget = ref(null)
 const editTarget = ref(null)
 const teamAmountTarget = ref(null)
+const teamAmountError = ref('')
 const itemModal = ref(null)
 const deleteItemTarget = ref(null)
 const statusFilter = ref('all')
@@ -989,7 +982,14 @@ const playerPlanLabel = (row) => {
   if (monthly == null) return ''
   return `${row.installmentCount} monthly payments of ${formatDue(monthly)}`
 }
-const canCopyLink = (row) => canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
+const canCopyLink = (row) => {
+  if (kind.value === 'tournament') {
+    if (row?.status !== 'unpaid' || Number(row.amountCents) < 50) return false
+    if (tournamentStaffViewOnly.value) return false
+    return canPayTournamentTeam(row.teamId) || tournamentMembership.isDirector || tournamentMembership.currentRole === 'coach'
+  }
+  return canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
+}
 const payAllItems = (card) => {
   const items = card?.items || []
   if (kind.value === 'team') {
@@ -1131,13 +1131,21 @@ const savePlayerAmount = async (row) => {
 }
 
 const saveTeamAmount = async (teamId) => {
+  teamAmountError.value = ''
+  const draft = teamAmountDrafts[teamId] || {}
+  const deposit = parseMoney(draft.depositAmount, { allowBlank: true })
+  const full = parseMoney(draft.fullAmount, { allowBlank: true })
+  if (deposit.error || full.error) {
+    teamAmountError.value = deposit.error || full.error
+    return
+  }
   editBusy.value = true
   try {
-    const draft = teamAmountDrafts[teamId] || {}
     await setTournamentTeamAmounts(viewingAsTeamStore.selectedTournamentId, teamId, draft)
     teamAmountTarget.value = null
     await reload()
   } catch (error) {
+    teamAmountError.value = error.message || 'Could not save this team amount.'
     notificationStore.error('Could Not Save Team Amount', error.message)
   } finally {
     editBusy.value = false
@@ -1171,6 +1179,7 @@ const openEdit = (row) => {
         fullAmount: override?.full_amount == null ? '' : String(override.full_amount)
       }
     }
+    teamAmountError.value = ''
     teamAmountTarget.value = row
     return
   }

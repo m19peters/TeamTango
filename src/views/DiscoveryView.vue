@@ -220,7 +220,7 @@
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Your tournament</label>
               <div class="font-medium text-gray-900 dark:text-gray-100">{{ viewingAsTeamStore.selectedTournament.name }}</div>
               <div class="text-xs text-gray-500 dark:text-gray-400">
-                {{ viewingAsTeamStore.selectedTournament.start_date }} to {{ viewingAsTeamStore.selectedTournament.end_date }}
+                {{ formatTournamentDateRange(viewingAsTeamStore.selectedTournament.start_date, viewingAsTeamStore.selectedTournament.end_date) }}
               </div>
             </div>
 
@@ -360,6 +360,7 @@ import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurr
 import { discoverGenderForTeam, discoverGenderForTournament, genderLabel } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { formatCalendarDate } from '../utils/calendarDate.js'
+import { formatTournamentDateRange } from '../utils/tournamentDates.js'
 
 const authStore = useAuthStore()
 const teamStore = useTeamStore()
