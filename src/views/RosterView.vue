@@ -74,10 +74,10 @@
             <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
               Invite another parent or guardian, or the player, by email. Send them the link. They join from that page with one password.
             </p>
-            <form class="space-y-4" @submit.prevent="submitInvite">
+            <form class="space-y-4" novalidate @submit.prevent="submitInvite">
               <div>
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Email</label>
-                <input v-model="inviteForm.email" type="email" required class="input-field" />
+                <FormLabel required>Email</FormLabel>
+                <input v-model="inviteForm.email" type="email" class="input-field" />
               </div>
               <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">They are a</label>
@@ -101,6 +101,7 @@
                   {{ team.name }}, {{ team.season }}
                 </label>
               </div>
+              <FormError :message="inviteError" testid="roster-invite-error" />
               <button type="submit" class="btn btn-primary" :disabled="savingInvite">
                 {{ savingInvite ? 'Creating...' : 'Create invite link' }}
               </button>
@@ -169,6 +170,8 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import PlayerRosterDetailsModal from '../components/PlayerRosterDetailsModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
 
 const authStore = useAuthStore()
 const { assignmentCrumbs } = usePageBreadcrumbs()
@@ -180,6 +183,7 @@ const notificationStore = useNotificationStore()
 
 const savingInvite = ref(false)
 const latestInviteLink = ref('')
+const inviteError = ref('')
 const selectedPlayer = ref(null)
 
 const inviteForm = reactive({
@@ -207,6 +211,19 @@ const refreshRoster = async () => {
 }
 
 const submitInvite = async () => {
+  inviteError.value = ''
+  if (!String(inviteForm.email || '').trim()) {
+    inviteError.value = 'Email is required.'
+    return
+  }
+  if (!inviteForm.playerIds.length) {
+    inviteError.value = 'Choose at least one player.'
+    return
+  }
+  if (!inviteForm.teamIds.length) {
+    inviteError.value = 'Choose at least one team.'
+    return
+  }
   savingInvite.value = true
   const result = await rosterStore.createInvite({
     email: inviteForm.email,
@@ -215,6 +232,10 @@ const submitInvite = async () => {
     teamIds: inviteForm.teamIds
   })
   savingInvite.value = false
+  if (result.error) {
+    inviteError.value = result.error.message || 'Could not create the invite link.'
+    return
+  }
   if (!result.error && result.data?.token) {
     latestInviteLink.value = rosterStore.inviteLink(result.data.token)
     inviteForm.email = ''

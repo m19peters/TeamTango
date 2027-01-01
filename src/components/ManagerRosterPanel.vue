@@ -5,7 +5,7 @@
       <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
         A player email is optional. Enter the parent or guardian email if that person will be the one who signs in. At least one of those emails is required.
       </p>
-      <form class="grid grid-cols-1 md:grid-cols-2 gap-4" @submit.prevent="submitAddPlayer">
+      <form class="grid grid-cols-1 md:grid-cols-2 gap-4" novalidate @submit.prevent="submitAddPlayer">
         <div class="md:col-span-2" v-if="availableExistingPlayers.length">
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Existing player</label>
           <select v-model="addForm.existingPlayerId" class="input-field">
@@ -16,24 +16,27 @@
           </select>
         </div>
         <div v-if="!addForm.existingPlayerId">
-          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">First name</label>
-          <input v-model="addForm.firstName" type="text" required maxlength="100" class="input-field" />
+          <FormLabel required>First name</FormLabel>
+          <input v-model="addForm.firstName" type="text" maxlength="100" class="input-field" />
+          <FormError :message="addErrors.firstName" />
         </div>
         <div v-if="!addForm.existingPlayerId">
-          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Last name</label>
-          <input v-model="addForm.lastName" type="text" required maxlength="100" class="input-field" />
+          <FormLabel required>Last name</FormLabel>
+          <input v-model="addForm.lastName" type="text" maxlength="100" class="input-field" />
+          <FormError :message="addErrors.lastName" />
         </div>
         <div>
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Player number</label>
           <input v-model="addForm.jerseyNumber" type="text" maxlength="10" class="input-field" placeholder="Optional" />
         </div>
         <div v-if="!addForm.existingPlayerId">
-          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Player email</label>
-          <input v-model="addForm.email" type="email" maxlength="255" class="input-field" placeholder="Optional" />
+          <FormLabel>Player email</FormLabel>
+          <input v-model="addForm.email" type="email" maxlength="255" class="input-field" placeholder="Optional if a guardian email is entered" />
         </div>
         <div v-if="!addForm.existingPlayerId" class="md:col-span-2">
-          <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Parent or guardian email</label>
+          <FormLabel>Parent or guardian email</FormLabel>
           <input v-model="addForm.guardianEmail" type="email" maxlength="255" class="input-field" placeholder="The person who will sign in" />
+          <FormError :message="addErrors.email" />
         </div>
         <div class="md:col-span-2">
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Player picture</label>
@@ -42,7 +45,8 @@
             <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm max-w-full" @change="onAddPhoto" />
           </div>
         </div>
-        <div class="md:col-span-2">
+        <div class="md:col-span-2 space-y-2">
+          <FormError :message="addSummary" testid="roster-add-error" />
           <button type="submit" class="btn btn-primary" :disabled="savingPlayer">
             {{ savingPlayer ? 'Saving...' : 'Add to roster' }}
           </button>
@@ -131,18 +135,22 @@
               <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">
                 Enter a player, parent, or guardian email. If that person already has an account, they are linked now. If not, they can sign in with that email and will see this team.
               </p>
-              <form class="flex flex-col sm:flex-row gap-2" @submit.prevent="linkUser(row)">
-                <input
-                  v-model="linkEmails[row.player_id]"
-                  type="email"
-                  required
-                  class="input-field"
-                  placeholder="parent@example.com"
-                  :disabled="linkingPlayerId === row.player_id"
-                />
-                <button type="submit" class="btn btn-secondary shrink-0" :disabled="linkingPlayerId === row.player_id">
-                  {{ linkingPlayerId === row.player_id ? 'Linking...' : 'Link user' }}
-                </button>
+              <form class="space-y-2" novalidate @submit.prevent="linkUser(row)">
+                <FormLabel :html-for="`link-email-${row.player_id}`" required>Email</FormLabel>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input
+                    :id="`link-email-${row.player_id}`"
+                    v-model="linkEmails[row.player_id]"
+                    type="email"
+                    class="input-field"
+                    placeholder="parent@example.com"
+                    :disabled="linkingPlayerId === row.player_id"
+                  />
+                  <button type="submit" class="btn btn-secondary shrink-0" :disabled="linkingPlayerId === row.player_id">
+                    {{ linkingPlayerId === row.player_id ? 'Linking...' : 'Link user' }}
+                  </button>
+                </div>
+                <FormError :message="linkErrors[row.player_id]" :testid="`roster-link-error-${row.player_id}`" />
               </form>
               <div v-if="inviteLinks[row.player_id]" class="mt-3 p-3 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600">
                 <p class="text-sm font-medium text-gray-900 dark:text-gray-100 mb-1">Send this invite link</p>
@@ -202,6 +210,9 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRosterStore } from '../stores/roster.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import UserAvatar from './UserAvatar.vue'
+import FormLabel from './FormLabel.vue'
+import FormError from './FormError.vue'
+import { requiredText, useFormErrors } from '../composables/useFormErrors.js'
 
 const props = defineProps({
   teamId: {
@@ -219,6 +230,7 @@ const linkingPlayerId = ref('')
 const expandedPlayerId = ref('')
 const managedPlayers = ref([])
 const linkEmails = reactive({})
+const linkErrors = reactive({})
 const inviteLinks = reactive({})
 
 const addForm = reactive({
@@ -231,6 +243,7 @@ const addForm = reactive({
 })
 const addPhotoFile = ref(null)
 const addPhotoPreview = ref('')
+const { errors: addErrors, summary: addSummary, clearErrors: clearAddErrors, setError: setAddError, finish: finishAdd } = useFormErrors()
 const editPhotoFile = ref(null)
 const editPhotoPreview = ref('')
 
@@ -301,6 +314,17 @@ const togglePlayer = async (playerId) => {
 }
 
 const submitAddPlayer = async () => {
+  clearAddErrors()
+  if (!addForm.existingPlayerId) {
+    const firstError = requiredText(addForm.firstName, 'First name')
+    if (firstError) setAddError('firstName', firstError)
+    const lastError = requiredText(addForm.lastName, 'Last name')
+    if (lastError) setAddError('lastName', lastError)
+    if (!String(addForm.email || '').trim() && !String(addForm.guardianEmail || '').trim()) {
+      setAddError('email', 'Enter a player email, a parent or guardian email, or both.')
+    }
+  }
+  if (!finishAdd()) return
   savingPlayer.value = true
   const result = await rosterStore.addPlayerToTeam({
     teamId: props.teamId,
@@ -313,7 +337,10 @@ const submitAddPlayer = async () => {
     photoFile: addPhotoFile.value
   })
   savingPlayer.value = false
-  if (result.error) return
+  if (result.error) {
+    addSummary.value = result.error.message || 'Could not add this player.'
+    return
+  }
   addForm.existingPlayerId = ''
   addForm.firstName = ''
   addForm.lastName = ''
@@ -353,14 +380,27 @@ const removePlayer = async (row) => {
 }
 
 const linkUser = async (row) => {
+  linkErrors[row.player_id] = ''
+  const email = String(linkEmails[row.player_id] || '').trim()
+  if (!email) {
+    linkErrors[row.player_id] = 'Email is required.'
+    return
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    linkErrors[row.player_id] = 'Enter a valid email.'
+    return
+  }
   linkingPlayerId.value = row.player_id
   const result = await rosterStore.linkPlayerEmail({
     teamId: props.teamId,
     playerId: row.player_id,
-    email: linkEmails[row.player_id]
+    email
   })
   linkingPlayerId.value = ''
-  if (result.error) return
+  if (result.error) {
+    linkErrors[row.player_id] = result.error.message || 'Could not link that email.'
+    return
+  }
   linkEmails[row.player_id] = ''
   if (result.data?.status === 'invited' && result.data?.token) {
     inviteLinks[row.player_id] = rosterStore.inviteLink(result.data.token)

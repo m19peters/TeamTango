@@ -96,6 +96,12 @@ const bodyParts = computed(() => parseFeedBody(props.body))
 
 const timeLabel = computed(() => {
   if (!props.createdAt) return ''
-  return new Date(props.createdAt).toLocaleString()
+  return new Date(props.createdAt).toLocaleString('en-US', {
+    month: 'numeric',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
 })
 </script>

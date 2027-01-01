@@ -1,15 +1,13 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div class="max-w-3xl mx-auto px-4 py-6 space-y-4">
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Teams</h1>
-          <p class="text-sm text-gray-600 dark:text-gray-300">Choose a team to open it.</p>
-        </div>
-        <button type="button" class="btn btn-secondary text-sm whitespace-nowrap shrink-0" data-testid="teams-show-all" @click="showAll = !showAll">
-          {{ showAll ? 'Show current' : 'Show all' }}
-        </button>
-      </div>
+      <ListPageHeader
+        title="Teams"
+        subtitle="Choose a team to open it."
+        :show-all="showAll"
+        show-all-testid="teams-show-all"
+        @toggle-show-all="showAll = !showAll"
+      />
 
       <div v-if="unofficialTeams.length" class="card space-y-3 border-amber-300 bg-amber-50 dark:bg-amber-950/30" data-testid="unofficial-warning">
         <p class="text-sm text-amber-900 dark:text-amber-100">
@@ -58,7 +56,7 @@
         </div>
       </div>
 
-      <form v-if="showJoin" class="card space-y-3" @submit.prevent="submitJoin">
+      <form v-if="showJoin" class="card space-y-3" novalidate @submit.prevent="submitJoin">
         <Breadcrumbs
           :parents="[{ label: 'Teams', onClick: () => { showJoin = false } }]"
           current="Join a team"
@@ -66,11 +64,12 @@
         />
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Join a team</h2>
         <div>
-          <label class="block text-sm font-medium mb-1" for="join-team-id">Team ID</label>
-          <input id="join-team-id" v-model="joinForm.code" class="input-field" maxlength="12" required />
+          <FormLabel html-for="join-team-id" required>Team ID</FormLabel>
+          <input id="join-team-id" v-model="joinForm.code" class="input-field" maxlength="12" />
+          <FormError :message="joinErrors.code" />
         </div>
         <div>
-          <label class="block text-sm font-medium mb-1" for="join-role">Role</label>
+          <FormLabel html-for="join-role" required>Role</FormLabel>
           <select id="join-role" v-model="joinForm.role" class="input-field">
             <option value="guardian">Guardian</option>
             <option value="player">Player</option>
@@ -78,15 +77,16 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-sm font-medium mb-1" for="join-first-name">Player first name</label>
+            <FormLabel html-for="join-first-name">Player first name</FormLabel>
             <input id="join-first-name" v-model="joinForm.firstName" class="input-field" maxlength="100" />
           </div>
           <div>
-            <label class="block text-sm font-medium mb-1" for="join-last-name">Player last name</label>
+            <FormLabel html-for="join-last-name">Player last name</FormLabel>
             <input id="join-last-name" v-model="joinForm.lastName" class="input-field" maxlength="100" />
           </div>
         </div>
         <p class="text-sm text-gray-600 dark:text-gray-300">Staff approve the request before the team opens.</p>
+        <FormError :message="joinSummary" testid="join-error" />
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary" @click="showJoin = false">Cancel</button>
           <button type="submit" class="btn btn-primary" :disabled="joining">{{ joining ? 'Sending...' : 'Request to join' }}</button>
@@ -146,26 +146,18 @@
       @resolved="onResolved"
     />
 
-    <div v-if="itemToMarkInactive" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
-        <Breadcrumbs
-          class="mb-3"
-          :parents="[{ label: 'Teams', onClick: () => { itemToMarkInactive = null } }]"
-          current="Mark inactive"
-          testid="modal-breadcrumbs"
-        />
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Mark team inactive?</h3>
-        <p class="text-gray-600 dark:text-gray-300 mb-6">
-          {{ itemToMarkInactive.name }} will leave Teams and search. You can reactivate it later from Teams with Show all.
-        </p>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" @click="itemToMarkInactive = null">Cancel</button>
-          <button type="button" class="btn flex-1 bg-orange-600 text-white" :disabled="savingInactive" data-testid="confirm-mark-inactive" @click="confirmMarkInactive">
-            {{ savingInactive ? 'Saving...' : 'Mark inactive' }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      v-if="itemToMarkInactive"
+      title="Mark team inactive?"
+      :message="`${itemToMarkInactive.name} will leave Teams and search. You can reactivate it later from Teams with Show all.`"
+      :parents="[{ label: 'Teams', onClick: () => { itemToMarkInactive = null } }]"
+      current="Mark inactive"
+      confirm-label="Mark inactive"
+      :busy="savingInactive"
+      confirm-testid="confirm-mark-inactive"
+      @cancel="itemToMarkInactive = null"
+      @confirm="confirmMarkInactive"
+    />
   </div>
 </template>
 
@@ -182,6 +174,11 @@ import TeamEditorModal from '../components/TeamEditorModal.vue'
 import ResolveTeamsModal from '../components/ResolveTeamsModal.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import MembershipRow from '../components/MembershipRow.vue'
+import ListPageHeader from '../components/ListPageHeader.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { requiredText, useFormErrors } from '../composables/useFormErrors.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { genderLabel } from '../data/teamGender.js'
 
@@ -210,6 +207,7 @@ const joinForm = reactive({
   firstName: '',
   lastName: ''
 })
+const { errors: joinErrors, summary: joinSummary, clearErrors: clearJoinErrors, setError: setJoinError, finish: finishJoin } = useFormErrors()
 
 const staffRole = (teamId) => {
   const role = membership.roleFor(teamId)
@@ -357,14 +355,19 @@ const reactivate = async (item) => {
 }
 
 const submitJoin = async () => {
+  clearJoinErrors()
+  const codeError = requiredText(joinForm.code, 'Team ID')
+  if (codeError) setJoinError('code', codeError)
+  if (!finishJoin()) return
   joining.value = true
-  await membership.requestJoin({
+  const result = await membership.requestJoin({
     code: joinForm.code,
     role: joinForm.role,
     firstName: joinForm.firstName,
     lastName: joinForm.lastName
   })
   joining.value = false
+  if (result?.error) joinSummary.value = result.error.message || 'Could not send the join request.'
 }
 
 const onCreated = async () => {

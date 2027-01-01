@@ -1,130 +1,136 @@
 <template>
-  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-    <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
-      <div class="p-6">
-        <Breadcrumbs class="mb-3" :parents="crumbs" :current="heading" testid="modal-breadcrumbs" />
-        <div class="flex items-center justify-between mb-6">
-          <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100">{{ heading }}</h3>
-          <button type="button" class="text-gray-400" @click="$emit('close')">Close</button>
-        </div>
-        <form class="space-y-4" @submit.prevent="save">
-          <div>
-            <label class="block text-sm font-medium mb-2">Team logo</label>
-            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="onLogo" />
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-name">Team name</label>
-              <input id="team-name" v-model="form.name" class="input-field" required maxlength="100" />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-sport">Sport</label>
-              <select id="team-sport" v-model="form.sport" class="input-field" required @change="onSportChanged">
-                <option value="">Choose a sport</option>
-                <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.name">{{ sport.name }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-age">Age group</label>
-              <select id="team-age" v-model="form.ageGroup" class="input-field" required :disabled="!form.sport">
-                <option value="">Choose an age group</option>
-                <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
-              </select>
-            </div>
-            <div v-if="sportSetsGender(form.sport)">
-              <p class="block text-sm font-medium mb-1">Gender</p>
-              <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-gender-fixed">{{ genderLabel(sportGender(form.sport)) }}</p>
-            </div>
-            <div v-else>
-              <label class="block text-sm font-medium mb-1" for="team-gender">Gender</label>
-              <select id="team-gender" v-model="form.gender" class="input-field" required :disabled="!form.sport" data-testid="team-gender">
-                <option value="">Choose boys, girls, or co-ed</option>
-                <option v-for="gender in genderOptions" :key="gender" :value="gender">{{ genderLabel(gender) }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-level">Level</label>
-              <select id="team-level" v-model="form.skillLevel" class="input-field" required :disabled="!form.sport">
-                <option value="">Choose a level</option>
-                <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-rating">Rating</label>
-              <input
-                id="team-rating"
-                v-model="form.rating"
-                class="input-field"
-                type="number"
-                required
-                inputmode="decimal"
-                :min="TEAM_RATING_MIN"
-                :max="TEAM_RATING_MAX"
-                :step="TEAM_RATING_STEP"
-                :placeholder="TEAM_RATING_RANGE"
-                aria-describedby="team-rating-help"
-                :aria-invalid="!ratingValid"
-                data-testid="team-rating"
-              />
-              <p v-if="ratingValid" id="team-rating-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ratingHelp }}</p>
-              <p v-else id="team-rating-help" class="mt-1 text-xs text-red-600 dark:text-red-400" role="alert" data-testid="team-rating-error">{{ TEAM_RATING_ERROR }}</p>
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-phone">Phone</label>
-              <input id="team-phone" v-model="form.phone" class="input-field" required />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-city">City</label>
-              <input id="team-city" v-model="form.city" class="input-field" required />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-state">State or province</label>
-              <input id="team-state" v-model="form.state" class="input-field" required />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-zip">ZIP</label>
-              <input id="team-zip" v-model="form.zip" class="input-field" required />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-venue">Home venue</label>
-              <input id="team-venue" v-model="form.homeVenue" class="input-field" required />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-season">Season</label>
-              <input id="team-season" v-model="form.season" class="input-field" required />
-            </div>
-            <div>
-              <label class="block text-sm font-medium mb-1" for="team-season-year">Season year</label>
-              <select id="team-season-year" v-model="form.seasonYear" class="input-field" required>
-                <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label class="block text-sm font-medium mb-1" for="team-venue-address">Home venue address</label>
-            <textarea id="team-venue-address" v-model="form.venueAddress" class="input-field" rows="2"></textarea>
-          </div>
-          <div>
-            <label class="block text-sm font-medium mb-1" for="team-description">Team description</label>
-            <textarea id="team-description" v-model="form.description" class="input-field" rows="3"></textarea>
-          </div>
-          <div v-if="showPublicMessage">
-            <label class="block text-sm font-medium mb-1" for="team-public-message">Public message</label>
-            <textarea id="team-public-message" v-model="form.publicMessage" class="input-field" rows="3" maxlength="2000" data-testid="team-editor-public-message"></textarea>
-          </div>
-          <fieldset class="space-y-2">
-            <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">Does this team require a guardian?</legend>
-            <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="true" /> Yes, a guardian is required</label>
-            <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="false" /> No, players can join without a guardian</label>
-          </fieldset>
-          <div class="flex gap-3">
-            <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
-            <button type="submit" class="btn btn-primary flex-1" :disabled="saving">{{ saving ? 'Saving...' : 'Save team' }}</button>
-          </div>
-        </form>
+  <ModalShell :title="heading" :parents="crumbs" :current="heading" wide @close="$emit('close')">
+    <form class="space-y-4" novalidate @submit.prevent="save">
+      <div>
+        <FormLabel>Team logo</FormLabel>
+        <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="onLogo" />
       </div>
-    </div>
-  </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <FormLabel html-for="team-name" required>Team name</FormLabel>
+          <input id="team-name" v-model="form.name" class="input-field" maxlength="100" />
+          <FormError :message="errors.name" />
+        </div>
+        <div>
+          <FormLabel html-for="team-sport" required>Sport</FormLabel>
+          <select id="team-sport" v-model="form.sport" class="input-field" @change="onSportChanged">
+            <option value="">Choose a sport</option>
+            <option v-for="sport in teamStore.sports" :key="sport.id" :value="sport.name">{{ sport.name }}</option>
+          </select>
+          <FormError :message="errors.sport" />
+        </div>
+        <div>
+          <FormLabel html-for="team-age" required>Age group</FormLabel>
+          <select id="team-age" v-model="form.ageGroup" class="input-field" :disabled="!form.sport">
+            <option value="">Choose an age group</option>
+            <option v-for="age in ageOptions" :key="age" :value="age">{{ age }}</option>
+          </select>
+          <FormError :message="errors.ageGroup" />
+        </div>
+        <div v-if="sportSetsGender(form.sport)">
+          <p class="block text-sm font-medium mb-1">Gender</p>
+          <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-gender-fixed">{{ genderLabel(sportGender(form.sport)) }}</p>
+        </div>
+        <div v-else>
+          <FormLabel html-for="team-gender" required>Gender</FormLabel>
+          <select id="team-gender" v-model="form.gender" class="input-field" :disabled="!form.sport" data-testid="team-gender">
+            <option value="">Choose boys, girls, or co-ed</option>
+            <option v-for="gender in genderOptions" :key="gender" :value="gender">{{ genderLabel(gender) }}</option>
+          </select>
+          <FormError :message="errors.gender" />
+        </div>
+        <div>
+          <FormLabel html-for="team-level" required>Level</FormLabel>
+          <select id="team-level" v-model="form.skillLevel" class="input-field" :disabled="!form.sport">
+            <option value="">Choose a level</option>
+            <option v-for="level in levelOptions" :key="level" :value="level">{{ level }}</option>
+          </select>
+          <FormError :message="errors.skillLevel" />
+        </div>
+        <div>
+          <FormLabel html-for="team-rating" required>Rating</FormLabel>
+          <input
+            id="team-rating"
+            v-model="form.rating"
+            class="input-field"
+            type="number"
+            inputmode="decimal"
+            :min="TEAM_RATING_MIN"
+            :max="TEAM_RATING_MAX"
+            :step="TEAM_RATING_STEP"
+            :placeholder="TEAM_RATING_RANGE"
+            aria-describedby="team-rating-help"
+            data-testid="team-rating"
+          />
+          <p id="team-rating-help" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ ratingHelp }}</p>
+          <FormError :message="errors.rating" testid="team-rating-error" />
+        </div>
+        <div>
+          <FormLabel html-for="team-phone" required>Phone</FormLabel>
+          <input id="team-phone" v-model="form.phone" class="input-field" />
+          <FormError :message="errors.phone" />
+        </div>
+        <div>
+          <FormLabel html-for="team-city" required>City</FormLabel>
+          <LocationSearch id="team-city" v-model="form.city" require-place @place="onCityPlace" @unavailable="onPlacesUnavailable" />
+          <FormError :message="errors.city" />
+        </div>
+        <div>
+          <FormLabel html-for="team-state" required>State or province</FormLabel>
+          <input id="team-state" v-model="form.state" class="input-field" />
+          <FormError :message="errors.state" />
+        </div>
+        <div>
+          <FormLabel html-for="team-zip" required>ZIP</FormLabel>
+          <input id="team-zip" v-model="form.zip" class="input-field" />
+          <FormError :message="errors.zip" />
+        </div>
+        <div>
+          <FormLabel html-for="team-venue" required>Home venue</FormLabel>
+          <LocationSearch id="team-venue" v-model="form.homeVenue" require-place @place="onVenuePlace" @unavailable="onPlacesUnavailable" />
+          <FormError :message="errors.homeVenue" />
+        </div>
+        <div>
+          <FormLabel html-for="team-season" required>Season</FormLabel>
+          <input id="team-season" v-model="form.season" class="input-field" />
+          <FormError :message="errors.season" />
+        </div>
+        <div>
+          <FormLabel html-for="team-season-year" required>Season year</FormLabel>
+          <select id="team-season-year" v-model="form.seasonYear" class="input-field">
+            <option v-for="year in seasonYears" :key="year" :value="year">{{ year }}</option>
+          </select>
+          <FormError :message="errors.seasonYear" />
+        </div>
+      </div>
+      <div>
+        <FormLabel html-for="team-venue-address">Home venue address</FormLabel>
+        <LocationSearch id="team-venue-address" v-model="form.venueAddress" @place="onAddressPlace" />
+      </div>
+      <div>
+        <FormLabel html-for="team-description">Team description</FormLabel>
+        <textarea id="team-description" v-model="form.description" class="input-field" rows="3"></textarea>
+      </div>
+      <div v-if="showPublicMessage">
+        <FormLabel html-for="team-public-message">Public message</FormLabel>
+        <textarea id="team-public-message" v-model="form.publicMessage" class="input-field" rows="3" maxlength="2000" data-testid="team-editor-public-message"></textarea>
+      </div>
+      <div v-if="showPrivateMessage">
+        <FormLabel html-for="team-private-message">Private team message</FormLabel>
+        <textarea id="team-private-message" v-model="form.privateMessage" class="input-field" rows="3" maxlength="2000" data-testid="team-editor-private-message"></textarea>
+      </div>
+      <fieldset class="space-y-2">
+        <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">Does this team require a guardian?</legend>
+        <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="true" /> Yes, a guardian is required</label>
+        <label class="flex items-center gap-2 text-sm"><input v-model="form.requiresGuardian" type="radio" :value="false" /> No, players can join without a guardian</label>
+      </fieldset>
+      <FormError :message="summary" testid="team-editor-error" />
+      <div class="flex gap-3">
+        <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
+        <button type="submit" class="btn btn-primary flex-1" :disabled="saving">{{ saving ? 'Saving...' : 'Save team' }}</button>
+      </div>
+    </form>
+  </ModalShell>
 </template>
 
 <script setup>
@@ -136,6 +142,7 @@ import {
   TEAM_RATING_MAX,
   TEAM_RATING_MIN,
   TEAM_RATING_RANGE,
+  TEAM_RATING_REQUIRED,
   TEAM_RATING_STEP,
   isValidTeamRating
 } from '../data/teamRating.js'
@@ -143,7 +150,12 @@ import { allowedSeasonYears } from '../data/seasonOptions.js'
 import { genderChoicesForSport, genderLabel, sportGender, sportSetsGender } from '../data/teamGender.js'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from '../stores/notifications.js'
-import Breadcrumbs from './Breadcrumbs.vue'
+import { useTeamMembershipStore } from '../stores/teamMembership.js'
+import { requiredText, useFormErrors } from '../composables/useFormErrors.js'
+import ModalShell from './ModalShell.vue'
+import FormLabel from './FormLabel.vue'
+import FormError from './FormError.vue'
+import LocationSearch from './LocationSearch.vue'
 
 const props = defineProps({
   team: { type: Object, default: null },
@@ -165,8 +177,13 @@ const crumbs = computed(() => [
   { label: props.backLabel, onClick: () => emit('close') }
 ])
 const teamStore = useTeamStore()
+const membership = useTeamMembershipStore()
 const notificationStore = useNotificationStore()
 const saving = ref(false)
+const cityPlaceId = ref(null)
+const venuePlaceId = ref(null)
+const placesReady = ref(true)
+const { errors, summary, clearErrors, setError, finish } = useFormErrors()
 const form = reactive({
   name: '',
   sport: '',
@@ -185,6 +202,7 @@ const form = reactive({
   rating: '',
   requiresGuardian: true,
   publicMessage: '',
+  privateMessage: '',
   logo: null,
   deleteLogo: false
 })
@@ -193,13 +211,13 @@ const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
 const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
 const levelOptions = computed(() => withCurrentValue(getSportLevels(form.sport), form.skillLevel))
 const genderOptions = computed(() => genderChoicesForSport(form.sport))
-const ratingValid = computed(() => isValidTeamRating(form.rating))
 const ratingHelp = computed(() => (
   props.team && props.team.listing_status !== 'unofficial' && props.team.rating == null
     ? `Add a rating from ${TEAM_RATING_RANGE} to save this team.`
     : `Rate your team from ${TEAM_RATING_RANGE}.`
 ))
 const showPublicMessage = computed(() => Boolean(props.team) && !props.deferSave)
+const showPrivateMessage = computed(() => showPublicMessage.value && membership.canCurateTeamMessages)
 
 const onSportChanged = () => {
   if (!getSportAgeGroups(form.sport).includes(form.ageGroup)) form.ageGroup = ''
@@ -213,7 +231,67 @@ const onLogo = (event) => {
   form.logo = event.target.files?.[0] || null
 }
 
+const onPlacesUnavailable = () => {
+  placesReady.value = false
+  if (form.city && !cityPlaceId.value) cityPlaceId.value = 'typed'
+  if (form.homeVenue && !venuePlaceId.value) venuePlaceId.value = 'typed'
+}
+
+const onCityPlace = (place) => {
+  cityPlaceId.value = place?.placeId || (placesReady.value ? null : 'typed')
+  if (place?.city) form.city = place.city
+  if (place?.state) form.state = place.state
+  if (place?.zip) form.zip = place.zip
+}
+
+const onVenuePlace = (place) => {
+  venuePlaceId.value = place?.placeId || (placesReady.value ? null : 'typed')
+  if (place?.name) form.homeVenue = place.name
+  if (place?.address && !form.venueAddress) form.venueAddress = place.address
+  if (place?.city && !form.city) form.city = place.city
+  if (place?.state && !form.state) form.state = place.state
+  if (place?.zip && !form.zip) form.zip = place.zip
+}
+
+const onAddressPlace = (place) => {
+  if (place?.address) form.venueAddress = place.address
+}
+
+const validate = () => {
+  clearErrors()
+  const nameError = requiredText(form.name, 'Team name')
+  if (nameError) setError('name', nameError)
+  const sportError = requiredText(form.sport, 'Sport')
+  if (sportError) setError('sport', sportError)
+  const ageError = requiredText(form.ageGroup, 'Age group')
+  if (ageError) setError('ageGroup', ageError)
+  if (!sportSetsGender(form.sport) && !form.gender) setError('gender', 'Gender is required.')
+  const levelError = requiredText(form.skillLevel, 'Level')
+  if (levelError) setError('skillLevel', levelError)
+  if (form.rating === '' || form.rating == null) setError('rating', TEAM_RATING_REQUIRED)
+  else if (!isValidTeamRating(form.rating)) setError('rating', TEAM_RATING_ERROR)
+  const phoneError = requiredText(form.phone, 'Phone')
+  if (phoneError) setError('phone', phoneError)
+  const cityError = requiredText(form.city, 'City')
+  if (cityError) setError('city', cityError)
+  else if (!cityPlaceId.value && placesReady.value) setError('city', 'Choose a city from the place list.')
+  const stateError = requiredText(form.state, 'State or province')
+  if (stateError) setError('state', stateError)
+  const zipError = requiredText(form.zip, 'ZIP')
+  if (zipError) setError('zip', zipError)
+  const venueError = requiredText(form.homeVenue, 'Home venue')
+  if (venueError) setError('homeVenue', venueError)
+  else if (!venuePlaceId.value && placesReady.value) setError('homeVenue', 'Choose a home venue from the place list.')
+  const seasonError = requiredText(form.season, 'Season')
+  if (seasonError) setError('season', seasonError)
+  if (!allowedSeasonYears(props.team?.season_year).includes(Number(form.seasonYear))) {
+    setError('seasonYear', 'Season year must be the current year or next year.')
+  }
+  return finish()
+}
+
 const save = async () => {
+  if (!validate()) return
   saving.value = true
   const sport = teamStore.getSportByName(form.sport)
   const payload = {
@@ -233,16 +311,21 @@ const save = async () => {
     const { error } = await supabase.rpc('save_team_page_messages', {
       team_uuid: props.team.id,
       public_text: form.publicMessage,
-      private_text: ''
+      private_text: form.privateMessage
     })
     if (error) {
       saving.value = false
-      notificationStore.error('Could Not Save Public Message', error.message)
+      notificationStore.error('Could Not Save Team Message', error.message)
+      summary.value = error.message
       return
     }
   }
   saving.value = false
-  if (!result.error) emit('saved', result.data)
+  if (result.error) {
+    summary.value = result.error.message || 'Could not save this team.'
+    return
+  }
+  emit('saved', result.data)
 }
 
 onMounted(async () => {
@@ -264,6 +347,8 @@ onMounted(async () => {
   form.seasonYear = props.team.season_year || allowedSeasonYears()[0]
   form.rating = props.team.rating ?? ''
   form.requiresGuardian = props.team.requires_guardian !== false
+  cityPlaceId.value = form.city ? 'existing' : null
+  venuePlaceId.value = form.homeVenue ? 'existing' : null
   if (!showPublicMessage.value) return
   const { data, error } = await supabase.rpc('get_team_page_messages', { team_uuid: props.team.id })
   if (error) {
@@ -272,5 +357,6 @@ onMounted(async () => {
   }
   const row = Array.isArray(data) ? data[0] : data
   form.publicMessage = row?.public_message || ''
+  form.privateMessage = row?.private_message || ''
 })
 </script>

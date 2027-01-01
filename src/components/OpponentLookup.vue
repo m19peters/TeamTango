@@ -2,7 +2,7 @@
   <div class="space-y-2">
     <div class="flex items-end gap-3">
       <div class="min-w-0 flex-1">
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="opponent-lookup">Opponent</label>
+        <FormLabel html-for="opponent-lookup" required>Opponent</FormLabel>
         <input
           id="opponent-lookup"
           :value="query"
@@ -71,12 +71,11 @@
     </ul>
     <div v-if="creating" class="space-y-3 rounded-lg border border-gray-200 dark:border-slate-600 p-3">
       <div>
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2" for="unofficial-opponent-name">Opponent name</label>
+        <FormLabel html-for="unofficial-opponent-name" required>Opponent name</FormLabel>
         <input
           id="unofficial-opponent-name"
           :value="createName"
           type="text"
-          required
           maxlength="100"
           class="input-field"
           data-testid="unofficial-opponent-name"
@@ -102,6 +101,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import FormLabel from './FormLabel.vue'
 import { supabase } from '../config/supabase.js'
 import { seasonLabel } from '../data/seasonOptions.js'
 import { genderLabel } from '../data/teamGender.js'

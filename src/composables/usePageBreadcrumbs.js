@@ -13,6 +13,7 @@ const PAGE_LABELS = {
   '/payments': 'Payments',
   '/feed': 'Feed',
   '/rankings': 'Rankings',
+  '/help': 'Help',
   '/profile': 'Profile',
   '/profile/stripe-return': 'Stripe',
   '/training/stripe-return': 'Stripe',
@@ -114,5 +115,40 @@ export function usePageBreadcrumbs() {
     return crumbs
   }
 
-  return { assignmentLabel, teamsCrumb, tournamentsCrumb, trainingCrumb, assignmentCrumbs, homeCrumbs, currentPageLabel, openProfile, profileCrumbs }
+  const helpCrumbs = () => {
+    const stored = (() => {
+      try { return JSON.parse(sessionStorage.getItem('helpOrigin') || 'null') } catch { return null }
+    })()
+    const origin = router.options.history.state?.helpOrigin || stored
+    if (origin?.fullPath) {
+      try { sessionStorage.setItem('helpOrigin', JSON.stringify(origin)) } catch { /* ignore quota */ }
+    }
+    const label = PAGE_LABELS[origin?.path]
+    if (!origin || origin.path === '/help' || String(origin.path || '').startsWith('/help/') || (!label && origin.path !== '/home')) {
+      return [teamsCrumb]
+    }
+
+    const returnTo = (to) => async () => {
+      if (origin.trainingId) viewingAsTeamStore.setViewingAsTraining(origin.trainingId)
+      else if (origin.tournamentId) {
+        viewingAsTeamStore.setViewingAsTeam(null)
+        viewingAsTeamStore.setViewingAsTournament(origin.tournamentId)
+      } else if (origin.teamId) viewingAsTeamStore.setViewingAsTeam(origin.teamId)
+      await router.push(to)
+    }
+
+    if (!ASSIGNMENT_PATHS.has(origin.path)) {
+      return [{ label: label || origin.label || 'Back', to: origin.fullPath, onClick: returnTo(origin.fullPath) }]
+    }
+    if (!origin.teamId && !origin.tournamentId && !origin.trainingId) return [teamsCrumb]
+    const home = origin.path === '/home' ? origin.fullPath : '/home'
+    const crumbs = [
+      origin.trainingId ? trainingCrumb : origin.tournamentId ? tournamentsCrumb : teamsCrumb,
+      { label: origin.assignmentLabel || 'Team', to: home, onClick: returnTo(home) }
+    ]
+    if (origin.path !== '/home') crumbs.push({ label: label || origin.label, to: origin.fullPath, onClick: returnTo(origin.fullPath) })
+    return crumbs
+  }
+
+  return { assignmentLabel, teamsCrumb, tournamentsCrumb, trainingCrumb, assignmentCrumbs, homeCrumbs, currentPageLabel, openProfile, profileCrumbs, helpCrumbs }
 }

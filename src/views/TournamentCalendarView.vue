@@ -33,7 +33,7 @@
             <span v-if="event.event_type === 'game'"> · {{ gameTypeLabel(event.game_type) }}</span>
           </p>
           <p class="font-medium text-gray-900 dark:text-gray-100">{{ eventTitle(event) }}</p>
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ event.event_date }} {{ event.event_time ? String(event.event_time).slice(0, 5) : '' }}</p>
+          <p class="text-sm text-gray-600 dark:text-gray-300">{{ event.event_date }} {{ formatClockTime(event.event_time) }}</p>
           <p v-if="event.tournament_divisions" class="text-xs text-gray-500">{{ divisionLabel(event.tournament_divisions) }}</p>
           <p v-if="event.home_score != null" class="text-sm font-medium">Official: {{ event.home_score }}-{{ event.away_score }}</p>
           <p v-if="event.home_points != null" class="text-xs text-gray-500">Points: {{ event.home_team?.name || 'Home' }} {{ event.home_points }}, {{ event.away_team?.name || 'Away' }} {{ event.away_points }}</p>
@@ -121,6 +121,7 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { genderLabel } from '../data/teamGender.js'
 import LocationSearch from '../components/LocationSearch.vue'
+import { formatClockTime } from '../utils/clockTime.js'
 
 const tournamentMembership = useTournamentMembershipStore()
 const viewingAsTeamStore = useViewingAsTeamStore()

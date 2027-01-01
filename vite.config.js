@@ -3,7 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
-import { searchPlaces } from './api/places.js'
+import { loadPlaceDetails, searchPlaces } from './api/places.js'
 import { startConnectOnboarding, refreshConnectStatus } from './api/stripe/connect.js'
 import { loadTrainerPaymentStatus, createTrainerDashboardLink, createOwnDashboardLink } from './api/stripe/payments.js'
 import { loadTeamPaymentStatus, loadTournamentPaymentStatus } from './api/stripe/assignment-payments.js'
@@ -59,7 +59,9 @@ function apiPlugin() {
               return
             }
             const body = JSON.parse((await readBuffer(req)).toString('utf8') || '{}')
-            const result = await searchPlaces({ query: body.query, accessToken: accessToken(req) })
+            const result = body.placeId
+              ? await loadPlaceDetails({ placeId: body.placeId, accessToken: accessToken(req) })
+              : await searchPlaces({ query: body.query, accessToken: accessToken(req) })
             sendJson(res, result.status, result.body)
             return
           }

@@ -63,7 +63,7 @@
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Game schedule</h2>
         <div v-if="scheduleGames.length" class="space-y-3">
           <div v-for="game in scheduleGames" :key="game.id">
-            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ game.date }} {{ game.time || '' }}</p>
+            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ formatCalendarDate(game.date) }} {{ formatClockTime(game.time) }}</p>
             <p class="text-sm font-medium">{{ game.opponent_name }}{{ game.home_or_away ? ` · ${game.home_or_away === 'away' ? 'Away' : 'Home'}` : '' }}</p>
             <p v-if="game.location" class="text-sm text-gray-600 dark:text-gray-300">{{ game.location }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ outcomeLabel(game) }}</p>
@@ -76,7 +76,7 @@
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Availability</h2>
         <div v-if="upcomingAvailability.length" class="space-y-3">
           <div v-for="slot in upcomingAvailability" :key="slot.id">
-            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ slot.date }} {{ availabilityTime(slot) }}</p>
+            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ formatCalendarDate(slot.date) }} {{ availabilityTime(slot) }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ availabilityLabel(slot) }}</p>
           </div>
         </div>
@@ -98,6 +98,8 @@ import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
 import { useFeedStore } from '../stores/feeds.js'
 import { outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
+import { formatClockTime } from '../utils/clockTime.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
 
 const PUBLIC_TEAM_SELECT = `
   id,
@@ -188,7 +190,7 @@ const availabilityLabel = (slot) => {
 
 const availabilityTime = (slot) => {
   if (slot.all_day || !slot.time) return slot.all_day ? 'All day' : ''
-  return slot.time
+  return formatClockTime(slot.time)
 }
 
 const refreshRanking = async () => {

@@ -9,11 +9,13 @@
       placeholder="Search a rink, field, or city"
       :disabled="disabled"
       :required="required"
+      :aria-invalid="needsChoice ? 'true' : undefined"
       autocomplete="off"
       @input="onInput"
       @focus="onFocus"
       @keydown.escape="closeList"
     />
+    <p v-if="needsChoice" class="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">Choose a place from the list.</p>
     <p v-if="status" class="mt-1 text-xs text-gray-500 dark:text-gray-400">
       {{ status }}
       <button
@@ -42,7 +44,7 @@
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { supabase } from '../config/supabase.js'
 import { useAuthStore } from '../stores/auth.js'
@@ -50,9 +52,10 @@ import { useAuthStore } from '../stores/auth.js'
 const props = defineProps({
   modelValue: { type: String, default: '' },
   disabled: { type: Boolean, default: false },
-  required: { type: Boolean, default: false }
+  required: { type: Boolean, default: false },
+  requirePlace: { type: Boolean, default: false }
 })
-const emit = defineEmits(['update:modelValue', 'place'])
+const emit = defineEmits(['update:modelValue', 'place', 'unavailable'])
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -64,8 +67,17 @@ const open = ref(false)
 const status = ref('')
 const needsSignIn = ref(false)
 const listStyle = ref({})
+const chosenLabel = ref('')
+const placesUnavailable = ref(false)
 let timer = null
 let requestId = 0
+
+const needsChoice = computed(() => (
+  props.requirePlace
+  && String(props.modelValue || '').trim()
+  && chosenLabel.value !== String(props.modelValue || '').trim()
+  && !placesUnavailable.value
+))
 
 const closeList = () => {
   open.value = false
@@ -99,6 +111,7 @@ const onDocumentPointerDown = (event) => {
 const onInput = (event) => {
   const value = event.target.value
   emit('update:modelValue', value)
+  if (value.trim() !== chosenLabel.value) emit('place', { label: value, placeId: null })
   status.value = ''
   needsSignIn.value = false
   clearTimeout(timer)
@@ -152,6 +165,8 @@ const search = async (query) => {
     if (!response.ok) {
       suggestions.value = []
       open.value = false
+      placesUnavailable.value = response.status === 503
+      if (placesUnavailable.value) emit('unavailable')
       status.value = payload.error || 'Place search is unavailable. You can still type a location.'
       return
     }
@@ -161,19 +176,47 @@ const search = async (query) => {
     if (current !== requestId) return
     suggestions.value = []
     open.value = false
+    placesUnavailable.value = true
+    emit('unavailable')
     status.value = 'Place search is unavailable. You can still type a location.'
   }
 }
 
-const choose = (suggestion) => {
+const choose = async (suggestion) => {
   const label = suggestion.label.slice(0, 200)
+  chosenLabel.value = label
   emit('update:modelValue', label)
-  emit('place', { label, placeId: suggestion.placeId || null })
   suggestions.value = []
   open.value = false
   status.value = ''
   needsSignIn.value = false
+  let details = { label, placeId: suggestion.placeId || null, name: suggestion.name || '' }
+  if (suggestion.placeId) {
+    try {
+      const { data } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (token) {
+        const response = await fetch('/api/places', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ placeId: suggestion.placeId })
+        })
+        if (response.ok) details = { ...details, ...(await response.json()) }
+      }
+    } catch {
+      // Keep the chosen label when details cannot load.
+    }
+  }
+  emit('place', details)
 }
+
+onMounted(() => {
+  const initial = String(props.modelValue || '').trim()
+  if (initial) chosenLabel.value = initial
+})
 
 const onViewportChange = () => {
   if (open.value) updateListPosition()

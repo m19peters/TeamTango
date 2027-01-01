@@ -137,6 +137,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/help",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/help/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/rankings/:path*",
       "destination": "/index.html"
     },

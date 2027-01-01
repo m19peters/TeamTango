@@ -34,26 +34,14 @@
           <p v-else class="text-xs text-gray-400">Training ID {{ training.join_code }}</p>
         </div>
 
-        <div
-          ref="tabList"
-          class="flex flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-b border-gray-200 dark:border-slate-700 -mx-1 px-1"
-          data-testid="training-home-tabs"
-          role="tablist"
-        >
-          <button
-            v-for="tab in tabs"
-            :key="tab.id"
-            type="button"
-            role="tab"
-            class="shrink-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
-            :class="homeTab === tab.id ? 'border-primary-600 text-primary-700 dark:text-primary-300' : 'border-transparent text-gray-600 dark:text-gray-300'"
-            :aria-selected="homeTab === tab.id"
-            :data-testid="`training-home-tab-${tab.id}`"
-            @click="homeTab = tab.id"
-          >
-            {{ tab.label }}
-          </button>
-        </div>
+        <HomeTabRow
+          :tabs="tabs"
+          :model-value="homeTab"
+          label="Training home"
+          testid="training-home-tabs"
+          tab-prefix="training-home-tab"
+          @update:model-value="homeTab = $event"
+        />
 
         <TrainingFeed v-if="homeTab === 'feed'" :training-id="training.id" />
 
@@ -177,6 +165,7 @@ import TrainingFeed from '../components/TrainingFeed.vue'
 import TrainingEditorModal from '../components/TrainingEditorModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import FollowerSummaryModal from '../components/FollowerSummaryModal.vue'
+import HomeTabRow from '../components/HomeTabRow.vue'
 import { costLabel, formatTrainingTime, paymentStatusLabel, playerDisplayName, statusLabel } from '../utils/trainingFormat.js'
 import { payLinkFor, startCheckout } from '../services/trainingPayments.js'
 import { leaveForCheckout } from '../utils/checkoutLeave.js'

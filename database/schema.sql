@@ -6856,6 +6856,7 @@ BEGIN
   END IF;
 
   PERFORM public.apply_shared_game_home(matched_id, cal.team_id, cal.home_or_away);
+  PERFORM public.ensure_resolved_team_calendar_rows(cal.opponent_team_id);
   PERFORM public.sync_shared_game_result(matched_id);
   RETURN matched_id;
 END;
