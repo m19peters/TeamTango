@@ -18012,7 +18012,6 @@ BEGIN
   token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   UPDATE public.training_registrations
   SET pay_token = token,
-      amount_cents = COALESCE(amount_cents, ROUND(event_row.cost * 100)::INTEGER),
       updated_at = NOW()
   WHERE id = registration.id
     AND pay_token IS NULL;
@@ -19747,6 +19746,7 @@ BEGIN
           WHEN public.tournament_payments.payment_status = 'unpaid' THEN 0
           ELSE public.tournament_payments.amount_cents
         END,
+        pay_token = COALESCE(public.tournament_payments.pay_token, EXCLUDED.pay_token),
         updated_at = NOW();
     ELSIF deposit_cents >= 50 AND balance_cents >= 50 THEN
       INSERT INTO public.tournament_payments (
@@ -19760,6 +19760,7 @@ BEGIN
           WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
           ELSE public.tournament_payments.amount_cents
         END,
+        pay_token = COALESCE(public.tournament_payments.pay_token, EXCLUDED.pay_token),
         updated_at = NOW();
 
       INSERT INTO public.tournament_payments (
@@ -19773,6 +19774,7 @@ BEGIN
           WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
           ELSE public.tournament_payments.amount_cents
         END,
+        pay_token = COALESCE(public.tournament_payments.pay_token, EXCLUDED.pay_token),
         updated_at = NOW();
     ELSIF deposit_cents >= 50 THEN
       INSERT INTO public.tournament_payments (
@@ -19786,6 +19788,7 @@ BEGIN
           WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
           ELSE public.tournament_payments.amount_cents
         END,
+        pay_token = COALESCE(public.tournament_payments.pay_token, EXCLUDED.pay_token),
         updated_at = NOW();
     ELSE
       INSERT INTO public.tournament_payments (
@@ -19799,6 +19802,7 @@ BEGIN
           WHEN public.tournament_payments.payment_status = 'unpaid' THEN EXCLUDED.amount_cents
           ELSE public.tournament_payments.amount_cents
         END,
+        pay_token = COALESCE(public.tournament_payments.pay_token, EXCLUDED.pay_token),
         updated_at = NOW();
     END IF;
   END LOOP;
@@ -20038,7 +20042,6 @@ BEGIN
   token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   UPDATE public.training_registrations
   SET pay_token = token,
-      amount_cents = COALESCE(amount_cents, cents),
       updated_at = NOW()
   WHERE id = registration.id
     AND pay_token IS NULL;
@@ -20561,5 +20564,85 @@ GRANT EXECUTE ON FUNCTION public.delete_team_payment_item(UUID) TO authenticated
 GRANT EXECUTE ON FUNCTION public.set_team_player_item_amount(UUID, UUID, NUMERIC) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_team_player_pay_offer(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.list_team_player_payments(UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.new_pay_token()
+RETURNS TEXT
+LANGUAGE sql
+VOLATILE
+AS $$
+  SELECT replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+$$;
+
+CREATE OR REPLACE FUNCTION public.assign_training_pay_token_when_due()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  event_cost NUMERIC;
+BEGIN
+  IF NEW.status = 'registered'
+     AND COALESCE(NEW.payment_status, 'unpaid') = 'unpaid'
+     AND NEW.pay_token IS NULL THEN
+    SELECT cost INTO event_cost
+    FROM public.training_events
+    WHERE id = NEW.event_id;
+    IF public.training_registration_amount_cents(NEW, event_cost) >= 50 THEN
+      NEW.pay_token := public.new_pay_token();
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS training_registrations_assign_pay_token ON public.training_registrations;
+CREATE TRIGGER training_registrations_assign_pay_token
+BEFORE INSERT OR UPDATE ON public.training_registrations
+FOR EACH ROW
+EXECUTE FUNCTION public.assign_training_pay_token_when_due();
+
+CREATE OR REPLACE FUNCTION public.assign_training_event_pay_tokens()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  UPDATE public.training_registrations registration
+  SET pay_token = public.new_pay_token()
+  WHERE registration.event_id = NEW.id
+    AND registration.status = 'registered'
+    AND registration.payment_status = 'unpaid'
+    AND registration.pay_token IS NULL
+    AND public.training_registration_amount_cents(registration, NEW.cost) >= 50;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS training_events_assign_pay_tokens ON public.training_events;
+CREATE TRIGGER training_events_assign_pay_tokens
+AFTER INSERT OR UPDATE OF cost ON public.training_events
+FOR EACH ROW
+EXECUTE FUNCTION public.assign_training_event_pay_tokens();
+
+UPDATE public.training_registrations registration
+SET pay_token = public.new_pay_token()
+FROM public.training_events event
+WHERE registration.event_id = event.id
+  AND registration.status = 'registered'
+  AND registration.payment_status = 'unpaid'
+  AND registration.pay_token IS NULL
+  AND public.training_registration_amount_cents(registration, event.cost) >= 50;
+
+UPDATE public.team_player_payments
+SET pay_token = public.new_pay_token()
+WHERE payment_status = 'unpaid'
+  AND pay_token IS NULL
+  AND COALESCE(amount_cents, 0) >= 50;
+
+UPDATE public.tournament_payments
+SET pay_token = public.new_pay_token()
+WHERE payment_status = 'unpaid'
+  AND pay_token IS NULL
+  AND COALESCE(amount_cents, 0) >= 50;
 
 NOTIFY pgrst, 'reload schema';

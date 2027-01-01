@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   accessTokenFrom,
   adminClient,
@@ -13,6 +14,37 @@ import {
   userClient
 } from '../../lib/stripe-lib.js'
 import { formatTrainingEventWhen } from '../../src/utils/trainingFormat.js'
+
+function newPayToken() {
+  return `${randomUUID()}${randomUUID()}`.replaceAll('-', '')
+}
+
+async function assignDueTrainingPayTokens(admin, registrations, eventsById) {
+  for (const registration of registrations) {
+    if (registration.pay_token) continue
+    if (registration.status !== 'registered' || registration.payment_status !== 'unpaid') continue
+    const event = eventsById[registration.event_id]
+    if (registrationAmountCents(registration, event) < 50) continue
+    const token = newPayToken()
+    const { data, error } = await admin
+      .from('training_registrations')
+      .update({ pay_token: token })
+      .eq('id', registration.id)
+      .is('pay_token', null)
+      .select('id, pay_token')
+      .maybeSingle()
+    if (error) throw error
+    if (data?.pay_token) registration.pay_token = data.pay_token
+    else {
+      const { data: current } = await admin
+        .from('training_registrations')
+        .select('pay_token')
+        .eq('id', registration.id)
+        .maybeSingle()
+      registration.pay_token = current?.pay_token || null
+    }
+  }
+}
 
 async function requireTrainingStaff(accessToken, trainingId) {
   const auth = await requireUser(accessToken)
@@ -239,6 +271,7 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   }
 
   const loaded = await loadTrainingPayments(admin, trainingId)
+  await assignDueTrainingPayTokens(admin, loaded.registrations, loaded.eventsById)
   const registrationsById = Object.fromEntries(loaded.registrations.map(row => [row.id, row]))
   const registrationsByIntent = Object.fromEntries(
     loaded.registrations.filter(row => row.stripe_payment_intent_id).map(row => [row.stripe_payment_intent_id, row])
