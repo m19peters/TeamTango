@@ -93,11 +93,15 @@ const assignmentNav = computed(() => {
       }
       return items
     }
-    return [
+    const items = [
       { to: '/home', label: 'Registrations', icon: 'home' },
       { to: '/calendar', label: 'Calendar', icon: 'calendar' },
       { to: '/discovery', label: 'Discover', icon: 'discover' }
     ]
+    if (trainingMembership.isPlayerSide) {
+      items.push({ to: '/training/payments', label: 'Payments', icon: 'payments' })
+    }
+    return items
   }
   if (viewingAsTeamStore.currentKind === 'tournament') {
     const items = [

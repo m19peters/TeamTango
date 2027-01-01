@@ -78,12 +78,12 @@ export function openOwnDashboard() {
   return postJson('/api/stripe/dashboard', {})
 }
 
-export function startCheckout({ registrationId, token }) {
-  return postJson('/api/training-checkout', { registrationId, token })
+export function startCheckout({ registrationId, token, payAll = false, trainingId, playerId }) {
+  return postJson('/api/training-checkout', { registrationId, token, payAll: Boolean(payAll), trainingId, playerId })
 }
 
-export function confirmCheckout({ sessionId, token, registrationId }) {
-  return postJson('/api/training-checkout', { sessionId, token, registrationId })
+export function confirmCheckout({ sessionId, token, registrationId, trainingId }) {
+  return postJson('/api/training-checkout', { sessionId, token, registrationId, trainingId })
 }
 
 export function refundSignup({ eventId, playerId, headOnly = false }) {

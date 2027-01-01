@@ -5,7 +5,9 @@ import {
   getStripe,
   installmentSplit,
   loadTeamCheckoutAccount,
+  paidRowsForIntent,
   readJsonBody,
+  refundConnectedCharge,
   requestOrigin,
   requireUser,
   teamPaymentMetadata,
@@ -179,7 +181,98 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
   return { status: 200, body: { url: session.url } }
 }
 
-export async function confirmTeamCheckout({ accessToken, sessionId, token, paymentId }) {
+export async function createTeamPayAllCheckout({ accessToken, teamId, playerId, origin }) {
+  const stripeState = getStripe()
+  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth.error
+  if (!teamId || !playerId) return { status: 400, body: { error: 'Choose a player.' } }
+
+  const supabase = userClient(accessToken)
+  const { data: linked } = await supabase
+    .from('player_users')
+    .select('player_id')
+    .eq('player_id', playerId)
+    .eq('user_id', auth.user.id)
+    .maybeSingle()
+  if (!linked) return { status: 403, body: { error: 'Only a linked player or guardian can pay that team amount.' } }
+
+  const { data: roster } = await admin
+    .from('team_roster')
+    .select('id')
+    .eq('team_id', teamId)
+    .eq('player_id', playerId)
+    .maybeSingle()
+  if (!roster) {
+    return { status: 400, body: { error: 'A player is charged only after they have a confirmed roster spot.' } }
+  }
+
+  const { data: rows, error } = await admin
+    .from('team_player_payments')
+    .select('id, team_id, player_id, item_id, payment_status, amount_cents, collected_cents, pay_token, plan_status')
+    .eq('team_id', teamId)
+    .eq('player_id', playerId)
+  if (error) throw error
+
+  const included = (rows || []).filter(payment => (
+    payment.payment_status === 'unpaid'
+    && !planIsOpen(payment)
+    && remainingCents(payment) >= 50
+  ))
+  const cents = included.reduce((sum, payment) => sum + remainingCents(payment), 0)
+  if (!included.length || cents < 50) {
+    return { status: 400, body: { error: 'This player has no amount due that can be paid in full.' } }
+  }
+
+  const account = await loadTeamCheckoutAccount(admin, teamId)
+  if (!account?.charges_enabled) {
+    return { status: 409, body: { error: 'Paid checkout stays off until this team director can accept charges.' } }
+  }
+
+  const { data: team } = await admin.from('teams').select('id, name').eq('id', teamId).maybeSingle()
+  const { data: player } = await admin.from('players').select('id, first_name, last_name').eq('id', playerId).maybeSingle()
+  const paymentIds = included.map(payment => payment.id)
+  const metadata = {
+    kind: 'team',
+    pay_all: '1',
+    payment_id: paymentIds[0],
+    payment_ids: paymentIds.join(','),
+    team_id: teamId,
+    player_id: playerId
+  }
+  const session = await stripeState.stripe.checkout.sessions.create({
+    mode: 'payment',
+    line_items: [{
+      quantity: 1,
+      price_data: {
+        currency: 'usd',
+        unit_amount: cents,
+        product_data: {
+          name: `${team?.name || 'Team'} · Pay all in full`,
+          description: `${player?.first_name || ''} ${player?.last_name || ''}`.trim() || 'Roster player'
+        }
+      }
+    }],
+    success_url: `${origin}/payments?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/payments?cancelled=1`,
+    metadata,
+    payment_intent_data: { metadata }
+  }, { stripeAccount: account.stripe_account_id })
+
+  await admin
+    .from('team_player_payments')
+    .update({
+      stripe_checkout_session_id: session.id,
+      updated_at: new Date().toISOString()
+    })
+    .in('id', paymentIds)
+
+  return { status: 200, body: { url: session.url } }
+}
+
+export async function confirmTeamCheckout({ accessToken, sessionId, token, paymentId, teamId }) {
   const stripeState = getStripe()
   if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
@@ -187,6 +280,18 @@ export async function confirmTeamCheckout({ accessToken, sessionId, token, payme
   const auth = await requireUser(accessToken)
   if (auth.error) return auth.error
   if (!sessionId) return { status: 400, body: { error: 'Missing checkout session.' } }
+
+  if (!paymentId && !token) {
+    const resolvedTeamId = teamId
+    if (!resolvedTeamId) return { status: 400, body: { error: 'Choose a team.' } }
+    const account = await loadTeamCheckoutAccount(admin, resolvedTeamId)
+    if (!account) return { status: 409, body: { error: 'This team director has not connected Stripe.' } }
+    const result = await confirmCheckoutSession(stripeState.stripe, admin, {
+      sessionId,
+      accountId: account.stripe_account_id
+    })
+    return { status: 200, body: { paid: Boolean(result.paid) } }
+  }
 
   const loaded = await loadPaymentForPayer(admin, accessToken, auth.user.id, { paymentId, token })
   if (loaded.error) return loaded.error
@@ -197,7 +302,7 @@ export async function confirmTeamCheckout({ accessToken, sessionId, token, payme
     sessionId,
     accountId: account.stripe_account_id
   })
-  if (result.paymentId && result.paymentId !== loaded.payment.id) {
+  if (!result.payAll && result.paymentId && result.paymentId !== loaded.payment.id) {
     return { status: 403, body: { error: 'That payment does not match this team amount.' } }
   }
   return { status: 200, body: { paid: Boolean(result.paid) } }
@@ -227,7 +332,7 @@ export async function refundTeamPayment({ accessToken, paymentId, directorOnly =
 
   const { data: payment } = await admin
     .from('team_player_payments')
-    .select('id, payment_status, stripe_payment_intent_id, team_id, stripe_subscription_id, plan_status')
+    .select('id, payment_status, stripe_payment_intent_id, team_id, stripe_subscription_id, plan_status, amount_cents, collected_cents')
     .eq('id', visible.id)
     .maybeSingle()
 
@@ -255,9 +360,12 @@ export async function refundTeamPayment({ accessToken, paymentId, directorOnly =
 
   let refundId = null
   for (const intentId of intentIds) {
-    const refund = await stripeState.stripe.refunds.create({
-      payment_intent: intentId
-    }, { stripeAccount: account.stripe_account_id })
+    const siblings = await paidRowsForIntent(admin, 'team_player_payments', intentId)
+    const refund = await refundConnectedCharge(stripeState.stripe, account.stripe_account_id, {
+      paymentIntentId: intentId,
+      amountCents: Number(payment.collected_cents || payment.amount_cents) || 0,
+      paidSiblingCount: siblings.length
+    })
     refundId = refund.id
   }
 
@@ -367,15 +475,23 @@ export default async function handler(req, res) {
         accessToken,
         sessionId: body.sessionId,
         token: body.token,
-        paymentId: body.paymentId
-      })
-      : await createTeamCheckout({
-        accessToken,
         paymentId: body.paymentId,
-        token: body.token,
-        origin: requestOrigin(req),
-        installments: Boolean(body.installments)
+        teamId: body.teamId
       })
+      : body.payAll
+        ? await createTeamPayAllCheckout({
+          accessToken,
+          teamId: body.teamId,
+          playerId: body.playerId,
+          origin: requestOrigin(req)
+        })
+        : await createTeamCheckout({
+          accessToken,
+          paymentId: body.paymentId,
+          token: body.token,
+          origin: requestOrigin(req),
+          installments: Boolean(body.installments)
+        })
     res.status(result.status).json(result.body)
   } catch (error) {
     if (wantsTeamRefund(req)) {
