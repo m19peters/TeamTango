@@ -24,6 +24,16 @@
             {{ status.stripeError }}
           </p>
           <button
+            v-if="!status.chargesEnabled"
+            type="button"
+            class="btn btn-secondary text-sm"
+            data-testid="training-stripe-connect"
+            :disabled="connectBusy"
+            @click="openConnectStripe"
+          >
+            {{ connectBusy ? 'Connecting...' : 'Connect Stripe' }}
+          </button>
+          <button
             v-if="status.connected"
             type="button"
             class="btn btn-secondary text-sm"
@@ -41,32 +51,110 @@
         <div
           v-for="row in status.payments"
           :key="row.id"
-          class="card space-y-1"
+          class="card flex items-start justify-between gap-3"
           :data-testid="`training-payment-${row.id}`"
         >
-          <p class="font-medium">{{ row.playerName }}</p>
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
-          <p class="text-sm">{{ formatAmount(row) }} · {{ statusLabel(row.status) }}</p>
-          <p class="text-xs text-gray-500">{{ formatPaidAt(row.paidAt) }}</p>
+          <div class="space-y-1 min-w-0">
+            <p class="font-medium">{{ row.playerName }}</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
+            <p class="text-sm">{{ formatAmount(row) }} · {{ statusLabel(row.status) }}</p>
+            <p class="text-xs text-gray-500" data-testid="training-payment-time">{{ formatPaymentTime(row.paidAt) }}</p>
+          </div>
+          <div
+            v-if="canRefund(row)"
+            class="relative row-menu-root shrink-0"
+            :data-testid="`training-payment-menu-${row.id}`"
+            @click.stop
+          >
+            <button
+              type="button"
+              class="p-1 rounded-full text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+              :aria-label="`Payment actions for ${row.playerName}`"
+              :aria-expanded="openMenuId === row.id"
+              aria-haspopup="menu"
+              :data-testid="`training-payment-menu-button-${row.id}`"
+              @click="toggleMenu(row.id)"
+            >
+              <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+                <circle cx="6" cy="12" r="1.6" />
+                <circle cx="12" cy="12" r="1.6" />
+                <circle cx="18" cy="12" r="1.6" />
+              </svg>
+            </button>
+            <div
+              v-if="openMenuId === row.id"
+              class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+              role="menu"
+              :data-testid="`training-payment-menu-panel-${row.id}`"
+            >
+              <button
+                type="button"
+                class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                role="menuitem"
+                data-testid="training-payment-refund"
+                :disabled="refundBusy"
+                @click="askRefund(row)"
+              >
+                Refund
+              </button>
+            </div>
+          </div>
         </div>
         <p v-if="!status.payments.length" class="card text-sm text-gray-600 dark:text-gray-300" data-testid="training-payments-empty">
           No payments yet.
         </p>
       </div>
     </div>
+
+    <div v-if="refundTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="refundCrumbs"
+          current="Refund"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Refund this payment?</h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ refundTarget.playerName }} · {{ formatAmount(refundTarget) }} will be refunded on the trainer Stripe account.
+        </p>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" :disabled="refundBusy" @click="refundTarget = null">Cancel</button>
+          <button
+            type="button"
+            class="btn flex-1 bg-red-600 text-white"
+            :disabled="refundBusy"
+            data-testid="training-payment-refund-confirm"
+            @click="confirmRefund"
+          >
+            {{ refundBusy ? 'Refunding...' : 'Refund' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <TrainingStripeCountryModal
+      v-if="connectCountryOpen"
+      back-label="Payments"
+      :busy="connectBusy"
+      @close="connectCountryOpen = false"
+      @confirm="connectStripe"
+    />
   </div>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import TrainingStripeCountryModal from '../components/TrainingStripeCountryModal.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
-import { loadTrainerPayments, openTrainerDashboard } from '../services/trainingPayments.js'
+import { loadTrainerPayments, openTrainerDashboard, refundSignup, startConnect } from '../services/trainingPayments.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useTrainingStore } from '../stores/trainings.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
+import { formatPaymentTime } from '../utils/trainingFormat.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -78,13 +166,23 @@ const { assignmentCrumbs } = usePageBreadcrumbs()
 
 const loading = ref(true)
 const dashboardBusy = ref(false)
+const refundBusy = ref(false)
+const connectBusy = ref(false)
+const connectCountryOpen = ref(false)
 const errorMessage = ref('')
+const openMenuId = ref(null)
+const refundTarget = ref(null)
 const status = reactive({
   connected: false,
   chargesEnabled: false,
   stripeError: '',
   payments: []
 })
+
+const refundCrumbs = computed(() => [
+  ...assignmentCrumbs.value,
+  { label: 'Payments', onClick: () => { if (!refundBusy.value) refundTarget.value = null } }
+])
 
 const formatAmount = (row) => {
   const amount = Number(row.amountCents || 0) / 100
@@ -98,11 +196,25 @@ const formatAmount = (row) => {
 
 const statusLabel = (value) => (value === 'refunded' ? 'Refunded' : 'Paid')
 
-const formatPaidAt = (value) => {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString()
+const canRefund = (row) => (
+  membership.isHeadTrainer
+  && row?.status === 'paid'
+  && row?.eventId
+  && row?.playerId
+)
+
+const toggleMenu = (rowId) => {
+  openMenuId.value = openMenuId.value === rowId ? null : rowId
+}
+
+const onDocumentClick = (event) => {
+  if (event.target.closest?.('.row-menu-root')) return
+  openMenuId.value = null
+}
+
+const askRefund = (row) => {
+  openMenuId.value = null
+  refundTarget.value = row
 }
 
 const ensureTraining = async () => {
@@ -142,6 +254,44 @@ const reload = async () => {
   }
 }
 
+const confirmRefund = async () => {
+  const row = refundTarget.value
+  if (!row?.eventId || !row?.playerId) return
+  refundBusy.value = true
+  try {
+    const result = await refundSignup({ eventId: row.eventId, playerId: row.playerId, headOnly: true })
+    if (!result.refunded) {
+      notificationStore.error('Could Not Refund', 'This payment could not be refunded.')
+      return
+    }
+    notificationStore.success('Refunded', `${row.playerName} was refunded.`)
+    refundTarget.value = null
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Refund', error.message)
+  } finally {
+    refundBusy.value = false
+  }
+}
+
+const openConnectStripe = () => {
+  connectCountryOpen.value = true
+}
+
+const connectStripe = async (country) => {
+  const trainingId = viewingAsTeamStore.selectedTrainingId
+  if (!trainingId) return
+  connectBusy.value = true
+  try {
+    const result = await startConnect(trainingId, country)
+    if (result.url) window.location.assign(result.url)
+  } catch (error) {
+    notificationStore.error('Could Not Connect Stripe', error.message)
+  } finally {
+    connectBusy.value = false
+  }
+}
+
 const openDashboard = async () => {
   const trainingId = viewingAsTeamStore.selectedTrainingId
   if (!trainingId) return
@@ -156,7 +306,13 @@ const openDashboard = async () => {
   }
 }
 
-onMounted(reload)
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+  reload()
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick)
+})
 watch(() => viewingAsTeamStore.selectedTrainingId, (id) => {
   if (id) reload()
 })

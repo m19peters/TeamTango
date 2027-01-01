@@ -8,7 +8,7 @@ import {
   userClient
 } from './stripe-lib.js'
 
-export async function refundTrainingPayment({ accessToken, eventId, playerId }) {
+export async function refundTrainingPayment({ accessToken, eventId, playerId, headOnly = false }) {
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
   const auth = await requireUser(accessToken)
@@ -23,6 +23,13 @@ export async function refundTrainingPayment({ accessToken, eventId, playerId }) 
     .eq('player_id', playerId)
     .maybeSingle()
   if (!visible) return { status: 403, body: { error: 'You cannot cancel that signup.' } }
+
+  if (headOnly) {
+    const { data: isHead, error: headError } = await supabase.rpc('is_training_head', { training_uuid: visible.training_id })
+    if (headError || !isHead) {
+      return { status: 403, body: { error: 'Only the head trainer can refund.' } }
+    }
+  }
 
   const { data: registration } = await admin
     .from('training_registrations')
@@ -66,7 +73,8 @@ export default async function handler(req, res) {
     const result = await refundTrainingPayment({
       accessToken: accessTokenFrom(req),
       eventId: body.eventId,
-      playerId: body.playerId
+      playerId: body.playerId,
+      headOnly: Boolean(body.headOnly)
     })
     res.status(result.status).json(result.body)
   } catch (error) {

@@ -138,6 +138,8 @@ function storedPaymentRow(registration, playersById, eventsById) {
     currency: 'usd',
     status: registration.payment_status,
     paidAt: registration.updated_at || registration.created_at,
+    eventId: registration.event_id || null,
+    playerId: registration.player_id || null,
     source: 'signup'
   }
 }
@@ -250,6 +252,8 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
           currency: intent.currency || 'usd',
           status,
           paidAt: stripePaidAt(intent, status),
+          eventId: registration?.event_id || intent.metadata?.event_id || null,
+          playerId: registration?.player_id || intent.metadata?.player_id || null,
           source: 'stripe'
         })
       }

@@ -11,27 +11,8 @@
               <p class="text-sm text-gray-600 dark:text-gray-300">Your role: {{ roleLabel }}</p>
             </div>
             <div class="flex flex-col items-end gap-2">
-            <button v-if="membership.isHeadTrainer" type="button" class="btn btn-secondary text-sm" data-testid="edit-training" @click="editOpen = true">Edit</button>
-            <button
-              v-if="membership.isHeadTrainer"
-              type="button"
-              class="btn btn-secondary text-sm"
-              data-testid="training-payments-open"
-              @click="router.push('/training/payments')"
-            >
-              Payments
-            </button>
-            <button
-              v-if="membership.isHeadTrainer"
-              type="button"
-              class="btn btn-secondary text-sm"
-              data-testid="training-stripe-connect"
-              :disabled="connectBusy"
-              @click="openConnectStripe"
-            >
-              {{ connectLabel }}
-            </button>
-          </div>
+              <button v-if="membership.isHeadTrainer" type="button" class="btn btn-secondary text-sm" data-testid="edit-training" @click="editOpen = true">Edit</button>
+            </div>
           </div>
           <button type="button" class="text-sm text-primary-700 dark:text-primary-300" data-testid="training-profile-toggle" @click="detailsOpen = !detailsOpen">
             {{ detailsOpen ? 'See less' : 'See all' }}
@@ -164,13 +145,6 @@
     </div>
 
     <TrainingEditorModal v-if="editOpen && training" :training="training" :back-label="training.name" @close="editOpen = false" @saved="reload" />
-    <TrainingStripeCountryModal
-      v-if="connectCountryOpen && training"
-      :back-label="training.name"
-      :busy="connectBusy"
-      @close="connectCountryOpen = false"
-      @confirm="connectStripe"
-    />
     <FollowerSummaryModal
       v-if="selectedFollower"
       :user-id="selectedFollower.user_id"
@@ -197,11 +171,10 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import FollowCount from '../components/FollowCount.vue'
 import TrainingFeed from '../components/TrainingFeed.vue'
 import TrainingEditorModal from '../components/TrainingEditorModal.vue'
-import TrainingStripeCountryModal from '../components/TrainingStripeCountryModal.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import FollowerSummaryModal from '../components/FollowerSummaryModal.vue'
 import { costLabel, formatTrainingTime, paymentStatusLabel, playerDisplayName, statusLabel } from '../utils/trainingFormat.js'
-import { loadCheckoutStatus, payLinkFor, refreshConnect, startCheckout, startConnect } from '../services/trainingPayments.js'
+import { payLinkFor, startCheckout } from '../services/trainingPayments.js'
 import { useNotificationStore } from '../stores/notifications.js'
 
 const router = useRouter()
@@ -222,16 +195,7 @@ const selectedFollower = ref(null)
 const staffInvite = reactive({ email: '', role: 'trainer' })
 const staffInviteLink = ref('')
 const tabList = ref(null)
-const checkoutReady = ref(false)
-const connectBusy = ref(false)
-const connectCountryOpen = ref(false)
-const stripeConfigured = ref(true)
 const staffPayLink = ref('')
-const connectLabel = computed(() => {
-  if (!stripeConfigured.value) return 'Stripe not configured'
-  if (checkoutReady.value) return 'Stripe connected'
-  return 'Connect Stripe'
-})
 
 const training = computed(() => viewingAsTeamStore.selectedTraining)
 const roleLabel = computed(() => {
@@ -306,39 +270,6 @@ const copyPayLink = async () => {
   }
 }
 
-const openConnectStripe = async () => {
-  if (!training.value?.id) return
-  if (checkoutReady.value) {
-    connectBusy.value = true
-    try {
-      const status = await refreshConnect(training.value.id)
-      checkoutReady.value = Boolean(status.chargesEnabled)
-      stripeConfigured.value = status.configured !== false
-    } catch (error) {
-      stripeConfigured.value = error.status !== 503
-      notificationStore.error('Could Not Connect Stripe', error.message)
-    } finally {
-      connectBusy.value = false
-    }
-    return
-  }
-  connectCountryOpen.value = true
-}
-
-const connectStripe = async (country) => {
-  if (!training.value?.id) return
-  connectBusy.value = true
-  try {
-    const result = await startConnect(training.value.id, country)
-    if (result.url) window.location.assign(result.url)
-  } catch (error) {
-    stripeConfigured.value = error.status !== 503
-    notificationStore.error('Could Not Connect Stripe', error.message)
-  } finally {
-    connectBusy.value = false
-  }
-}
-
 const registerFromWaitlist = async (row) => {
   const result = await manage.staffRegister(row.event_id, row.player_id)
   if (!result.error) {
@@ -384,17 +315,6 @@ const reload = async () => {
       followStore.loadFollowCounts('training', [training.value.id]),
       loadFollowers()
     ])
-    const status = await loadCheckoutStatus(training.value.id)
-    checkoutReady.value = status.chargesEnabled
-    if (membership.isHeadTrainer) {
-      try {
-        const refreshed = await refreshConnect(training.value.id)
-        checkoutReady.value = Boolean(refreshed.chargesEnabled)
-        stripeConfigured.value = refreshed.configured !== false
-      } catch (error) {
-        if (error.status === 503) stripeConfigured.value = false
-      }
-    }
   }
 }
 
