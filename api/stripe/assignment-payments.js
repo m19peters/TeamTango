@@ -91,6 +91,11 @@ export async function loadTeamPaymentStatus({ accessToken, teamId }) {
     paidAt: row.payment_status === 'paid' || row.payment_status === 'refunded' ? (row.updated_at || null) : null,
     payToken: row.pay_token,
     onRoster: Boolean(row.on_roster),
+    installmentCount: row.installment_count == null ? null : Number(row.installment_count),
+    installmentsPaid: Number(row.installments_paid) || 0,
+    installmentAmountCents: row.installment_amount_cents == null ? null : Number(row.installment_amount_cents),
+    collectedCents: Number(row.collected_cents) || 0,
+    planStatus: row.plan_status || null,
     source: 'item'
   }))
 
@@ -105,10 +110,12 @@ export async function loadTeamPaymentStatus({ accessToken, teamId }) {
       canManageSetup: Boolean(director),
       canRefund: Boolean(director),
       canManageItems: Boolean(director),
+      canCancelPlan: Boolean(director),
       items: (itemRows || []).map(item => ({
         id: item.id,
         name: item.name,
-        usualAmount: item.usual_amount
+        usualAmount: item.usual_amount,
+        installmentCount: item.installment_count == null ? null : Number(item.installment_count)
       })),
       payments
     }

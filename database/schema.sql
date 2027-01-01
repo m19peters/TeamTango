@@ -18875,6 +18875,8 @@ AS $$
     );
 $$;
 
+DROP FUNCTION IF EXISTS public.get_team_player_pay_offer(TEXT);
+
 CREATE OR REPLACE FUNCTION public.get_team_player_pay_offer(p_token TEXT)
 RETURNS TABLE (
   payment_id UUID,
@@ -19359,6 +19361,8 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+DROP FUNCTION IF EXISTS public.list_team_payment_items(UUID);
 
 CREATE OR REPLACE FUNCTION public.list_team_payment_items(p_team_id UUID)
 RETURNS TABLE (
@@ -20148,5 +20152,414 @@ GRANT EXECUTE ON FUNCTION public.ensure_team_player_pay_token(UUID) TO authentic
 GRANT EXECUTE ON FUNCTION public.ensure_training_pay_token(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_training_pay_offer(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_tournament_pay_offer(TEXT) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- Team payment item installments
+-- A director can offer a named item as a set number of monthly payments.
+-- The usual monthly amount is the usual amount divided by that count. A
+-- player's monthly amount uses that player's amount due. A free player has
+-- nothing to pay and no plan. Safe to re-run.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE public.team_payment_items
+  ADD COLUMN IF NOT EXISTS installment_count INTEGER;
+
+ALTER TABLE public.team_payment_items
+  DROP CONSTRAINT IF EXISTS team_payment_items_installment_count_check;
+ALTER TABLE public.team_payment_items
+  ADD CONSTRAINT team_payment_items_installment_count_check
+  CHECK (installment_count IS NULL OR (installment_count >= 2 AND installment_count <= 24));
+
+ALTER TABLE public.team_player_payments
+  ADD COLUMN IF NOT EXISTS installment_count INTEGER,
+  ADD COLUMN IF NOT EXISTS installments_paid INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS installment_amount_cents INTEGER,
+  ADD COLUMN IF NOT EXISTS collected_cents INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS plan_status TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT,
+  ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+
+ALTER TABLE public.team_player_payments
+  DROP CONSTRAINT IF EXISTS team_player_payments_plan_status_check;
+ALTER TABLE public.team_player_payments
+  ADD CONSTRAINT team_player_payments_plan_status_check
+  CHECK (plan_status IS NULL OR plan_status IN ('active', 'past_due', 'cancelled', 'complete'));
+
+CREATE TABLE IF NOT EXISTS public.team_player_installment_charges (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  payment_id UUID REFERENCES public.team_player_payments(id) ON DELETE CASCADE NOT NULL,
+  stripe_invoice_id TEXT NOT NULL,
+  stripe_payment_intent_id TEXT,
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (stripe_invoice_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_team_player_installment_charges_payment
+  ON public.team_player_installment_charges (payment_id);
+CREATE INDEX IF NOT EXISTS idx_team_player_payments_subscription
+  ON public.team_player_payments (stripe_subscription_id)
+  WHERE stripe_subscription_id IS NOT NULL;
+
+ALTER TABLE public.team_player_installment_charges ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Team payment viewers can see installment charges" ON public.team_player_installment_charges;
+CREATE POLICY "Team payment viewers can see installment charges" ON public.team_player_installment_charges
+  FOR SELECT TO authenticated USING (
+    EXISTS (
+      SELECT 1 FROM public.team_player_payments payment
+      WHERE payment.id = payment_id
+        AND (
+          public.is_team_staff(payment.team_id)
+          OR public.can_pay_team_player(payment.team_id, payment.player_id)
+        )
+    )
+  );
+GRANT SELECT ON public.team_player_installment_charges TO authenticated;
+
+DROP FUNCTION IF EXISTS public.list_team_payment_items(UUID);
+
+CREATE OR REPLACE FUNCTION public.list_team_payment_items(p_team_id UUID)
+RETURNS TABLE (
+  id UUID,
+  team_id UUID,
+  name TEXT,
+  usual_amount NUMERIC,
+  installment_count INTEGER
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view payments.';
+  END IF;
+  IF NOT public.can_view_team_dues(p_team_id) THEN
+    RAISE EXCEPTION 'You cannot view those payments.';
+  END IF;
+  RETURN QUERY
+  SELECT item.id, item.team_id, item.name, item.usual_amount, item.installment_count
+  FROM public.team_payment_items item
+  WHERE item.team_id = p_team_id
+  ORDER BY item.created_at, item.name;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.save_team_payment_item(UUID, UUID, TEXT, NUMERIC);
+DROP FUNCTION IF EXISTS public.save_team_payment_item(UUID, UUID, TEXT, NUMERIC, INTEGER);
+
+CREATE OR REPLACE FUNCTION public.save_team_payment_item(
+  p_team_id UUID,
+  p_item_id UUID,
+  p_name TEXT,
+  p_usual_amount NUMERIC,
+  p_installment_count INTEGER DEFAULT NULL
+)
+RETURNS public.team_payment_items
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  saved public.team_payment_items%ROWTYPE;
+  item_name TEXT := btrim(COALESCE(p_name, ''));
+  next_amount NUMERIC;
+  next_count INTEGER;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team payments.';
+  END IF;
+  IF NOT public.is_team_director(p_team_id) THEN
+    RAISE EXCEPTION 'Only a team director can change payment items.';
+  END IF;
+  IF item_name = '' THEN
+    RAISE EXCEPTION 'Enter a payment name.';
+  END IF;
+  next_amount := CASE WHEN p_usual_amount IS NULL OR p_usual_amount < 0 THEN 0 ELSE ROUND(p_usual_amount, 2) END;
+  next_count := CASE
+    WHEN p_installment_count IS NULL OR p_installment_count < 2 THEN NULL
+    ELSE p_installment_count
+  END;
+  IF next_count IS NOT NULL AND next_count > 24 THEN
+    RAISE EXCEPTION 'Choose 24 monthly payments or fewer.';
+  END IF;
+  IF next_count IS NOT NULL AND next_amount <= 0 THEN
+    next_count := NULL;
+  END IF;
+
+  IF p_item_id IS NULL THEN
+    INSERT INTO public.team_payment_items (team_id, name, usual_amount, installment_count)
+    VALUES (p_team_id, item_name, next_amount, next_count)
+    RETURNING * INTO saved;
+  ELSE
+    UPDATE public.team_payment_items
+    SET name = item_name,
+        usual_amount = next_amount,
+        installment_count = next_count,
+        updated_at = NOW()
+    WHERE id = p_item_id AND team_id = p_team_id
+    RETURNING * INTO saved;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Payment item not found.';
+    END IF;
+  END IF;
+
+  PERFORM public.sync_team_player_payments(p_team_id);
+  RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_team_payment_item(p_item_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  item_row public.team_payment_items%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team payments.';
+  END IF;
+  SELECT * INTO item_row FROM public.team_payment_items WHERE id = p_item_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment item not found.';
+  END IF;
+  IF NOT public.is_team_director(item_row.team_id) THEN
+    RAISE EXCEPTION 'Only a team director can change payment items.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.team_player_payments
+    WHERE item_id = p_item_id AND payment_status = 'paid'
+  ) THEN
+    RAISE EXCEPTION 'Refund paid amounts before removing this item.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.team_player_payments
+    WHERE item_id = p_item_id
+      AND plan_status IN ('active', 'past_due')
+  ) THEN
+    RAISE EXCEPTION 'Cancel remaining installments before removing this item.';
+  END IF;
+  DELETE FROM public.team_payment_items WHERE id = p_item_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.set_team_player_item_amount(
+  p_item_id UUID,
+  p_player_id UUID,
+  p_amount NUMERIC
+)
+RETURNS public.team_player_payments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  item_row public.team_payment_items%ROWTYPE;
+  saved public.team_player_payments%ROWTYPE;
+  next_amount NUMERIC;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to set team payments.';
+  END IF;
+  SELECT * INTO item_row FROM public.team_payment_items WHERE id = p_item_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payment item not found.';
+  END IF;
+  IF NOT public.is_team_director(item_row.team_id) THEN
+    RAISE EXCEPTION 'Only a team director can change a player amount.';
+  END IF;
+  PERFORM public.sync_team_player_payments(item_row.team_id);
+  SELECT * INTO saved
+  FROM public.team_player_payments
+  WHERE item_id = p_item_id AND player_id = p_player_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'That player is not on this payment.';
+  END IF;
+  IF saved.payment_status = 'paid' THEN
+    RAISE EXCEPTION 'A paid amount cannot be changed.';
+  END IF;
+  IF saved.plan_status IN ('active', 'past_due') THEN
+    RAISE EXCEPTION 'Cancel remaining installments before changing this amount.';
+  END IF;
+  next_amount := CASE WHEN p_amount IS NULL THEN NULL WHEN p_amount < 0 THEN 0 ELSE ROUND(p_amount, 2) END;
+  UPDATE public.team_player_payments
+  SET amount_override = next_amount,
+      amount_cents = CASE
+        WHEN next_amount IS NULL THEN public.payment_amount_cents(item_row.usual_amount)
+        ELSE public.payment_amount_cents(next_amount)
+      END,
+      payment_status = 'unpaid',
+      updated_at = NOW()
+  WHERE id = saved.id
+  RETURNING * INTO saved;
+  RETURN saved;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.get_team_player_pay_offer(TEXT);
+
+CREATE OR REPLACE FUNCTION public.get_team_player_pay_offer(p_token TEXT)
+RETURNS TABLE (
+  payment_id UUID,
+  team_id UUID,
+  player_id UUID,
+  item_id UUID,
+  team_name TEXT,
+  player_name TEXT,
+  item_name TEXT,
+  amount_due NUMERIC,
+  amount_cents INTEGER,
+  payment_status TEXT,
+  on_roster BOOLEAN,
+  checkout_ready BOOLEAN,
+  installment_count INTEGER,
+  installments_paid INTEGER,
+  installment_amount_cents INTEGER,
+  collected_cents INTEGER,
+  plan_status TEXT
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  payment public.team_player_payments%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to pay.';
+  END IF;
+  SELECT * INTO payment
+  FROM public.team_player_payments
+  WHERE pay_token = btrim(COALESCE(p_token, ''));
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pay link not found.';
+  END IF;
+  IF NOT public.can_pay_team_player(payment.team_id, payment.player_id) THEN
+    RAISE EXCEPTION 'You cannot open that pay link.';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.team_id,
+    payment.player_id,
+    payment.item_id,
+    team.name::TEXT,
+    btrim(COALESCE(player.first_name, '') || ' ' || COALESCE(player.last_name, '')),
+    item.name,
+    COALESCE(payment.amount_override, item.usual_amount),
+    COALESCE(payment.amount_cents, 0),
+    payment.payment_status,
+    EXISTS (
+      SELECT 1 FROM public.team_roster roster
+      WHERE roster.team_id = payment.team_id AND roster.player_id = payment.player_id
+    ),
+    COALESCE(account.charges_enabled, FALSE),
+    COALESCE(payment.installment_count, item.installment_count),
+    COALESCE(payment.installments_paid, 0),
+    payment.installment_amount_cents,
+    COALESCE(payment.collected_cents, 0),
+    payment.plan_status
+  FROM public.teams team
+  JOIN public.players player ON player.id = payment.player_id
+  JOIN public.team_payment_items item ON item.id = payment.item_id
+  LEFT JOIN LATERAL public.team_connected_stripe_account(payment.team_id) account ON TRUE
+  WHERE team.id = payment.team_id;
+END;
+$$;
+
+DROP FUNCTION IF EXISTS public.list_team_player_payments(UUID);
+
+CREATE OR REPLACE FUNCTION public.list_team_player_payments(p_team_id UUID)
+RETURNS TABLE (
+  id UUID,
+  team_id UUID,
+  player_id UUID,
+  item_id UUID,
+  item_name TEXT,
+  usual_amount NUMERIC,
+  amount_override NUMERIC,
+  payment_status TEXT,
+  amount_cents INTEGER,
+  amount_due NUMERIC,
+  pay_token TEXT,
+  player_first_name TEXT,
+  player_last_name TEXT,
+  on_roster BOOLEAN,
+  updated_at TIMESTAMPTZ,
+  installment_count INTEGER,
+  installments_paid INTEGER,
+  installment_amount_cents INTEGER,
+  collected_cents INTEGER,
+  plan_status TEXT
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to view payments.';
+  END IF;
+  IF NOT public.can_view_team_dues(p_team_id) THEN
+    RAISE EXCEPTION 'You cannot view those payments.';
+  END IF;
+  PERFORM public.sync_team_player_payments(p_team_id);
+  RETURN QUERY
+  SELECT
+    payment.id,
+    payment.team_id,
+    payment.player_id,
+    payment.item_id,
+    item.name,
+    item.usual_amount,
+    payment.amount_override,
+    payment.payment_status,
+    payment.amount_cents,
+    COALESCE(payment.amount_override, item.usual_amount),
+    CASE WHEN public.can_pay_team_player(payment.team_id, payment.player_id) THEN payment.pay_token ELSE NULL END,
+    player.first_name::TEXT,
+    player.last_name::TEXT,
+    EXISTS (
+      SELECT 1 FROM public.team_roster roster
+      WHERE roster.team_id = payment.team_id AND roster.player_id = payment.player_id
+    ),
+    payment.updated_at,
+    COALESCE(payment.installment_count, item.installment_count),
+    COALESCE(payment.installments_paid, 0),
+    payment.installment_amount_cents,
+    COALESCE(payment.collected_cents, 0),
+    payment.plan_status
+  FROM public.team_player_payments payment
+  JOIN public.team_payment_items item ON item.id = payment.item_id
+  JOIN public.players player ON player.id = payment.player_id
+  WHERE payment.team_id = p_team_id
+    AND (
+      public.is_team_staff(p_team_id)
+      OR public.can_pay_team_player(payment.team_id, payment.player_id)
+    )
+  ORDER BY item.created_at, player.last_name, player.first_name;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_team_payment_items(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.save_team_payment_item(UUID, UUID, TEXT, NUMERIC, INTEGER) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_team_payment_item(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.set_team_player_item_amount(UUID, UUID, NUMERIC) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_team_player_pay_offer(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_team_player_payments(UUID) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.list_team_payment_items(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.save_team_payment_item(UUID, UUID, TEXT, NUMERIC, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_team_payment_item(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_team_player_item_amount(UUID, UUID, NUMERIC) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_team_player_pay_offer(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_team_player_payments(UUID) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';

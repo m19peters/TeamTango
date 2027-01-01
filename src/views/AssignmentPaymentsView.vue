@@ -22,8 +22,13 @@
                   Usual amount
                   <input v-model="itemDrafts[item.id].usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`team-item-amount-${item.id}`" />
                 </label>
+                <label class="text-sm">
+                  Monthly payments
+                  <input v-model="itemDrafts[item.id].installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" :data-testid="`team-item-installments-${item.id}`" />
+                </label>
                 <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-save-${item.id}`" @click="saveItem(item.id)">Save item</button>
                 <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-remove-${item.id}`" @click="removeItem(item.id)">Remove</button>
+                <p v-if="itemPlanLabel(item)" class="w-full text-xs text-gray-600 dark:text-gray-300" :data-testid="`team-item-plan-${item.id}`">{{ itemPlanLabel(item) }}</p>
               </div>
               <div class="flex flex-wrap items-end gap-2">
                 <label class="text-sm">
@@ -34,11 +39,18 @@
                   Usual amount
                   <input v-model="newItem.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-new-amount" />
                 </label>
+                <label class="text-sm">
+                  Monthly payments
+                  <input v-model="newItem.installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" data-testid="team-item-new-installments" />
+                </label>
                 <button type="button" class="btn btn-primary text-xs" data-testid="team-item-add" @click="addItem">Add item</button>
               </div>
             </div>
             <ul v-else class="text-sm space-y-1" data-testid="team-payment-items-view">
-              <li v-for="item in status.items" :key="item.id">{{ item.name }}: {{ formatDue(item.usualAmount) }} usual</li>
+              <li v-for="item in status.items" :key="item.id">
+                {{ item.name }}: {{ formatDue(item.usualAmount) }} usual
+                <span v-if="itemPlanLabel(item)"> · {{ itemPlanLabel(item) }}</span>
+              </li>
             </ul>
           </template>
           <template v-else>
@@ -114,6 +126,7 @@
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
             <p class="text-sm">{{ formatDueCents(row.amountCents) }} · {{ statusLabel(row.status) }}</p>
             <p v-if="row.amountOverride != null" class="text-xs text-gray-500">Usual amount: {{ formatDue(row.usualAmount) }}</p>
+            <p v-if="kind === 'team' && playerPlanLabel(row)" class="text-xs text-gray-600 dark:text-gray-300" :data-testid="`team-player-plan-${row.id}`">{{ playerPlanLabel(row) }}</p>
             <p v-if="kind === 'team' && row.onRoster === false" class="text-xs text-gray-500">No longer on the roster</p>
             <div v-if="kind === 'team' && status.canManageItems && row.status === 'unpaid'" class="flex flex-wrap items-end gap-2 pt-1">
               <label class="text-sm">
@@ -144,7 +157,34 @@
                 :disabled="payingId === row.id"
                 @click="pay(row)"
               >
-                {{ payingId === row.id ? 'Opening checkout...' : 'Pay' }}
+                {{ payingId === row.id ? 'Opening checkout...' : (kind === 'team' ? 'Pay in full' : 'Pay') }}
+              </button>
+              <button
+                v-if="canStartPlan(row)"
+                type="button"
+                class="btn btn-secondary text-xs"
+                :data-testid="`assignment-payment-plan-${row.id}`"
+                :disabled="payingId === row.id"
+                @click="pay(row, true)"
+              >
+                {{ payingId === row.id ? 'Opening checkout...' : `Start ${row.installmentCount} monthly payments` }}
+              </button>
+              <p
+                v-else-if="showPlanOffer(row)"
+                class="text-xs text-gray-600 dark:text-gray-300"
+                :data-testid="`assignment-payment-plan-offer-${row.id}`"
+              >
+                Pay in full {{ formatDueCents(remainingCents(row)) }}, or {{ row.installmentCount }} monthly payments of {{ formatDueCents(playerMonthlyCents(row)) }}.
+              </p>
+              <button
+                v-if="canCancelPlan(row)"
+                type="button"
+                class="btn btn-secondary text-xs"
+                :data-testid="`assignment-payment-cancel-plan-${row.id}`"
+                :disabled="cancelBusy"
+                @click="cancelPlan(row)"
+              >
+                {{ cancelBusy ? 'Cancelling...' : 'Cancel remaining installments' }}
               </button>
               <button
                 v-if="canCopyLink(row)"
@@ -234,6 +274,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { openOwnDashboard } from '../services/trainingPayments.js'
 import {
+  cancelTeamInstallments,
   formatCents,
   formatMoney,
   loadTeamCheckoutStatus,
@@ -246,6 +287,7 @@ import {
   deleteTeamPaymentItem,
   setTeamPlayerItemAmount,
   setTournamentTeamAmounts,
+  monthlyAmount,
   startTeamCheckout,
   startTournamentCheckout,
   teamPayLinkFor,
@@ -268,6 +310,7 @@ const loading = ref(true)
 const dashboardBusy = ref(false)
 const refundBusy = ref(false)
 const payingId = ref('')
+const cancelBusy = ref(false)
 const errorMessage = ref('')
 const openMenuId = ref(null)
 const refundTarget = ref(null)
@@ -280,6 +323,7 @@ const status = reactive({
   canManageSetup: false,
   canRefund: false,
   canManageItems: false,
+  canCancelPlan: false,
   depositAmount: null,
   fullAmount: null,
   balanceDueDate: null,
@@ -287,7 +331,7 @@ const status = reactive({
   teamAmounts: [],
   payments: []
 })
-const newItem = reactive({ name: '', usualAmount: '' })
+const newItem = reactive({ name: '', usualAmount: '', installmentCount: '' })
 const itemDrafts = reactive({})
 const playerAmounts = reactive({})
 const teamAmountDrafts = reactive({})
@@ -319,12 +363,66 @@ const statusLabel = (value) => {
 }
 
 const canRefund = (row) => status.canRefund && row?.status === 'paid'
+const remainingCents = (row) => Math.max((Number(row?.amountCents) || 0) - (Number(row?.collectedCents) || 0), 0)
+const planOpen = (row) => row?.planStatus === 'active' || row?.planStatus === 'past_due'
+const familyPayer = computed(() => kind.value === 'team' && !staffViewer.value)
 const canPay = (row) => (
   row?.status === 'unpaid'
-  && Number(row.amountCents) >= 50
+  && remainingCents(row) >= 50
   && (kind.value !== 'team' || row.onRoster !== false)
+  && (kind.value !== 'team' || !planOpen(row))
   && status.chargesEnabled
 )
+const playerMonthlyCents = (row) => {
+  if (row?.installmentAmountCents) return Number(row.installmentAmountCents)
+  const monthly = monthlyAmount(Number(row?.amountCents || 0) / 100, row?.installmentCount)
+  return monthly == null ? 0 : Math.round(monthly * 100)
+}
+const canStartPlan = (row) => (
+  familyPayer.value
+  && row?.status === 'unpaid'
+  && row?.onRoster !== false
+  && !planOpen(row)
+  && Number(row?.collectedCents || 0) === 0
+  && Number(row?.installmentCount) >= 2
+  && playerMonthlyCents(row) >= 50
+  && remainingCents(row) >= 50
+  && status.chargesEnabled
+)
+const showPlanOffer = (row) => (
+  familyPayer.value
+  && row?.status === 'unpaid'
+  && row?.onRoster !== false
+  && !planOpen(row)
+  && Number(row?.installmentCount) >= 2
+  && remainingCents(row) >= 50
+  && playerMonthlyCents(row) >= 50
+  && !status.chargesEnabled
+)
+const canCancelPlan = (row) => status.canCancelPlan && planOpen(row)
+const itemPlanLabel = (item) => {
+  const monthly = monthlyAmount(item?.usualAmount, item?.installmentCount)
+  if (monthly == null) return ''
+  return `${item.installmentCount} monthly payments of ${formatDue(monthly)}`
+}
+const playerPlanLabel = (row) => {
+  if (row?.status === 'paid' && row?.planStatus === 'complete') {
+    return `Paid in ${row.installmentCount} monthly payments`
+  }
+  if (planOpen(row)) {
+    const monthly = formatDueCents(playerMonthlyCents(row))
+    const progress = `${row.installmentsPaid || 0} of ${row.installmentCount} paid · ${monthly} a month`
+    if (row.planStatus === 'past_due') return `${progress} · Installment unpaid`
+    return `${progress} · Plan active`
+  }
+  if (row?.planStatus === 'cancelled' && Number(row.collectedCents) > 0) {
+    return `Plan cancelled · ${formatDueCents(row.collectedCents)} paid · ${formatDueCents(remainingCents(row))} remaining`
+  }
+  if (Number(row?.amountCents) < 50) return ''
+  const monthly = monthlyAmount(Number(row?.amountCents || 0) / 100, row?.installmentCount)
+  if (monthly == null) return ''
+  return `${row.installmentCount} monthly payments of ${formatDue(monthly)}`
+}
 const canCopyLink = (row) => canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
 const payLink = (row) => links[row.id] || ''
 
@@ -338,7 +436,11 @@ const formatDueCents = (cents) => formatDue(Number(cents || 0) / 100)
 
 const syncDrafts = () => {
   for (const item of status.items) {
-    itemDrafts[item.id] = { name: item.name, usualAmount: item.usualAmount == null ? '' : String(item.usualAmount) }
+    itemDrafts[item.id] = {
+      name: item.name,
+      usualAmount: item.usualAmount == null ? '' : String(item.usualAmount),
+      installmentCount: item.installmentCount == null ? '' : String(item.installmentCount)
+    }
   }
   for (const row of status.payments) {
     playerAmounts[row.id] = row.amountDue == null ? '' : String(row.amountDue)
@@ -354,9 +456,10 @@ const syncDrafts = () => {
 
 const addItem = async () => {
   try {
-    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { name: newItem.name, usualAmount: newItem.usualAmount })
+    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { name: newItem.name, usualAmount: newItem.usualAmount, installmentCount: newItem.installmentCount })
     newItem.name = ''
     newItem.usualAmount = ''
+    newItem.installmentCount = ''
     await reload()
   } catch (error) {
     notificationStore.error('Could Not Add Item', error.message)
@@ -366,7 +469,7 @@ const addItem = async () => {
 const saveItem = async (itemId) => {
   try {
     const draft = itemDrafts[itemId]
-    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { itemId, name: draft.name, usualAmount: draft.usualAmount })
+    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { itemId, name: draft.name, usualAmount: draft.usualAmount, installmentCount: draft.installmentCount })
     await reload()
   } catch (error) {
     notificationStore.error('Could Not Save Item', error.message)
@@ -444,6 +547,7 @@ const reload = async () => {
         canManageSetup: Boolean(result.canManageSetup),
         canRefund: Boolean(result.canRefund),
         canManageItems: Boolean(result.canManageItems),
+        canCancelPlan: Boolean(result.canCancelPlan),
         items: result.items || [],
         payments: result.payments || []
       })
@@ -484,11 +588,11 @@ const reload = async () => {
   }
 }
 
-const pay = async (row) => {
+const pay = async (row, installments = false) => {
   payingId.value = row.id
   try {
     const result = kind.value === 'team'
-      ? await startTeamCheckout({ paymentId: row.id })
+      ? await startTeamCheckout({ paymentId: row.id, installments })
       : await startTournamentCheckout({ paymentId: row.id })
     if (result.url) window.location.assign(result.url)
     else await reload()
@@ -496,6 +600,19 @@ const pay = async (row) => {
     notificationStore.error('Could Not Start Checkout', error.message)
   } finally {
     payingId.value = ''
+  }
+}
+
+const cancelPlan = async (row) => {
+  cancelBusy.value = true
+  try {
+    await cancelTeamInstallments(row.id)
+    notificationStore.success('Installments cancelled', `${row.playerName} has no remaining monthly charges.`)
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Cancel Installments', error.message)
+  } finally {
+    cancelBusy.value = false
   }
 }
 

@@ -3,10 +3,12 @@ import {
   adminClient,
   confirmCheckoutSession,
   getStripe,
+  installmentSplit,
   loadTeamCheckoutAccount,
   readJsonBody,
   requestOrigin,
   requireUser,
+  teamPaymentMetadata,
   userClient
 } from '../lib/stripe-lib.js'
 
@@ -22,7 +24,7 @@ async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
 
   const { data: payment, error } = await admin
     .from('team_player_payments')
-    .select('id, team_id, player_id, item_id, payment_status, amount_cents, pay_token')
+    .select('id, team_id, player_id, item_id, payment_status, amount_cents, collected_cents, pay_token, installment_count, installments_paid, installment_amount_cents, plan_status, stripe_subscription_id')
     .eq('id', paymentId)
     .maybeSingle()
   if (error || !payment) return { error: { status: 404, body: { error: 'Payment not found.' } } }
@@ -41,14 +43,24 @@ async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
     .eq('player_id', payment.player_id)
     .maybeSingle()
   const { data: item } = payment.item_id
-    ? await admin.from('team_payment_items').select('id, name').eq('id', payment.item_id).maybeSingle()
+    ? await admin.from('team_payment_items').select('id, name, installment_count').eq('id', payment.item_id).maybeSingle()
     : { data: null }
   const { data: team } = await admin.from('teams').select('id, name').eq('id', payment.team_id).maybeSingle()
   const { data: player } = await admin.from('players').select('id, first_name, last_name').eq('id', payment.player_id).maybeSingle()
   return { payment, roster, item, team, player }
 }
 
-export async function createTeamCheckout({ accessToken, paymentId, token, origin }) {
+function remainingCents(payment) {
+  const due = Number(payment.amount_cents) || 0
+  const collected = Number(payment.collected_cents) || 0
+  return Math.max(due - collected, 0)
+}
+
+function planIsOpen(payment) {
+  return payment.plan_status === 'active' || payment.plan_status === 'past_due'
+}
+
+export async function createTeamCheckout({ accessToken, paymentId, token, origin, installments = false }) {
   const stripeState = getStripe()
   if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
@@ -66,7 +78,10 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
   if (payment.payment_status === 'paid') {
     return { status: 200, body: { alreadyPaid: true } }
   }
-  const cents = Number(payment.amount_cents) || 0
+  if (planIsOpen(payment)) {
+    return { status: 400, body: { error: 'This amount is already on a monthly plan.' } }
+  }
+  const cents = remainingCents(payment)
   if (cents < 50) {
     return { status: 400, body: { error: 'This payment has no amount due.' } }
   }
@@ -77,6 +92,55 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
   }
 
   const payPath = payment.pay_token ? `/team/pay/${payment.pay_token}` : '/payments'
+  const metadata = teamPaymentMetadata(payment)
+  const productName = `${team?.name || 'Team'} · ${item?.name || 'Payment'}`
+  const playerLabel = `${player?.first_name || ''} ${player?.last_name || ''}`.trim() || 'Roster player'
+
+  if (installments) {
+    const count = Number(item?.installment_count) || 0
+    const split = installmentSplit(Number(payment.amount_cents) || 0, count)
+    if (!split) {
+      return { status: 400, body: { error: 'This item has no monthly plan.' } }
+    }
+    if ((Number(payment.collected_cents) || 0) > 0) {
+      return { status: 400, body: { error: 'Pay the remaining amount in full.' } }
+    }
+    const session = await stripeState.stripe.checkout.sessions.create({
+      mode: 'subscription',
+      payment_method_collection: 'always',
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: 'usd',
+          unit_amount: split.monthly,
+          recurring: { interval: 'month' },
+          product_data: {
+            name: `${productName} · monthly`,
+            description: playerLabel
+          }
+        }
+      }],
+      success_url: `${origin}${payPath}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}${payPath}?cancelled=1`,
+      metadata: { ...metadata, installments: '1', installment_count: String(split.count) },
+      subscription_data: {
+        metadata: { ...metadata, installments: '1', installment_count: String(split.count) }
+      }
+    }, { stripeAccount: account.stripe_account_id })
+
+    await admin
+      .from('team_player_payments')
+      .update({
+        stripe_checkout_session_id: session.id,
+        installment_count: split.count,
+        installment_amount_cents: split.monthly,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', payment.id)
+
+    return { status: 200, body: { url: session.url } }
+  }
+
   const session = await stripeState.stripe.checkout.sessions.create({
     mode: 'payment',
     line_items: [{
@@ -85,36 +149,21 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
         currency: 'usd',
         unit_amount: cents,
         product_data: {
-          name: `${team?.name || 'Team'} · ${item?.name || 'Payment'}`,
-          description: `${player?.first_name || ''} ${player?.last_name || ''}`.trim() || 'Roster player'
+          name: productName,
+          description: playerLabel
         }
       }
     }],
     success_url: `${origin}${payPath}?paid=1&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}${payPath}?cancelled=1`,
-    metadata: {
-      kind: 'team',
-      payment_id: payment.id,
-      team_id: payment.team_id,
-      player_id: payment.player_id,
-      event_id: payment.team_id
-    },
-    payment_intent_data: {
-      metadata: {
-        kind: 'team',
-        payment_id: payment.id,
-        team_id: payment.team_id,
-        player_id: payment.player_id,
-        event_id: payment.team_id
-      }
-    }
+    metadata,
+    payment_intent_data: { metadata }
   }, { stripeAccount: account.stripe_account_id })
 
   await admin
     .from('team_player_payments')
     .update({
       stripe_checkout_session_id: session.id,
-      amount_cents: cents,
       updated_at: new Date().toISOString()
     })
     .eq('id', payment.id)
@@ -170,11 +219,11 @@ export async function refundTeamPayment({ accessToken, paymentId, directorOnly =
 
   const { data: payment } = await admin
     .from('team_player_payments')
-    .select('id, payment_status, stripe_payment_intent_id, team_id')
+    .select('id, payment_status, stripe_payment_intent_id, team_id, stripe_subscription_id, plan_status')
     .eq('id', visible.id)
     .maybeSingle()
 
-  if (!payment || payment.payment_status !== 'paid' || !payment.stripe_payment_intent_id) {
+  if (!payment || payment.payment_status !== 'paid') {
     return { status: 200, body: { refunded: false } }
   }
 
@@ -184,25 +233,100 @@ export async function refundTeamPayment({ accessToken, paymentId, directorOnly =
   const account = await loadTeamCheckoutAccount(admin, payment.team_id)
   if (!account) return { status: 409, body: { error: 'This team director has not connected Stripe.' } }
 
-  const refund = await stripeState.stripe.refunds.create({
-    payment_intent: payment.stripe_payment_intent_id
-  }, { stripeAccount: account.stripe_account_id })
+  const { data: charges } = await admin
+    .from('team_player_installment_charges')
+    .select('stripe_payment_intent_id')
+    .eq('payment_id', payment.id)
+  const intentIds = [...new Set([
+    ...(charges || []).map(row => row.stripe_payment_intent_id),
+    payment.stripe_payment_intent_id
+  ].filter(Boolean))]
+  if (!intentIds.length) {
+    return { status: 200, body: { refunded: false } }
+  }
+
+  let refundId = null
+  for (const intentId of intentIds) {
+    const refund = await stripeState.stripe.refunds.create({
+      payment_intent: intentId
+    }, { stripeAccount: account.stripe_account_id })
+    refundId = refund.id
+  }
 
   await admin
     .from('team_player_payments')
     .update({
       payment_status: 'refunded',
-      stripe_refund_id: refund.id,
+      stripe_refund_id: refundId,
       updated_at: new Date().toISOString()
     })
     .eq('id', payment.id)
 
-  return { status: 200, body: { refunded: true, refundId: refund.id } }
+  return { status: 200, body: { refunded: true, refundId } }
+}
+
+export async function cancelTeamInstallments({ accessToken, paymentId }) {
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth.error
+  if (!paymentId) return { status: 400, body: { error: 'Choose a payment.' } }
+
+  const supabase = userClient(accessToken)
+  const { data: visible } = await supabase
+    .from('team_player_payments')
+    .select('id, team_id, player_id, plan_status, stripe_subscription_id, payment_status')
+    .eq('id', paymentId)
+    .maybeSingle()
+  if (!visible) return { status: 403, body: { error: 'You cannot cancel that plan.' } }
+
+  const { data: isDirector, error: directorError } = await supabase.rpc('is_team_director', { team_uuid: visible.team_id })
+  if (directorError || !isDirector) {
+    return { status: 403, body: { error: 'Only the team director can cancel remaining installments.' } }
+  }
+
+  const { data: payment } = await admin
+    .from('team_player_payments')
+    .select('id, team_id, plan_status, stripe_subscription_id, payment_status')
+    .eq('id', visible.id)
+    .maybeSingle()
+  if (!payment || !planIsOpen(payment)) {
+    return { status: 400, body: { error: 'That player has no remaining installments.' } }
+  }
+
+  if (payment.stripe_subscription_id) {
+    const stripeState = getStripe()
+    if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
+    const account = await loadTeamCheckoutAccount(admin, payment.team_id)
+    if (!account) return { status: 409, body: { error: 'This team director has not connected Stripe.' } }
+    try {
+      await stripeState.stripe.subscriptions.cancel(payment.stripe_subscription_id, {}, { stripeAccount: account.stripe_account_id })
+    } catch (error) {
+      const message = error?.raw?.message || error?.message || ''
+      if (!/no such subscription|canceled/i.test(message)) throw error
+    }
+  }
+
+  await admin
+    .from('team_player_payments')
+    .update({
+      plan_status: 'cancelled',
+      payment_status: payment.payment_status === 'paid' ? 'paid' : 'unpaid',
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', payment.id)
+
+  return { status: 200, body: { cancelled: true } }
 }
 
 function wantsTeamRefund(req) {
   const raw = String(req.url || '')
   return raw.includes('refund=1') || raw.includes('/team-refund')
+}
+
+function wantsCancelInstallments(req, body) {
+  const raw = String(req.url || '')
+  return Boolean(body?.cancelInstallments) || raw.includes('cancel_installments=1') || raw.includes('/team-installment-cancel')
 }
 
 export default async function handler(req, res) {
@@ -222,6 +346,14 @@ export default async function handler(req, res) {
       res.status(result.status).json(result.body)
       return
     }
+    if (wantsCancelInstallments(req, body)) {
+      const result = await cancelTeamInstallments({
+        accessToken,
+        paymentId: body.paymentId
+      })
+      res.status(result.status).json(result.body)
+      return
+    }
     const result = body.sessionId
       ? await confirmTeamCheckout({
         accessToken,
@@ -233,13 +365,19 @@ export default async function handler(req, res) {
         accessToken,
         paymentId: body.paymentId,
         token: body.token,
-        origin: requestOrigin(req)
+        origin: requestOrigin(req),
+        installments: Boolean(body.installments)
       })
     res.status(result.status).json(result.body)
   } catch (error) {
     if (wantsTeamRefund(req)) {
       console.error('Team refund error:', error)
       res.status(500).json({ error: 'Could not refund that payment.' })
+      return
+    }
+    if (wantsCancelInstallments(req, {})) {
+      console.error('Team installment cancel error:', error)
+      res.status(500).json({ error: 'Could not cancel remaining installments.' })
       return
     }
     console.error('Team checkout error:', error)
