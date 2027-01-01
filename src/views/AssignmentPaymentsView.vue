@@ -1217,6 +1217,10 @@ const reload = async () => {
         router.replace('/tournaments')
         return
       }
+      if (tournamentMembership.isPlayerSide || (!tournamentMembership.isTournamentStaff && !tournamentMembership.isStaff)) {
+        router.replace('/home')
+        return
+      }
       const result = await loadTournamentPayments(tournamentId)
       const checkout = result.tournamentStaff ? result : await loadTournamentCheckoutStatus(tournamentId)
       Object.assign(status, {

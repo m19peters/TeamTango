@@ -207,6 +207,10 @@ router.beforeEach(async (to, from, next) => {
         return
       }
       if (viewingAsTeamStore.currentKind === 'tournament') {
+        if (tournamentMembership.isPlayerSide || (!tournamentMembership.isTournamentStaff && !tournamentMembership.isStaff)) {
+          next('/home')
+          return
+        }
         next()
         return
       }

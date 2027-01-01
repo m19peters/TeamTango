@@ -18864,13 +18864,23 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT public.is_tournament_staff(p_tournament_id)
-    OR public.is_team_staff(p_team_id)
+    OR public.is_team_staff(p_team_id);
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_open_tournament_payments(p_tournament_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.is_tournament_staff(p_tournament_id)
     OR EXISTS (
       SELECT 1
-      FROM public.team_roster roster
-      JOIN public.player_users link ON link.player_id = roster.player_id
-      WHERE roster.team_id = p_team_id
-        AND link.user_id = auth.uid()
+      FROM public.tournament_registrations registration
+      WHERE registration.tournament_id = p_tournament_id
+        AND registration.status = 'registered'
+        AND public.is_team_staff(registration.team_id)
     );
 $$;
 
@@ -19241,6 +19251,7 @@ REVOKE ALL ON FUNCTION public.tournament_connected_stripe_account(UUID) FROM PUB
 REVOKE ALL ON FUNCTION public.can_view_team_dues(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.can_pay_team_player(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.can_view_tournament_team(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_open_tournament_payments(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.can_pay_tournament_team(UUID, UUID) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.is_team_director(UUID) TO authenticated;
@@ -19258,6 +19269,7 @@ GRANT EXECUTE ON FUNCTION public.list_tournament_payments(UUID, UUID) TO authent
 GRANT EXECUTE ON FUNCTION public.can_view_team_dues(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_pay_team_player(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_view_tournament_team(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_open_tournament_payments(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_pay_tournament_team(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_tournament_director(UUID) TO authenticated;
 

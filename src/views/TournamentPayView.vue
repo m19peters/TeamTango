@@ -44,6 +44,7 @@ import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
 import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
 import {
   canPayTournamentTeam,
+  canViewTournamentPayLink,
   confirmTournamentCheckout,
   formatCents,
   loadTournamentPayOffer,
@@ -80,10 +81,18 @@ const reload = async () => {
         token: route.params.token
       })
     }
-    offer.value = await loadTournamentPayOffer(route.params.token)
-    teamPayer.value = offer.value
-      ? await canPayTournamentTeam(offer.value.tournament_id, offer.value.team_id)
+    const loaded = await loadTournamentPayOffer(route.params.token)
+    const allowed = loaded
+      ? await canViewTournamentPayLink(loaded.tournament_id, loaded.team_id)
       : false
+    if (!allowed) {
+      offer.value = null
+      teamPayer.value = false
+      errorMessage.value = 'You cannot open that pay link.'
+      return
+    }
+    offer.value = loaded
+    teamPayer.value = await canPayTournamentTeam(loaded.tournament_id, loaded.team_id)
   } catch (error) {
     errorMessage.value = error.message || 'Could not open that pay link.'
     teamPayer.value = false

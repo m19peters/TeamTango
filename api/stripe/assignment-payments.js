@@ -34,8 +34,8 @@ async function requireTournamentViewer(accessToken, tournamentId) {
   const supabase = userClient(accessToken)
   const { data: staff } = await supabase.rpc('is_tournament_staff', { tournament_uuid: tournamentId })
   if (staff) return { ...auth, supabase, staff: true }
-  const { data: member } = await supabase.rpc('is_registered_tournament_member', { tournament_uuid: tournamentId })
-  if (!member) {
+  const { data: canOpen } = await supabase.rpc('can_open_tournament_payments', { p_tournament_id: tournamentId })
+  if (!canOpen) {
     return { error: { status: 403, body: { error: 'You cannot view those payments.' } } }
   }
   return { ...auth, supabase, staff: false }
