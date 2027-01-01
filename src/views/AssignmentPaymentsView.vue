@@ -288,9 +288,7 @@ import {
   setTournamentTeamAmounts,
   monthlyAmount,
   startTeamCheckout,
-  startTournamentCheckout,
-  teamPayLinkFor,
-  tournamentPayLinkFor
+  startTournamentCheckout
 } from '../services/assignmentPayments.js'
 import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
@@ -314,7 +312,6 @@ const errorMessage = ref('')
 const openMenuId = ref(null)
 const refundTarget = ref(null)
 const statusFilter = ref('all')
-const links = reactive({})
 const status = reactive({
   connected: false,
   chargesEnabled: false,
@@ -515,15 +512,10 @@ const askRefund = (row) => {
   refundTarget.value = row
 }
 
-const ensureLinks = async (rows) => {
-  for (const row of rows) {
-    if (row.status !== 'unpaid' || !(Number(row.amountCents) >= 50)) continue
-    if (kind.value === 'team' && row.onRoster === false) continue
-    const link = kind.value === 'team'
-      ? await teamPayLinkFor(row.id)
-      : await tournamentPayLinkFor(row.id)
-    if (link) links[row.id] = link
-  }
+const existingPayLink = (row) => {
+  if (!row?.payToken) return ''
+  const path = kind.value === 'team' ? 'team' : 'tournament'
+  return `${window.location.origin}/${path}/pay/${row.payToken}`
 }
 
 const reload = async () => {
@@ -578,7 +570,6 @@ const reload = async () => {
       router.replace('/home')
       return
     }
-    await ensureLinks(status.payments)
   } catch (error) {
     errorMessage.value = error.message || 'Could not load payments.'
     status.payments = []
@@ -616,9 +607,8 @@ const cancelPlan = async (row) => {
 }
 
 const copyLink = async (row) => {
-  const link = links[row.id] || (kind.value === 'team' ? await teamPayLinkFor(row.id) : await tournamentPayLinkFor(row.id))
+  const link = existingPayLink(row)
   if (!link) return
-  links[row.id] = link
   try {
     await navigator.clipboard.writeText(link)
     notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')

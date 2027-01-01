@@ -178,18 +178,6 @@ export async function isTournamentDirector(tournamentId) {
   return Boolean(data)
 }
 
-export async function teamPayLinkFor(paymentId) {
-  const { data, error } = await supabase.rpc('ensure_team_player_pay_token', { p_payment_id: paymentId })
-  if (error || !data) return null
-  return `${window.location.origin}/team/pay/${data}`
-}
-
-export async function tournamentPayLinkFor(paymentId) {
-  const { data, error } = await supabase.rpc('ensure_tournament_pay_token', { p_payment_id: paymentId })
-  if (error || !data) return null
-  return `${window.location.origin}/tournament/pay/${data}`
-}
-
 export async function loadTeamPayOffer(token) {
   const { data, error } = await supabase.rpc('get_team_player_pay_offer', { p_token: token })
   if (error) throw error

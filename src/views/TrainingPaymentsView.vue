@@ -156,7 +156,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
-import { loadTrainerPayments, openTrainerDashboard, payLinkFor, refundSignup } from '../services/trainingPayments.js'
+import { loadTrainerPayments, openTrainerDashboard, refundSignup } from '../services/trainingPayments.js'
 import { setTrainingRegistrationAmount } from '../services/assignmentPayments.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useTrainingStore } from '../stores/trainings.js'
@@ -268,9 +268,8 @@ const reload = async () => {
 }
 
 const copyLink = async (row) => {
-  if (!row?.registrationId) return
-  const link = await payLinkFor(row.registrationId)
-  if (!link) return
+  if (!row?.payToken) return
+  const link = `${window.location.origin}/training/pay/${row.payToken}`
   try {
     await navigator.clipboard.writeText(link)
     notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')
