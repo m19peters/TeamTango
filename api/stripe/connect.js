@@ -1,14 +1,15 @@
 import {
   accessTokenFrom,
   adminClient,
+  findAdoptableTrainingAccount,
   getStripe,
-  loadCheckoutAccount,
+  loadUserStripeAccount,
+  loadUserStripeAccountByStripeId,
   publicStripeError,
   readJsonBody,
   refreshConnectAccount,
   requestOrigin,
-  requireUser,
-  userClient
+  requireUser
 } from '../stripe-lib.js'
 import {
   DEFAULT_STRIPE_CONNECT_COUNTRY,
@@ -16,7 +17,7 @@ import {
   stripeConnectCurrency
 } from '../../src/data/stripeConnectCountries.js'
 
-export function trainerConnectAccountCreate({ displayName, contactEmail, trainingId, country }) {
+export function userConnectAccountCreate({ displayName, contactEmail, userId, country }) {
   const identityCountry = stripeConnectCountry(country).code
   return {
     display_name: displayName,
@@ -39,27 +40,48 @@ export function trainerConnectAccountCreate({ displayName, contactEmail, trainin
         losses_collector: 'stripe'
       }
     },
-    metadata: { training_id: trainingId }
+    metadata: { user_id: userId }
   }
 }
 
-async function requireHeadTrainer(accessToken, trainingId) {
-  const auth = await requireUser(accessToken)
-  if (auth.error) return auth
-  const supabase = userClient(accessToken)
-  const { data, error } = await supabase.rpc('is_training_head', { training_uuid: trainingId })
-  if (error || !data) {
-    return { error: { status: 403, body: { error: 'Only a head trainer can connect Stripe.' } } }
-  }
-  return auth
+export function trainerConnectAccountCreate(options) {
+  return userConnectAccountCreate(options)
 }
 
-export async function startConnectOnboarding({ accessToken, trainingId, origin, country }) {
+async function profileDisplayName(admin, user) {
+  const { data } = await admin
+    .from('user_profiles')
+    .select('first_name, last_name')
+    .eq('id', user.id)
+    .maybeSingle()
+  const name = `${data?.first_name || ''} ${data?.last_name || ''}`.trim()
+  return name || user.email || 'TeamTango'
+}
+
+async function adoptExistingAccount(admin, userId) {
+  const own = await loadUserStripeAccount(admin, userId)
+  if (own) return own
+  const existing = await findAdoptableTrainingAccount(admin, userId)
+  if (!existing) return null
+  const claimed = await loadUserStripeAccountByStripeId(admin, existing.stripe_account_id)
+  if (claimed && claimed.user_id !== userId) return null
+  const row = {
+    user_id: userId,
+    stripe_account_id: existing.stripe_account_id,
+    charges_enabled: Boolean(existing.charges_enabled),
+    details_submitted: Boolean(existing.details_submitted),
+    updated_at: new Date().toISOString()
+  }
+  const { error } = await admin.from('user_stripe_accounts').upsert(row)
+  if (error) throw error
+  return row
+}
+
+export async function startConnectOnboarding({ accessToken, origin, country }) {
   const stripeState = getStripe()
   if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
-  if (!trainingId) return { status: 400, body: { error: 'Choose a training.' } }
 
   const requestedCountry = typeof country === 'string' ? country.trim().toUpperCase() : ''
   if (country != null && country !== '' && stripeConnectCountry(requestedCountry).code !== requestedCountry) {
@@ -67,27 +89,22 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin, 
   }
   const identityCountry = requestedCountry || DEFAULT_STRIPE_CONNECT_COUNTRY
 
-  const auth = await requireHeadTrainer(accessToken, trainingId)
+  const auth = await requireUser(accessToken)
   if (auth.error) return auth.error
 
-  let account = await loadCheckoutAccount(admin, trainingId)
+  let account = await adoptExistingAccount(admin, auth.user.id)
   if (!account) {
-    const { data: training } = await admin
-      .from('trainings')
-      .select('name')
-      .eq('id', trainingId)
-      .maybeSingle()
     const created = await stripeState.stripe.v2.core.accounts.create(
-      trainerConnectAccountCreate({
-        displayName: training?.name || 'Training',
+      userConnectAccountCreate({
+        displayName: await profileDisplayName(admin, auth.user),
         contactEmail: auth.user?.email,
-        trainingId,
+        userId: auth.user.id,
         country: identityCountry
       })
     )
-    account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, created.id)
+    account = await refreshConnectAccount(stripeState.stripe, admin, created.id, { userId: auth.user.id })
   } else {
-    account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, account.stripe_account_id)
+    account = await refreshConnectAccount(stripeState.stripe, admin, account.stripe_account_id, { userId: auth.user.id })
   }
 
   const link = await stripeState.stripe.v2.core.accountLinks.create({
@@ -95,8 +112,8 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin, 
     use_case: {
       type: 'account_onboarding',
       account_onboarding: {
-        refresh_url: `${origin}/training/stripe-return?training=${encodeURIComponent(trainingId)}&refresh=1`,
-        return_url: `${origin}/training/stripe-return?training=${encodeURIComponent(trainingId)}`,
+        refresh_url: `${origin}/profile/stripe-return?refresh=1`,
+        return_url: `${origin}/profile/stripe-return`,
         collection_options: { fields: 'eventually_due' }
       }
     }
@@ -112,20 +129,15 @@ export async function startConnectOnboarding({ accessToken, trainingId, origin, 
   }
 }
 
-export async function refreshConnectStatus({ accessToken, trainingId }) {
+export async function refreshConnectStatus({ accessToken }) {
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
-  if (!trainingId) return { status: 400, body: { error: 'Choose a training.' } }
 
   const auth = await requireUser(accessToken)
   if (auth.error) return auth.error
 
-  const supabase = userClient(accessToken)
-  const { data: staff } = await supabase.rpc('is_training_staff', { training_uuid: trainingId })
-  if (!staff) return { status: 403, body: { error: 'Only training staff can view Stripe status.' } }
-
   const stripeState = getStripe()
-  const existing = await loadCheckoutAccount(admin, trainingId)
+  const existing = await adoptExistingAccount(admin, auth.user.id)
   if (!existing) {
     return {
       status: 200,
@@ -140,7 +152,7 @@ export async function refreshConnectStatus({ accessToken, trainingId }) {
 
   let account = existing
   if (stripeState.ok) {
-    account = await refreshConnectAccount(stripeState.stripe, admin, trainingId, existing.stripe_account_id)
+    account = await refreshConnectAccount(stripeState.stripe, admin, existing.stripe_account_id, { userId: auth.user.id })
   }
 
   return {
@@ -163,7 +175,6 @@ export default async function handler(req, res) {
     const body = await readJsonBody(req)
     const result = await startConnectOnboarding({
       accessToken: accessTokenFrom(req),
-      trainingId: body.trainingId,
       origin: requestOrigin(req),
       country: body.country
     })

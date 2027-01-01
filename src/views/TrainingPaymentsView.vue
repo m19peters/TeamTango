@@ -27,11 +27,10 @@
             v-if="!status.chargesEnabled"
             type="button"
             class="btn btn-secondary text-sm"
-            data-testid="training-stripe-connect"
-            :disabled="connectBusy"
-            @click="openConnectStripe"
+            data-testid="training-payments-profile-stripe"
+            @click="openProfile"
           >
-            {{ connectBusy ? 'Connecting...' : 'Connect Stripe' }}
+            Connect Stripe on Profile
           </button>
           <button
             v-if="status.connected"
@@ -133,13 +132,6 @@
       </div>
     </div>
 
-    <TrainingStripeCountryModal
-      v-if="connectCountryOpen"
-      back-label="Payments"
-      :busy="connectBusy"
-      @close="connectCountryOpen = false"
-      @confirm="connectStripe"
-    />
   </div>
 </template>
 
@@ -147,9 +139,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import TrainingStripeCountryModal from '../components/TrainingStripeCountryModal.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
-import { loadTrainerPayments, openTrainerDashboard, refundSignup, startConnect } from '../services/trainingPayments.js'
+import { loadTrainerPayments, openTrainerDashboard, refundSignup } from '../services/trainingPayments.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useTrainingStore } from '../stores/trainings.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
@@ -162,13 +153,11 @@ const viewingAsTeamStore = useViewingAsTeamStore()
 const membership = useTrainingMembershipStore()
 const trainingStore = useTrainingStore()
 const notificationStore = useNotificationStore()
-const { assignmentCrumbs } = usePageBreadcrumbs()
+const { assignmentCrumbs, openProfile } = usePageBreadcrumbs()
 
 const loading = ref(true)
 const dashboardBusy = ref(false)
 const refundBusy = ref(false)
-const connectBusy = ref(false)
-const connectCountryOpen = ref(false)
 const errorMessage = ref('')
 const openMenuId = ref(null)
 const refundTarget = ref(null)
@@ -271,24 +260,6 @@ const confirmRefund = async () => {
     notificationStore.error('Could Not Refund', error.message)
   } finally {
     refundBusy.value = false
-  }
-}
-
-const openConnectStripe = () => {
-  connectCountryOpen.value = true
-}
-
-const connectStripe = async (country) => {
-  const trainingId = viewingAsTeamStore.selectedTrainingId
-  if (!trainingId) return
-  connectBusy.value = true
-  try {
-    const result = await startConnect(trainingId, country)
-    if (result.url) window.location.assign(result.url)
-  } catch (error) {
-    notificationStore.error('Could Not Connect Stripe', error.message)
-  } finally {
-    connectBusy.value = false
   }
 }
 

@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { searchPlaces } from './api/places.js'
 import { startConnectOnboarding, refreshConnectStatus } from './api/stripe/connect.js'
-import { loadTrainerPaymentStatus, createTrainerDashboardLink } from './api/stripe/payments.js'
+import { loadTrainerPaymentStatus, createTrainerDashboardLink, createOwnDashboardLink } from './api/stripe/payments.js'
 import { createTrainingCheckout, confirmTrainingCheckout } from './api/training-checkout.js'
 import { refundTrainingPayment } from './api/training-refund.js'
 import { handleStripeWebhook } from './api/stripe/webhook.js'
@@ -86,20 +86,24 @@ function apiPlugin() {
           if (url === '/api/stripe/connect') {
             result = await startConnectOnboarding({
               accessToken: token,
-              trainingId: body.trainingId,
               origin: originFrom(req),
               country: body.country
             })
           } else if (url === '/api/stripe/status') {
-            result = await refreshConnectStatus({ accessToken: token, trainingId: body.trainingId })
+            result = await refreshConnectStatus({ accessToken: token })
           } else if (url === '/api/stripe/payments') {
             result = await loadTrainerPaymentStatus({ accessToken: token, trainingId: body.trainingId })
           } else if (url === '/api/stripe/dashboard') {
-            result = await createTrainerDashboardLink({
-              accessToken: token,
-              trainingId: body.trainingId,
-              origin: originFrom(req)
-            })
+            result = body.trainingId
+              ? await createTrainerDashboardLink({
+                accessToken: token,
+                trainingId: body.trainingId,
+                origin: originFrom(req)
+              })
+              : await createOwnDashboardLink({
+                accessToken: token,
+                origin: originFrom(req)
+              })
           } else if (url === '/api/training-checkout') {
             result = body.sessionId
               ? await confirmTrainingCheckout({

@@ -58,12 +58,12 @@ export async function loadCheckoutStatus(trainingId) {
   }
 }
 
-export function startConnect(trainingId, country) {
-  return postJson('/api/stripe/connect', { trainingId, country })
+export function startConnect(country) {
+  return postJson('/api/stripe/connect', { country })
 }
 
-export function refreshConnect(trainingId) {
-  return postJson('/api/stripe/status', { trainingId })
+export function refreshConnect() {
+  return postJson('/api/stripe/status', {})
 }
 
 export function loadTrainerPayments(trainingId) {
@@ -72,6 +72,10 @@ export function loadTrainerPayments(trainingId) {
 
 export function openTrainerDashboard(trainingId) {
   return postJson('/api/stripe/dashboard', { trainingId })
+}
+
+export function openOwnDashboard() {
+  return postJson('/api/stripe/dashboard', {})
 }
 
 export function startCheckout({ registrationId, token }) {

@@ -106,27 +106,121 @@ export function amountCents(cost, stored) {
   return Math.round(Number(cost) * 100)
 }
 
-export async function loadCheckoutAccount(admin, trainingId) {
+export async function loadUserStripeAccount(admin, userId) {
+  if (!userId) return null
   const { data } = await admin
-    .from('training_stripe_accounts')
-    .select('training_id, stripe_account_id, charges_enabled, details_submitted')
-    .eq('training_id', trainingId)
+    .from('user_stripe_accounts')
+    .select('user_id, stripe_account_id, charges_enabled, details_submitted')
+    .eq('user_id', userId)
     .maybeSingle()
   return data
 }
 
-export async function refreshConnectAccount(stripe, admin, trainingId, accountId) {
-  const account = await stripe.accounts.retrieve(accountId)
-  const row = {
+export async function loadUserStripeAccountByStripeId(admin, accountId) {
+  if (!accountId) return null
+  const { data } = await admin
+    .from('user_stripe_accounts')
+    .select('user_id, stripe_account_id, charges_enabled, details_submitted')
+    .eq('stripe_account_id', accountId)
+    .maybeSingle()
+  return data
+}
+
+async function loadHeadTrainerAccount(admin, trainingId) {
+  const { data: heads } = await admin
+    .from('training_staff')
+    .select('user_id, created_at')
+    .eq('training_id', trainingId)
+    .eq('role', 'head_trainer')
+    .order('created_at', { ascending: true })
+  const userIds = (heads || []).map(row => row.user_id).filter(Boolean)
+  if (!userIds.length) return null
+  const { data: accounts } = await admin
+    .from('user_stripe_accounts')
+    .select('user_id, stripe_account_id, charges_enabled, details_submitted')
+    .in('user_id', userIds)
+  const byUser = Object.fromEntries((accounts || []).map(row => [row.user_id, row]))
+  const connected = userIds.map(id => byUser[id]).filter(Boolean)
+  return connected.find(row => row.charges_enabled) || connected[0] || null
+}
+
+export async function loadCheckoutAccount(admin, trainingId) {
+  const { data: trainingAccount } = await admin
+    .from('training_stripe_accounts')
+    .select('training_id, stripe_account_id, charges_enabled, details_submitted')
+    .eq('training_id', trainingId)
+    .maybeSingle()
+  if (trainingAccount) return trainingAccount
+  const headAccount = await loadHeadTrainerAccount(admin, trainingId)
+  if (!headAccount) return null
+  return {
     training_id: trainingId,
+    user_id: headAccount.user_id,
+    stripe_account_id: headAccount.stripe_account_id,
+    charges_enabled: headAccount.charges_enabled,
+    details_submitted: headAccount.details_submitted
+  }
+}
+
+export async function findAdoptableTrainingAccount(admin, userId) {
+  const { data: heads } = await admin
+    .from('training_staff')
+    .select('training_id')
+    .eq('user_id', userId)
+    .eq('role', 'head_trainer')
+  const trainingIds = (heads || []).map(row => row.training_id).filter(Boolean)
+  if (!trainingIds.length) return null
+  const { data: accounts } = await admin
+    .from('training_stripe_accounts')
+    .select('training_id, stripe_account_id, charges_enabled, details_submitted, updated_at')
+    .in('training_id', trainingIds)
+  const rows = accounts || []
+  rows.sort((left, right) => {
+    if (Boolean(right.charges_enabled) !== Boolean(left.charges_enabled)) {
+      return Number(Boolean(right.charges_enabled)) - Number(Boolean(left.charges_enabled))
+    }
+    return String(right.updated_at || '').localeCompare(String(left.updated_at || ''))
+  })
+  return rows[0] || null
+}
+
+export async function refreshConnectAccount(stripe, admin, accountId, { userId } = {}) {
+  const account = await stripe.accounts.retrieve(accountId)
+  const flags = {
     stripe_account_id: account.id,
     charges_enabled: Boolean(account.charges_enabled),
     details_submitted: Boolean(account.details_submitted),
     updated_at: new Date().toISOString()
   }
-  const { error } = await admin.from('training_stripe_accounts').upsert(row)
-  if (error) throw error
-  return row
+
+  if (userId) {
+    const { error } = await admin.from('user_stripe_accounts').upsert({
+      user_id: userId,
+      ...flags
+    })
+    if (error) throw error
+  } else {
+    const { error } = await admin
+      .from('user_stripe_accounts')
+      .update(flags)
+      .eq('stripe_account_id', account.id)
+    if (error) throw error
+  }
+
+  const { error: trainingError } = await admin
+    .from('training_stripe_accounts')
+    .update({
+      charges_enabled: flags.charges_enabled,
+      details_submitted: flags.details_submitted,
+      updated_at: flags.updated_at
+    })
+    .eq('stripe_account_id', account.id)
+  if (trainingError) throw trainingError
+
+  const stored = userId
+    ? await loadUserStripeAccount(admin, userId)
+    : await loadUserStripeAccountByStripeId(admin, account.id)
+  return stored || flags
 }
 
 export async function markRegistrationPaid(admin, { registrationId, sessionId, paymentIntentId }) {
