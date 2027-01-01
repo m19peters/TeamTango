@@ -69,13 +69,13 @@
           <div>Opponent: {{ detail.payload?.opponent_name || 'Not set' }}</div>
           <div>Score: {{ detail.payload?.team_score ?? '-' }}-{{ detail.payload?.opponent_score ?? '-' }}</div>
           <div>Result: {{ detail.payload?.outcome || 'Not set' }}</div>
-          <div>Date: {{ detail.payload?.date || 'Not set' }}</div>
+          <div>Date: {{ detail.payload?.date ? formatCalendarDate(detail.payload.date) : 'Not set' }}</div>
           <div>Location: {{ detail.payload?.location || 'Not set' }}</div>
         </dl>
         <dl v-else-if="detail.kind === 'availability'" class="text-sm space-y-1">
-          <div>Date: {{ detail.payload?.date || 'Not set' }}</div>
+          <div>Date: {{ detail.payload?.date ? formatCalendarDate(detail.payload.date) : 'Not set' }}</div>
           <div>Type: {{ detail.payload?.type || 'Not set' }}</div>
-          <div>Time: {{ detail.payload?.time || 'All day or not set' }}</div>
+          <div>Time: {{ detail.payload?.time ? formatClockTime(detail.payload.time) : 'All day or not set' }}</div>
           <div>Notes: {{ detail.payload?.notes || 'None' }}</div>
         </dl>
         <button type="button" class="btn btn-secondary w-full" @click="detail = null">Close</button>
@@ -102,6 +102,8 @@ import { startSessionCheck } from '../utils/session.js'
 import FollowerSummaryModal from './FollowerSummaryModal.vue'
 import Breadcrumbs from './Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
+import { formatClockTime } from '../utils/clockTime.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false }

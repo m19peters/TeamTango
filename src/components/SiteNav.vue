@@ -8,7 +8,7 @@
           :key="item.to"
           :href="item.to"
           :class="itemClass(item)"
-          :aria-current="route.path === item.to ? 'page' : undefined"
+          :aria-current="(item.to === '/help' ? route.path === '/help' || route.path.startsWith('/help/') : route.path === item.to) ? 'page' : undefined"
           @click="go($event, item.to)"
         >
           <span>{{ item.label }}</span>
@@ -21,7 +21,7 @@
         :key="item.to"
         :href="item.to"
         :class="itemClass(item)"
-        :aria-current="route.path === item.to ? 'page' : undefined"
+        :aria-current="(item.to === '/help' ? route.path === '/help' || route.path.startsWith('/help/') : route.path === item.to) ? 'page' : undefined"
         @click="go($event, item.to)"
       >
         <span>{{ item.label }}</span>
@@ -52,13 +52,14 @@ const myItems = [
 ]
 const otherItems = [
   { to: '/feed', label: 'Feed' },
-  { to: '/rankings', label: 'Rankings' }
+  { to: '/rankings', label: 'Rankings' },
+  { to: '/help', label: 'Help' }
 ]
 
 const itemClass = (item) => [
   'w-full text-left px-3 rounded-lg text-sm flex items-center justify-between',
   props.touch ? 'py-3 font-medium' : 'py-2',
-  route.path === item.to
+  (item.to === '/help' ? route.path === '/help' || route.path.startsWith('/help/') : route.path === item.to)
     ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/50 dark:text-primary-200'
     : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-700'
 ]

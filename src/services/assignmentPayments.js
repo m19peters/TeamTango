@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js'
+import { parseMoney } from '../utils/money.js'
 
 async function authHeaders() {
   const { data, error } = await supabase.auth.getSession()
@@ -86,9 +87,9 @@ export function refundWithdrawnTournamentTeam({ tournamentId, teamId }) {
 }
 
 const parsedAmount = (amount) => {
-  if (amount === '' || amount == null) return null
-  const value = Number(amount)
-  return Number.isFinite(value) ? value : null
+  const parsed = parseMoney(amount, { allowBlank: true })
+  if (parsed.error) throw new Error(parsed.error)
+  return parsed.value
 }
 
 export function installmentCountValue(count) {

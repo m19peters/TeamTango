@@ -1,15 +1,13 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-slate-900 pb-24 md:pb-8">
     <div class="max-w-3xl mx-auto px-4 py-6 space-y-4">
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Training</h1>
-          <p class="text-sm text-gray-600 dark:text-gray-300">Choose a training to open it, or search for one.</p>
-        </div>
-        <button type="button" class="btn btn-secondary text-sm whitespace-nowrap shrink-0" data-testid="training-show-all" @click="showAll = !showAll">
-          {{ showAll ? 'Show current' : 'Show all' }}
-        </button>
-      </div>
+      <ListPageHeader
+        title="Training"
+        subtitle="Choose a training to open it, or search for one."
+        :show-all="showAll"
+        show-all-testid="training-show-all"
+        @toggle-show-all="showAll = !showAll"
+      />
 
       <div class="flex flex-wrap items-start gap-2">
         <button type="button" class="btn btn-primary text-sm" data-testid="training-add" @click="openCreate = true">Add</button>
@@ -50,24 +48,20 @@
       </div>
     </div>
 
-    <div v-if="itemToDelete" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
-        <Breadcrumbs
-          class="mb-3"
-          :parents="[{ label: 'Training', onClick: () => { itemToDelete = null } }]"
-          current="Delete training"
-          testid="modal-breadcrumbs"
-        />
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Delete training?</h3>
-        <p class="text-gray-600 dark:text-gray-300 mb-6">{{ itemToDelete.name }} will be removed. This cannot be undone.</p>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" @click="itemToDelete = null">Cancel</button>
-          <button type="button" class="btn flex-1 bg-red-600 text-white" :disabled="savingDelete" data-testid="confirm-delete-training" @click="confirmDelete">
-            {{ savingDelete ? 'Deleting...' : 'Delete' }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      v-if="itemToDelete"
+      title="Delete training?"
+      :message="`${itemToDelete.name} will be removed. This cannot be undone.`"
+      :parents="[{ label: 'Training', onClick: () => { itemToDelete = null } }]"
+      current="Delete training"
+      confirm-label="Delete"
+      busy-label="Deleting..."
+      :busy="savingDelete"
+      danger
+      confirm-testid="confirm-delete-training"
+      @cancel="itemToDelete = null"
+      @confirm="confirmDelete"
+    />
 
     <TrainingEditorModal v-if="openCreate" @close="openCreate = false" @saved="onCreated" />
   </div>
@@ -81,8 +75,9 @@ import { useTrainingStore } from '../stores/trainings.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useFeedStore } from '../stores/feeds.js'
 import TrainingEditorModal from '../components/TrainingEditorModal.vue'
-import Breadcrumbs from '../components/Breadcrumbs.vue'
 import MembershipRow from '../components/MembershipRow.vue'
+import ListPageHeader from '../components/ListPageHeader.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const router = useRouter()
 const membership = useTrainingMembershipStore()

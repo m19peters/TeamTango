@@ -263,7 +263,7 @@
                           :data-testid="`assignment-payment-copy-${row.id}`"
                           @click="copyFromMenu(row)"
                         >
-                          Copy link
+                          Copy pay link
                         </button>
                         <button
                           v-if="canEditAmount(row)"
@@ -443,7 +443,7 @@
                           :data-testid="`assignment-payment-copy-${row.id}`"
                           @click="copyFromMenu(row)"
                         >
-                          Copy link
+                          Copy pay link
                         </button>
                         <button
                           v-if="canEditAmount(row)"
@@ -527,7 +527,7 @@
     </div>
     <CheckoutOpeningOverlay :show="Boolean(payingId)" />
 
-    <div v-if="itemModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="itemModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="itemModal = null">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <Breadcrumbs
           class="mb-3"
@@ -539,18 +539,23 @@
           {{ itemModal.itemId ? 'Edit payment item' : 'Create payment item' }}
         </h3>
         <div class="space-y-3 mb-6">
-          <label class="block text-sm">
-            Name
-            <input v-model="itemModal.name" class="input-field mt-1" data-testid="team-item-modal-name" />
-          </label>
-          <label class="block text-sm">
-            Amount
-            <input v-model="itemModal.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-modal-amount" />
-          </label>
-          <label class="block text-sm">
-            Monthly payments
-            <input v-model="itemModal.installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" data-testid="team-item-modal-installments" />
-          </label>
+          <div>
+            <FormLabel html-for="team-item-name" required>Name</FormLabel>
+            <input id="team-item-name" v-model="itemModal.name" class="input-field" data-testid="team-item-modal-name" />
+          </div>
+          <MoneyField
+            id="team-item-amount"
+            v-model="itemModal.usualAmount"
+            label="Amount"
+            required
+            testid="team-item-modal-amount"
+            :error="itemModalError === moneyFieldHint ? itemModalError : ''"
+          />
+          <div>
+            <FormLabel html-for="team-item-installments">Monthly payments</FormLabel>
+            <input id="team-item-installments" v-model="itemModal.installmentCount" class="input-field" type="text" inputmode="numeric" placeholder="Pay in full" data-testid="team-item-modal-installments" />
+          </div>
+          <FormError :message="itemModalError && itemModalError !== moneyFieldHint ? itemModalError : ''" testid="team-item-modal-error" />
         </div>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" :disabled="itemBusy" @click="itemModal = null">Cancel</button>
@@ -567,7 +572,7 @@
       </div>
     </div>
 
-    <div v-if="deleteItemTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="deleteItemTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="deleteItemTarget = null">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <Breadcrumbs
           class="mb-3"
@@ -594,7 +599,7 @@
       </div>
     </div>
 
-    <div v-if="editTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="editTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="editTarget = null">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <Breadcrumbs
           class="mb-3"
@@ -606,17 +611,15 @@
         <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
           {{ editTarget.playerName }} · {{ editTarget.eventLabel }}
         </p>
-        <label class="block text-sm mb-6">
-          Amount for this player
-          <input
+        <div class="mb-6">
+          <MoneyField
+            :id="`team-player-amount-${editTarget.id}`"
             v-model="playerAmounts[editTarget.id]"
-            class="input-field mt-1"
-            type="number"
-            min="0"
-            step="0.01"
-            :data-testid="`team-player-amount-${editTarget.id}`"
+            label="Amount for this player"
+            :testid="`team-player-amount-${editTarget.id}`"
+            :error="playerAmountError"
           />
-        </label>
+        </div>
         <div class="flex gap-3">
           <button type="button" class="btn btn-secondary flex-1" :disabled="editBusy" @click="editTarget = null">Cancel</button>
           <button
@@ -747,6 +750,10 @@ import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import { leaveForCheckout } from '../utils/checkoutLeave.js'
 import { formatPaymentTime, formatTrainingDate } from '../utils/trainingFormat.js'
+import MoneyField from '../components/MoneyField.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
+import { parseInstallmentCount, parseMoney } from '../utils/money.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -1047,20 +1054,39 @@ const openEditItem = (item) => {
     installmentCount: item.installmentCount == null ? '' : String(item.installmentCount)
   }
 }
+const itemModalError = ref('')
+const playerAmountError = ref('')
+const moneyFieldHint = 'amount'
 const saveItemModal = async () => {
   const draft = itemModal.value
   if (!draft) return
+  itemModalError.value = ''
+  if (!String(draft.name || '').trim()) {
+    itemModalError.value = 'Name is required.'
+    return
+  }
+  const amount = parseMoney(draft.usualAmount)
+  if (amount.error) {
+    itemModalError.value = amount.error
+    return
+  }
+  const installments = parseInstallmentCount(draft.installmentCount)
+  if (installments.error) {
+    itemModalError.value = installments.error
+    return
+  }
   itemBusy.value = true
   try {
     await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, {
       itemId: draft.itemId,
       name: draft.name,
-      usualAmount: draft.usualAmount,
-      installmentCount: draft.installmentCount
+      usualAmount: amount.value,
+      installmentCount: installments.value
     })
     itemModal.value = null
     await reload()
   } catch (error) {
+    itemModalError.value = error.message
     notificationStore.error(draft.itemId ? 'Could Not Save Item' : 'Could Not Add Item', error.message)
   } finally {
     itemBusy.value = false
@@ -1086,9 +1112,15 @@ const confirmDeleteItem = async () => {
 }
 
 const savePlayerAmount = async (row) => {
+  playerAmountError.value = ''
+  const amount = parseMoney(playerAmounts[row.id], { allowBlank: true })
+  if (amount.error) {
+    playerAmountError.value = amount.error
+    return
+  }
   editBusy.value = true
   try {
-    await setTeamPlayerItemAmount(row.itemId, row.playerId, playerAmounts[row.id])
+    await setTeamPlayerItemAmount(row.itemId, row.playerId, amount.value)
     editTarget.value = null
     await reload()
   } catch (error) {

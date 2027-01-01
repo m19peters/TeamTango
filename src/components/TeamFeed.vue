@@ -34,6 +34,7 @@
       </div>
       <p v-if="role === 'guardian'" class="text-xs text-gray-500">Guardian posts never include players.</p>
       <p v-if="role === 'staff'" class="text-xs text-gray-500">Leave players and parents off to post to staff only.</p>
+      <FormError :message="postError" testid="team-feed-error" />
       <button type="submit" class="btn btn-primary text-sm" :disabled="saving" data-testid="team-feed-submit">
         {{ saving ? 'Posting...' : 'Post' }}
       </button>
@@ -145,6 +146,7 @@ import { useFeedTarget } from '../composables/useFeedTarget.js'
 import { isOutcomePost, outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
+import FormError from './FormError.vue'
 
 const props = defineProps({
   teamId: { type: String, required: true },
@@ -162,6 +164,7 @@ provide('feedTeamLinkContext', reactive({
 }))
 
 const draft = ref('')
+const postError = ref('')
 const saving = ref(false)
 const editingId = ref(null)
 const editDraft = ref('')
@@ -215,6 +218,11 @@ const hasMenu = (post) => {
 }
 
 const submit = async () => {
+  postError.value = ''
+  if (!String(draft.value || '').trim()) {
+    postError.value = 'Write a post before submitting.'
+    return
+  }
   saving.value = true
   const result = await feedStore.createTeamPost(props.teamId, {
     body: draft.value,
@@ -224,10 +232,12 @@ const submit = async () => {
     public: role.value === 'staff' ? audience.public : false
   })
   saving.value = false
-  if (!result.error) {
-    draft.value = ''
-    resetAudience()
+  if (result.error) {
+    postError.value = result.error.message || 'Could not post.'
+    return
   }
+  draft.value = ''
+  resetAudience()
 }
 
 const startEdit = (post) => {

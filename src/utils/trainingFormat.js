@@ -1,4 +1,6 @@
-export const formatTrainingTime = (value) => (value ? String(value).slice(0, 5) : '')
+import { formatClockTime } from './clockTime.js'
+
+export const formatTrainingTime = (value) => formatClockTime(value)
 
 export const formatTrainingDate = (value) => {
   if (!value) return ''
@@ -9,16 +11,7 @@ export const formatTrainingDate = (value) => {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export const formatTrainingClock = (value) => {
-  const raw = formatTrainingTime(value)
-  if (!raw) return ''
-  const [hourText, minuteText] = raw.split(':')
-  const hour = Number(hourText)
-  const minute = Number(minuteText)
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return raw
-  const date = new Date(2000, 0, 1, hour, minute)
-  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-}
+export const formatTrainingClock = (value) => formatClockTime(value)
 
 export const formatTrainingEventWhen = (event) => {
   return [formatTrainingDate(event?.event_date), formatTrainingClock(event?.event_time)].filter(Boolean).join(', ')

@@ -1,5 +1,5 @@
 <template>
-  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="$emit('close')">
     <div class="bg-white dark:bg-slate-800 rounded-lg max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl">
       <div class="p-6 space-y-4">
         <Breadcrumbs
@@ -37,7 +37,7 @@
             <p class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Games pointing at this team</p>
             <p v-if="!games.length" class="text-sm text-gray-500">No mapped games yet.</p>
             <p v-for="game in games" :key="game.id" class="text-sm text-gray-700 dark:text-gray-200">
-              {{ game.game_date }} {{ game.game_time || '' }} · {{ game.scheduling_team_name }}
+              {{ formatCalendarDate(game.game_date) }} {{ formatClockTime(game.game_time) }} · {{ game.scheduling_team_name }}
             </p>
           </div>
           <fieldset class="space-y-3">
@@ -106,6 +106,8 @@ import { genderLabel, resolvedTeamGender } from '../data/teamGender.js'
 import { normalizeTeamRating } from '../data/teamRating.js'
 import TeamEditorModal from './TeamEditorModal.vue'
 import Breadcrumbs from './Breadcrumbs.vue'
+import { formatClockTime } from '../utils/clockTime.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
 
 const props = defineProps({
   unofficialTeams: { type: Array, default: () => [] },

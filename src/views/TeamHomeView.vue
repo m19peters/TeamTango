@@ -56,19 +56,23 @@
               <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Public message</p>
               <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-public-message">{{ teamMessages.public_message || 'No public message yet.' }}</p>
             </div>
+            <div v-if="membership.isStaff" class="pt-2 border-t border-gray-100 dark:border-slate-700 space-y-2">
+              <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Private team message</p>
+              <p class="text-sm text-gray-700 dark:text-gray-200" data-testid="team-private-message">{{ teamMessages.private_message || 'No private message yet.' }}</p>
+            </div>
             <div class="pt-2 border-t border-gray-100 dark:border-slate-700">
               <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Next event</p>
               <p v-if="!nextEvent" class="text-sm text-gray-600 dark:text-gray-300">No upcoming event.</p>
               <div v-else>
                 <p class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ nextEventLabel }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">{{ nextEvent.date }} {{ nextEvent.time || '' }}</p>
+                <p class="text-sm text-gray-600 dark:text-gray-300">{{ formatCalendarDate(nextEvent.date) }} {{ formatClockTime(nextEvent.time) }}</p>
               </div>
             </div>
             <div class="pt-2 border-t border-gray-100 dark:border-slate-700" data-testid="recent-games">
               <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Recent games</p>
               <div v-if="recentGames.length" class="space-y-3 mt-2">
                 <div v-for="game in recentGames" :key="game.id">
-                  <p class="text-sm font-medium">{{ game.date }}</p>
+                  <p class="text-sm font-medium">{{ formatCalendarDate(game.date) }} {{ formatClockTime(game.time) }}</p>
                   <p class="text-sm font-medium">{{ game.opponent_name }}</p>
                   <p class="text-sm text-gray-600 dark:text-gray-300" data-testid="recent-game-result">{{ recentGameResultLabel(game) }}</p>
                 </div>
@@ -78,29 +82,15 @@
           </div>
         </div>
 
-        <div
-          ref="homeTabList"
-          class="flex flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-b border-gray-200 dark:border-slate-700 -mx-1 px-1"
-          data-testid="team-home-tabs"
-          role="tablist"
-          aria-label="Team home"
-        >
-          <button
-            v-for="tab in homeTabs"
-            :key="tab.id"
-            type="button"
-            role="tab"
-            class="shrink-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
-            :class="homeTab === tab.id
-              ? 'border-primary-600 text-primary-700 dark:text-primary-300'
-              : 'border-transparent text-gray-600 dark:text-gray-300'"
-            :aria-selected="homeTab === tab.id"
-            :data-testid="`team-home-tab-${tab.id}`"
-            @click="selectHomeTab(tab.id)"
-          >
-            {{ tab.label }}
-          </button>
-        </div>
+        <HomeTabRow
+          ref="homeTabRow"
+          :tabs="homeTabs"
+          :model-value="homeTab"
+          label="Team home"
+          testid="team-home-tabs"
+          tab-prefix="team-home-tab"
+          @update:model-value="selectHomeTab"
+        />
 
         <div v-if="homeTab === 'feed'" data-testid="team-home-panel-feed">
           <TeamFeed :team-id="team.id" :official="team.listing_status !== 'unofficial'" />
@@ -159,21 +149,22 @@
                 v-if="canRemoveStaff(person)"
                 type="button"
                 class="btn text-sm bg-red-100 text-red-700"
-                @click="removeStaff(person)"
+                @click="staffToRemove = person"
               >
                 Remove
               </button>
             </div>
           </div>
-          <form v-if="membership.isStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
-            <label class="block text-sm font-medium" for="staff-email">Staff email</label>
-            <input id="staff-email" v-model="staffInvite.email" type="email" required class="input-field" />
-            <label class="block text-sm font-medium" for="staff-role">Role</label>
+          <form v-if="membership.isStaff" class="space-y-3 pt-2" novalidate @submit.prevent="inviteStaff">
+            <FormLabel html-for="staff-email" required>Staff email</FormLabel>
+            <input id="staff-email" v-model="staffInvite.email" type="email" class="input-field" />
+            <FormError :message="staffInviteError" testid="staff-invite-error" />
+            <FormLabel html-for="staff-role" required>Role</FormLabel>
             <select id="staff-role" v-model="staffInvite.role" class="input-field">
               <option v-for="role in staffRoleOptions" :key="role" :value="role">{{ role }}</option>
             </select>
             <button type="submit" class="btn btn-primary">Invite staff</button>
-            <p v-if="staffInviteLink" class="text-xs break-all text-gray-600 dark:text-gray-300">They join by signing in with the invited email. {{ staffInviteLink }}</p>
+            <p v-if="staffInviteLink" class="text-sm text-gray-600 dark:text-gray-300">They join by signing in with the invited email. TeamTango does not send that email.</p>
             <button v-if="staffInviteLink" type="button" class="btn btn-secondary text-sm" @click="copyStaffInvite">Copy invite link</button>
           </form>
         </div>
@@ -181,6 +172,19 @@
     </div>
 
     <TeamEditorModal v-if="editTeam && team" :team="team" :back-label="team.name" @close="editTeam = false" @saved="reload" />
+    <ConfirmDialog
+      v-if="staffToRemove"
+      title="Remove staff?"
+      :message="`${staffToRemove.display_name} will leave this team's staff.`"
+      :parents="[{ label: 'Staff', onClick: () => { staffToRemove = null } }]"
+      current="Remove staff"
+      confirm-label="Remove"
+      danger
+      :busy="removingStaff"
+      confirm-testid="confirm-remove-staff"
+      @cancel="staffToRemove = null"
+      @confirm="confirmRemoveStaff"
+    />
   </div>
 </template>
 
@@ -199,7 +203,13 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import UserAvatar from '../components/UserAvatar.vue'
 import TeamEditorModal from '../components/TeamEditorModal.vue'
 import TeamFeed from '../components/TeamFeed.vue'
+import HomeTabRow from '../components/HomeTabRow.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
+import { formatClockTime } from '../utils/clockTime.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import TeamFollowers from '../components/TeamFollowers.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { genderLabel } from '../data/teamGender.js'
@@ -209,6 +219,8 @@ import { supabase } from '../config/supabase.js'
 import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'
 
 const { teamsCrumb, assignmentLabel } = usePageBreadcrumbs()
+const staffToRemove = ref(null)
+const removingStaff = ref(false)
 const membership = useTeamMembershipStore()
 const followStore = useFollowStore()
 const rankingsStore = useRankingsStore()
@@ -223,7 +235,9 @@ const rankingReady = ref(false)
 const staffReady = ref(false)
 const teamMessages = ref({ public_message: '', private_message: '' })
 const homeTab = ref('feed')
-const homeTabList = ref(null)
+const homeTabRow = ref(null)
+const staffInviteError = ref('')
+const homeTabList = computed(() => homeTabRow.value?.list || null)
 const profileDetailsOpen = ref(false)
 const opponentSidesByGameId = ref({})
 const opponentStatusById = ref({})
@@ -368,8 +382,21 @@ const canRemoveStaff = (person) => {
 }
 
 const inviteStaff = async () => {
+  staffInviteError.value = ''
+  if (!String(staffInvite.email || '').trim()) {
+    staffInviteError.value = 'Staff email is required.'
+    return
+  }
+  if (!String(staffInvite.email).includes('@')) {
+    staffInviteError.value = 'Enter a valid staff email.'
+    return
+  }
   const result = await membership.inviteStaff(team.value?.id, staffInvite.email, staffInvite.role)
-  if (!result.error && result.data?.token) {
+  if (result.error) {
+    staffInviteError.value = result.error.message || 'Could not create the staff invite.'
+    return
+  }
+  if (result.data?.token) {
     staffInviteLink.value = `${window.location.origin}/login?redirect=${encodeURIComponent('/teams')}`
     staffInvite.email = ''
   }
@@ -380,8 +407,12 @@ const copyStaffInvite = async () => {
   await navigator.clipboard.writeText(staffInviteLink.value)
 }
 
-const removeStaff = async (person) => {
-  await membership.removeStaff(person)
+const confirmRemoveStaff = async () => {
+  if (!staffToRemove.value) return
+  removingStaff.value = true
+  await membership.removeStaff(staffToRemove.value)
+  removingStaff.value = false
+  staffToRemove.value = null
 }
 
 const review = async (id, approve) => {

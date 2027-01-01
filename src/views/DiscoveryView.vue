@@ -133,7 +133,7 @@
                 <span v-else>{{ team.name.charAt(0).toUpperCase() }}</span>
               </div>
               <div class="min-w-0 overflow-hidden">
-                <p class="font-medium text-gray-900 dark:text-gray-100 truncate" :title="team.name">{{ team.name }}</p>
+                <p class="font-medium text-gray-900 dark:text-gray-100 break-words" :title="team.name">{{ team.name }}</p>
                 <p v-if="team.kind === 'tournament'" class="text-xs text-gray-500">Tournament</p>
               </div>
             </div>
@@ -359,6 +359,7 @@ import { formatMessageWithDates, createMessagePreview } from '../utils/messageUt
 import { getSportAgeGroups, getSportLevels, skillDistance, ageDistance, withCurrentValue } from '../data/sportOptions.js'
 import { discoverGenderForTeam, discoverGenderForTournament, genderLabel } from '../data/teamGender.js'
 import { seasonLabel } from '../data/seasonOptions.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
 
 const authStore = useAuthStore()
 const teamStore = useTeamStore()
@@ -432,10 +433,14 @@ const emptySearchMessage = computed(() => {
 
 const placeLabel = (team) => [team.city, team.state].filter(Boolean).join(', ')
 const distanceLabel = (team) => team.distance == null || team.distance === '' ? '—' : `${Math.round(team.distance)} mi`
+const discoverDateLabel = (value) => {
+  if (!value) return '—'
+  return /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? formatCalendarDate(value) : value
+}
 const openDateLabel = (team) => {
-  if (team.sharedDate) return team.sharedDate
-  if (team.availableDates?.[0]?.date) return team.availableDates[0].date
-  if (team.start_date) return team.start_date
+  if (team.sharedDate) return discoverDateLabel(team.sharedDate)
+  if (team.availableDates?.[0]?.date) return discoverDateLabel(team.availableDates[0].date)
+  if (team.start_date) return discoverDateLabel(team.start_date)
   return '—'
 }
 
@@ -471,7 +476,7 @@ const availabilityDateLabel = (team) => {
 const overlapDescription = (slot) => {
   const you = slot.viewerType === 'travel' ? 'travel' : 'host'
   const them = slot.otherType === 'travel' ? 'travel' : 'host'
-  return `Open on ${slot.date}: you can ${you}, they can ${them}`
+  return `Open on ${discoverDateLabel(slot.date)}: you can ${you}, they can ${them}`
 }
 
 const tournamentAges = computed(() => viewingAsTeamStore.selectedTournament?.age_groups || [])

@@ -390,7 +390,7 @@
     <ScheduleExportModal v-if="showExportModal" @close="closeExportModal" />
 
     <!-- Add/Edit Game Modal -->
-    <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showGameModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="closeGameModal">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md md:max-w-lg w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col">
         <div class="px-6 pt-5">
           <Breadcrumbs class="mb-3" :parents="editorCrumbs(closeGameModal)" :current="gameModalTitle" testid="modal-breadcrumbs" />
@@ -405,11 +405,11 @@
             </button>
           </div>
         </div>
-          <form @submit.prevent="saveGame" class="flex flex-col min-h-0 flex-1">
+          <form novalidate @submit.prevent="saveGame" class="flex flex-col min-h-0 flex-1">
             <div class="px-6 space-y-4 overflow-y-auto min-h-0">
             <div>
-              <label for="scheduled-event-type" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Event type</label>
-              <select id="scheduled-event-type" v-model="gameForm.eventType" required class="input-field" :disabled="recordingOutcome">
+              <FormLabel html-for="scheduled-event-type" required>Event type</FormLabel>
+              <select id="scheduled-event-type" v-model="gameForm.eventType" class="input-field" :disabled="recordingOutcome">
                 <option value="game">Game</option>
                 <option value="practice">Practice</option>
                 <option value="other">Other</option>
@@ -437,12 +437,12 @@
               <button type="button" class="btn btn-secondary text-sm" data-testid="copy-opponent-invite" @click="copyInviteLink">Copy link</button>
             </div>
             <div v-if="gameForm.eventType !== 'game'">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Title</label>
-              <input v-model="gameForm.title" type="text" :required="gameForm.eventType === 'other'" maxlength="120" class="input-field" :placeholder="gameForm.eventType === 'practice' ? 'Practice' : 'Event title'" />
+              <FormLabel :required="gameForm.eventType === 'other'">Title</FormLabel>
+              <input v-model="gameForm.title" type="text" maxlength="120" class="input-field" :placeholder="gameForm.eventType === 'practice' ? 'Practice' : 'Event title'" />
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Date</label>
-              <input v-model="gameForm.date" type="date" required class="input-field" :disabled="recordingOutcome" />
+              <FormLabel required>Date</FormLabel>
+              <input v-model="gameForm.date" type="date" class="input-field" :disabled="recordingOutcome" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Time</label>
@@ -450,20 +450,20 @@
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div v-if="gameForm.eventType === 'game'">
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Home or Away</label>
-                <select v-model="gameForm.homeOrAway" required class="input-field" :disabled="recordingOutcome">
+                <FormLabel required>Home or Away</FormLabel>
+                <select v-model="gameForm.homeOrAway" class="input-field" :disabled="recordingOutcome">
                   <option value="home">Home</option>
                   <option value="away">Away</option>
                 </select>
               </div>
               <div :class="gameForm.eventType === 'game' ? '' : 'col-span-2'">
-                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Duration (minutes)</label>
-                <input v-model.number="gameForm.durationMinutes" type="number" min="1" max="720" required class="input-field" :disabled="recordingOutcome" />
+                <FormLabel required>Duration (minutes)</FormLabel>
+                <input v-model.number="gameForm.durationMinutes" type="number" min="1" max="720" class="input-field" :disabled="recordingOutcome" />
               </div>
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Location</label>
-              <LocationSearch v-model="gameForm.location" :disabled="recordingOutcome" />
+              <FormLabel>Location</FormLabel>
+              <LocationSearch v-model="gameForm.location" :disabled="recordingOutcome" require-place @place="onGamePlace" @unavailable="gamePlacesReady = false" />
             </div>
             <div v-if="gameForm.eventType === 'game'" class="space-y-4 rounded-lg border border-gray-200 dark:border-slate-600 p-3">
               <p class="text-sm font-medium text-gray-700 dark:text-gray-300">Game outcome</p>
@@ -491,6 +491,7 @@
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Notes</label>
               <textarea v-model="gameForm.notes" rows="2" class="input-field" placeholder="Tournament or other details" :disabled="recordingOutcome"></textarea>
             </div>
+            <FormError :message="gameFormError" testid="calendar-event-error" />
             </div>
             <div class="flex space-x-3 p-6 border-t border-gray-200 dark:border-slate-700">
               <button type="button" @click="closeGameModal" class="btn btn-secondary flex-1">{{ inviteLink ? 'Done' : 'Cancel' }}</button>
@@ -503,7 +504,7 @@
     </div>
 
     <!-- Add/Edit Availability Modal -->
-    <div v-if="showAddAvailabilityModal || (editingEvent && editingEvent.kind !== 'game')" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showAddAvailabilityModal || (editingEvent && editingEvent.kind !== 'game')" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="closeModal">
               <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full max-h-[85vh] overflow-y-auto shadow-2xl">
         <div class="p-6">
           <Breadcrumbs class="mb-3" :parents="editorCrumbs(closeModal)" :current="editingEvent ? 'Edit event' : 'Add availability'" testid="modal-breadcrumbs" />
@@ -521,7 +522,7 @@
             </button>
           </div>
 
-          <form @submit.prevent="saveEvent" class="space-y-4">
+          <form novalidate @submit.prevent="saveEvent" class="space-y-4">
             <!-- Team Display -->
             <div v-if="viewingAsTeamStore.selectedTeam" class="bg-gray-50 dark:bg-slate-700 rounded-lg p-4">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Team</label>
@@ -548,8 +549,8 @@
             </div>
 
             <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Type</label>
-              <select v-model="eventForm.type" required class="input-field" @change="resetFormForType">
+              <FormLabel required>Type</FormLabel>
+              <select v-model="eventForm.type" class="input-field" @change="resetFormForType">
                 <option value="available">Available to Host</option>
                 <option value="travel">Available to Travel</option>
                 <option value="unavailable">Unavailable</option>
@@ -558,9 +559,7 @@
 
             <!-- Date Selection -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                {{ eventForm.type === 'travel' ? 'Date(s)' : 'Date' }}
-              </label>
+              <FormLabel required>{{ eventForm.type === 'travel' ? 'Date(s)' : 'Date' }}</FormLabel>
               
               <!-- Quick Weekend Buttons for Travel -->
               <div v-if="eventForm.type === 'travel'" class="mb-3">
@@ -578,12 +577,10 @@
 
               <div class="grid grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Start Date</label>
                   <div class="relative">
                     <input
                       v-model="eventForm.startDate"
                       type="date"
-                      required
                       :min="getTodayDate()"
                       class="input-field pr-10 cursor-pointer"
                       autocomplete="off"
@@ -679,12 +676,11 @@
 
               <div v-if="!eventForm.allDay" class="grid grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Start Time</label>
+                  <FormLabel required>Start Time</FormLabel>
                   <div class="relative">
                     <input
                       v-model="eventForm.time"
                       type="time"
-                      :required="eventForm.type === 'available' && !eventForm.allDay"
                       class="input-field pr-10 cursor-pointer"
                       autocomplete="off"
                       @click="focusTimeInput"
@@ -736,8 +732,8 @@
                 </div>
 
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Duration (hours)</label>
-                  <select v-model="eventForm.duration" :required="!eventForm.allDay" class="input-field">
+                  <FormLabel required>Duration (hours)</FormLabel>
+                  <select v-model="eventForm.duration" class="input-field">
                     <option value="1">1 hour</option>
                     <option value="1.5">1.5 hours</option>
                     <option value="2">2 hours</option>
@@ -750,6 +746,8 @@
                 </div>
               </div>
             </div>
+
+            <FormError :message="availabilityFormError" testid="calendar-availability-error" />
 
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Notes (Optional)</label>
@@ -783,7 +781,7 @@
     </div>
 
     <!-- Event Detail Modal (Mobile-First) -->
-    <div v-if="showEventDetailModal && selectedEventForDetail" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showEventDetailModal && selectedEventForDetail" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="closeEventDetailModal">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-sm w-full shadow-2xl">
         <div class="p-6">
           <Breadcrumbs class="mb-3" :parents="[{ label: 'Calendar', onClick: closeEventDetailModal }]" current="Event details" testid="modal-breadcrumbs" />
@@ -847,7 +845,7 @@
             <div>
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Date</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">
-                {{ new Date(selectedEventForDetail.date).toLocaleDateString('en-US', {
+                {{ formatCalendarDate(selectedEventForDetail.date, {
                   weekday: 'long',
                   year: 'numeric',
                   month: 'long',
@@ -860,10 +858,7 @@
             <div v-if="selectedEventForDetail.time">
               <p class="text-sm font-medium text-gray-600 dark:text-gray-400">Time</p>
               <p class="text-lg text-gray-900 dark:text-gray-100">
-                {{ new Date('2000-01-01T' + String(selectedEventForDetail.time).slice(0, 8)).toLocaleTimeString('en-US', {
-                  hour: 'numeric',
-                  minute: '2-digit'
-                }) }}
+                {{ formatClockTime(selectedEventForDetail.time) }}
                 <span v-if="selectedEventForDetail.duration && selectedEventForDetail.type !== 'travel'">
                   ({{ selectedEventForDetail.duration }}h)
                 </span>
@@ -942,6 +937,12 @@ import { buildIcs, downloadExport } from '../utils/scheduleExport.js'
 import { directionsUrl } from '../utils/mapsNavigation.js'
 import { useRosterStore } from '../stores/roster.js'
 import { genderLabel } from '../data/teamGender.js'
+import { formatClockTime } from '../utils/clockTime.js'
+import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate.js'
+import FormError from '../components/FormError.vue'
+import FormLabel from '../components/FormLabel.vue'
+import { supabase } from '../config/supabase.js'
+import { resolveRecentGameResult } from '../utils/gameResult.js'
 
 const teamStore = useTeamStore()
 const scheduleStore = useScheduleStore()
@@ -1058,15 +1059,8 @@ const filteredEvents = computed(() => {
 
 const formatEventForList = (event) => ({
   ...event,
-  formattedDate: new Date(event.date).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  }),
-  displayTime: event.time ? new Date('2000-01-01T' + String(event.time).slice(0, 8)).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit'
-  }) : (event.all_day ? 'All Day' : 'No time specified')
+  formattedDate: formatCalendarDate(event.date),
+  displayTime: event.time ? formatClockTime(event.time) : (event.all_day ? 'All Day' : 'No time specified')
 })
 
 const listEvents = computed(() => {
@@ -1086,11 +1080,11 @@ const upcomingEvents = computed(() => {
   
   return filteredEvents.value
     .filter(event => {
-      const eventDate = new Date(event.date)
+      const eventDate = parseCalendarDate(event.date) || new Date(event.date)
       eventDate.setHours(0, 0, 0, 0)
       return eventDate >= today
     })
-    .sort((a, b) => new Date(a.date) - new Date(b.date))
+    .sort((a, b) => (parseCalendarDate(a.date) || new Date(a.date)) - (parseCalendarDate(b.date) || new Date(b.date)))
     .map(formatEventForList)
 })
 
@@ -1170,6 +1164,7 @@ const closeModal = () => {
   detailReturnEvent.value = null
   showAddAvailabilityModal.value = false
   editingEvent.value = null
+  availabilityFormError.value = ''
   resetForm()
 }
 
@@ -1280,6 +1275,8 @@ const resetGameForm = () => {
   gameForm.homeOrAway = 'home'
   gameForm.durationMinutes = 60
   gameForm.location = ''
+  gamePlaceId.value = null
+  gameFormError.value = ''
   gameForm.notes = ''
   gameForm.outcome = ''
   gameForm.teamScore = ''
@@ -1385,6 +1382,8 @@ const fillScheduledForm = (event) => {
   gameForm.homeOrAway = event.home_or_away === 'away' ? 'away' : 'home'
   gameForm.durationMinutes = event.duration_minutes || 60
   gameForm.location = event.location || ''
+  gamePlaceId.value = event.location ? 'existing' : null
+  gameFormError.value = ''
   gameForm.notes = event.notes || ''
   gameForm.outcome = event.outcome || ''
   gameForm.teamScore = event.team_score ?? ''
@@ -1400,12 +1399,52 @@ const recordOutcome = (event) => {
   })
 }
 
+const gameFormError = ref('')
+const availabilityFormError = ref('')
+const gamePlacesReady = ref(true)
+const gamePlaceId = ref(null)
+const onGamePlace = (place) => {
+  gamePlaceId.value = place?.placeId || (gamePlacesReady.value ? null : 'typed')
+}
 const saveGame = async () => {
   const teamId = viewingAsTeamStore.selectedTeamId
   if (!teamId) return
+  gameFormError.value = ''
+  if (!gameForm.date) {
+    gameFormError.value = 'Date is required.'
+    return
+  }
+  if (gameForm.eventType === 'other' && !String(gameForm.title || '').trim()) {
+    gameFormError.value = 'Title is required.'
+    return
+  }
+  if (gameForm.durationMinutes === '' || gameForm.durationMinutes == null) {
+    gameFormError.value = 'Duration is required.'
+    return
+  }
+  if (gameForm.eventType === 'game' && !gameForm.homeOrAway) {
+    gameFormError.value = 'Home or Away is required.'
+    return
+  }
+  if (gameForm.eventType === 'game' && !gameForm.opponentTeamId && !gameForm.createUnofficial) {
+    gameFormError.value = 'Choose an opponent or create a team.'
+    return
+  }
+  if (gameForm.eventType === 'game' && gameForm.createUnofficial && !String(gameForm.createName || gameForm.opponentName || '').trim()) {
+    gameFormError.value = 'Opponent name is required.'
+    return
+  }
+  if (String(gameForm.location || '').trim() && gamePlacesReady.value && !gamePlaceId.value) {
+    gameFormError.value = 'Choose a location from the place list.'
+    return
+  }
   loading.value = true
   const result = await scheduleStore.saveGame(teamId, gameForm, editingGame.value?.id || null)
   loading.value = false
+  if (result.error) {
+    gameFormError.value = result.error.message || 'Could not save this event.'
+    return
+  }
   if (!result.error) {
     if (result.inviteToken) {
       inviteLink.value = scheduleStore.opponentInviteLink(result.inviteToken)
@@ -1511,25 +1550,26 @@ const handleEventClick = (event) => {
 }
 
 const saveEvent = async () => {
+  availabilityFormError.value = ''
   loading.value = true
   
   try {
     // Validate required fields based on type
     if (!eventForm.startDate) {
-      throw new Error('Start date is required')
+      throw new Error('Start date is required.')
     }
     
     if (eventForm.type === 'available' && !eventForm.allDay) {
       if (!eventForm.time) {
-        throw new Error('Start time is required for hosting availability when not all-day')
+        throw new Error('Start time is required for hosting availability when not all-day.')
       }
       if (!eventForm.duration) {
-        throw new Error('Duration is required for hosting availability')
+        throw new Error('Duration is required for hosting availability.')
       }
     }
     
     if (!viewingAsTeamStore.selectedTeamId) {
-      throw new Error('Team selection is required')
+      throw new Error('Team selection is required.')
     }
     
     // Ensure eventForm has the current selected team
@@ -1630,6 +1670,7 @@ const saveEvent = async () => {
     closeModal()
   } catch (error) {
     console.error('Error saving event:', error)
+    availabilityFormError.value = error.message || 'Could not save this availability.'
     notificationStore.error('Save Failed', error.message)
   } finally {
     loading.value = false
@@ -1678,6 +1719,8 @@ const formatOutcome = (event) => {
     if (event.result_disputed) return `${teamResult ? teamResult + ' · ' : ''}${official} · Disputed`
     return teamResult ? `${teamResult} · ${official}` : official
   }
+  if (event.result_disputed) return teamResult ? `${teamResult} · Disputed` : 'Disputed'
+  if (event.result_unofficial) return teamResult ? `Unofficial: ${teamResult}` : 'Unofficial result'
   return teamResult
 }
 
@@ -1720,6 +1763,40 @@ const downloadPlayerCalendar = () => {
   })
 }
 
+const loadOpponentSides = async (teamId, games) => {
+  const sides = {}
+  const statuses = {}
+  const gameIds = [...new Set((games || []).map(game => game.game_id).filter(Boolean))]
+  const opponentIds = [...new Set((games || []).map(game => game.opponent_team_id).filter(Boolean))]
+  if (!teamId) return { sides, statuses }
+  if (gameIds.length) {
+    const { data, error } = await supabase
+      .from('team_games')
+      .select('team_id, game_id, outcome, team_score, opponent_score')
+      .in('game_id', gameIds)
+      .neq('team_id', teamId)
+    if (error) {
+      console.error('Error loading opponent game results:', error)
+    } else {
+      for (const side of data || []) {
+        if (side.game_id && !sides[side.game_id]) sides[side.game_id] = side
+      }
+    }
+  }
+  if (opponentIds.length) {
+    const { data, error } = await supabase
+      .from('teams')
+      .select('id, listing_status')
+      .in('id', opponentIds)
+    if (error) {
+      console.error('Error loading opponent listing status:', error)
+    } else {
+      for (const row of data || []) statuses[row.id] = row.listing_status
+    }
+  }
+  return { sides, statuses }
+}
+
 const loadTeamCalendar = async () => {
   const isCurrent = startSessionCheck()
   try {
@@ -1751,7 +1828,16 @@ const loadTeamCalendar = async () => {
       team: teamName,
       title: getEventTitle(availability.type, teamName)
     }))
-    const gameEvents = scheduleStore.games.map(game => mapGameEvent(game, teamName))
+    const { sides: opponentSides, statuses: opponentStatuses } = await loadOpponentSides(teamId, scheduleStore.games)
+    if (!isCurrent()) return
+    const gameEvents = scheduleStore.games.map(game => {
+      const mapped = mapGameEvent(game, teamName)
+      const opponentStatus = game.opponent_team_id ? opponentStatuses[game.opponent_team_id] : null
+      const resolved = resolveRecentGameResult(game, opponentSides[game.game_id], opponentStatus)
+      mapped.result_disputed = Boolean(resolved.disputed)
+      mapped.result_unofficial = Boolean(resolved.unofficial)
+      return mapped
+    })
     
     events.value = [...teamEvents, ...gameEvents]
   } catch (error) {
@@ -1853,8 +1939,7 @@ const generateDates = (startDate, endDate) => {
 };
 
 const formatDateShort = (dateStr) => {
-  const date = new Date(dateStr);
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return formatCalendarDate(dateStr, { month: 'short', day: 'numeric' });
 };
 
 onMounted(async () => {

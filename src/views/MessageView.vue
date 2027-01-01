@@ -12,6 +12,7 @@ import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useGroupMessagesStore } from '../stores/groupMessages.js'
 import { useDirectMessagesStore } from '../stores/directMessages.js'
 import { useRosterStore } from '../stores/roster.js'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import AvailabilityPicker from '../components/AvailabilityPicker.vue'
 import MessageDisplay from '../components/MessageDisplay.vue'
@@ -431,7 +432,10 @@ const startDirectWith = async (userId) => {
   showDirectModal.value = false
   inboxFilter.value = 'all'
   if (route.query.user) {
-    router.replace({ path: '/messages' })
+    const query = typeof route.query.from === 'string' && route.query.from
+      ? { from: route.query.from }
+      : {}
+    router.replace({ path: '/messages', query })
   }
   if (result.data) {
     await selectConversation(result.data)
@@ -486,6 +490,13 @@ const messagePreview = computed(() => {
   return createMessagePreview(newMessage.value.trim(), selectedDates.value)
 })
 
+const messageCrumbs = computed(() => {
+  if (route.query.from === 'roster') {
+    return [{ label: 'Roster', to: '/roster' }]
+  }
+  return [{ label: 'Feed', to: '/feed' }]
+})
+
 watch(() => [viewingAsTeamStore.selectedTeamId, viewingAsTeamStore.selectedTournamentId], () => {
   messagesStore.setCurrentConversation(null)
   showMobileChat.value = false
@@ -505,6 +516,7 @@ watch(() => route.query.user, async (userId) => {
   <div :class="props.isModal ? 'h-full bg-gray-50 dark:bg-slate-900' : 'min-h-screen bg-gray-50 dark:bg-slate-900'">
     <div v-if="!props.isModal" class="bg-white dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        <Breadcrumbs class="mb-2" :parents="messageCrumbs" current="Messages" />
         <div class="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Messages</h1>
@@ -830,8 +842,14 @@ watch(() => route.query.user, async (userId) => {
       </div>
     </div>
 
-    <div v-if="showDirectModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showDirectModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="showDirectModal = false">
       <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[{ label: 'Messages', onClick: () => { showDirectModal = false } }]"
+          current="New message"
+          testid="modal-breadcrumbs"
+        />
         <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">New message</h3>
         <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
           {{ isPlayerSide
@@ -860,8 +878,14 @@ watch(() => route.query.user, async (userId) => {
       </div>
     </div>
 
-    <div v-if="showGroupModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showGroupModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="showGroupModal = false">
       <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[{ label: 'Messages', onClick: () => { showGroupModal = false } }]"
+          current="New group"
+          testid="modal-breadcrumbs"
+        />
         <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">New group</h3>
         <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Choose people from this team. The manager and linked roster accounts can be included.</p>
         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Group name</label>

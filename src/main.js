@@ -24,8 +24,10 @@ import DiscoveryGate from './views/DiscoveryGate.vue'
 import RosterGate from './views/RosterGate.vue'
 import FeedView from './views/FeedView.vue'
 import RankingsView from './views/RankingsView.vue'
+import HelpView from './views/HelpView.vue'
 import InviteView from './views/InviteView.vue'
 import OpponentInviteView from './views/OpponentInviteView.vue'
+import MessageView from './views/MessageView.vue'
 
 import { useAuthStore } from './stores/auth.js'
 import { useTeamMembershipStore } from './stores/teamMembership.js'
@@ -65,9 +67,11 @@ const router = createRouter({
     { path: '/discovery', name: 'Discovery', component: DiscoveryGate, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/roster', name: 'Roster', component: RosterGate, meta: { requiresAuth: true, needsSelection: true } },
     { path: '/rankings', name: 'Rankings', component: RankingsView, meta: { requiresAuth: true } },
+    { path: '/help', name: 'Help', component: HelpView, meta: { requiresAuth: true } },
+    { path: '/help/:slug', name: 'HelpArticle', component: HelpView, meta: { requiresAuth: true } },
     { path: '/invite/:token', name: 'Invite', component: InviteView },
     { path: '/opponent-invite/:token', name: 'OpponentInvite', component: OpponentInviteView },
-    { path: '/messages', redirect: '/feed', meta: { requiresAuth: true } },
+    { path: '/messages', name: 'Messages', component: MessageView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId', name: 'TournamentLink', component: TournamentHomeView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/home', name: 'TournamentHomeLink', component: TournamentHomeView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/standings', name: 'TournamentStandingsLink', component: StandingsView, meta: { requiresAuth: true } },
@@ -170,7 +174,10 @@ router.beforeEach(async (to, from, next) => {
       next(to.name === 'Standings' ? '/tournaments' : '/teams')
       return
     }
-    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'team' && teamMembership.isPlayerSide) {
+    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'team' && (
+      teamMembership.isPlayerSide
+      || viewingAsTeamStore.selectedTeam?.listing_status === 'unofficial'
+    )) {
       next('/home')
       return
     }

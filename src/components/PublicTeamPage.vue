@@ -63,7 +63,7 @@
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Game schedule</h2>
         <div v-if="scheduleGames.length" class="space-y-3">
           <div v-for="game in scheduleGames" :key="game.id">
-            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ game.date }} {{ game.time || '' }}</p>
+            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ formatCalendarDate(game.date) }} {{ formatClockTime(game.time) }}</p>
             <p class="text-sm font-medium">{{ game.opponent_name }}{{ game.home_or_away ? ` · ${game.home_or_away === 'away' ? 'Away' : 'Home'}` : '' }}</p>
             <p v-if="game.location" class="text-sm text-gray-600 dark:text-gray-300">{{ game.location }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ outcomeLabel(game) }}</p>
@@ -76,7 +76,7 @@
         <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-3">Availability</h2>
         <div v-if="upcomingAvailability.length" class="space-y-3">
           <div v-for="slot in upcomingAvailability" :key="slot.id">
-            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ slot.date }} {{ availabilityTime(slot) }}</p>
+            <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ formatCalendarDate(slot.date) }} {{ availabilityTime(slot) }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ availabilityLabel(slot) }}</p>
           </div>
         </div>
@@ -98,6 +98,9 @@ import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
 import { useFeedStore } from '../stores/feeds.js'
 import { outcomePostSubtitle, outcomePostTitle } from '../utils/feedOutcome.js'
+import { formatClockTime } from '../utils/clockTime.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
+import { resolveRecentGameResult } from '../utils/gameResult.js'
 
 const PUBLIC_TEAM_SELECT = `
   id,
@@ -141,6 +144,8 @@ const team = ref(null)
 const publicMessage = ref('')
 const games = ref([])
 const availability = ref([])
+const opponentSidesByGameId = ref({})
+const opponentStatusById = ref({})
 
 const ratingLabel = computed(() => teamRatingLabel(team.value?.rating))
 
@@ -169,16 +174,61 @@ const teamFollowerLabel = computed(() => {
   return count === 1 ? '1 follower' : `${count} followers`
 })
 
-const scoreLabel = (game) => {
-  if (game.team_score == null || game.opponent_score == null) return ''
-  return `${game.team_score}-${game.opponent_score}`
+const outcomeLabel = (game) => {
+  const opponentSide = game.game_id ? opponentSidesByGameId.value[game.game_id] : null
+  const opponentStatus = game.opponent_team_id ? opponentStatusById.value[game.opponent_team_id] : null
+  const resolved = resolveRecentGameResult(game, opponentSide, opponentStatus)
+  if (!resolved.outcome && resolved.teamScore == null && resolved.opponentScore == null) {
+    return game.date >= today() ? 'Upcoming' : 'No outcome yet'
+  }
+  const labels = { win: 'Win', loss: 'Loss', tie: 'Tie' }
+  const outcome = labels[resolved.outcome] || ''
+  const score = resolved.teamScore != null && resolved.opponentScore != null
+    ? `${resolved.teamScore}-${resolved.opponentScore}`
+    : ''
+  const text = [outcome, score].filter(Boolean).join(' ')
+  if (resolved.disputed) return text ? `${text} · Disputed` : 'Disputed'
+  if (resolved.unofficial) return text ? `Unofficial: ${text}` : 'Unofficial result'
+  return text || 'No outcome yet'
 }
 
-const outcomeLabel = (game) => {
-  if (game.date >= today() && !game.outcome) return 'Upcoming'
-  const outcome = game.outcome ? game.outcome[0].toUpperCase() + game.outcome.slice(1) : 'No outcome yet'
-  const score = scoreLabel(game)
-  return score ? `${outcome} ${score}` : outcome
+const loadOpponentResults = async (teamId, gameRows) => {
+  opponentSidesByGameId.value = {}
+  opponentStatusById.value = {}
+  const gameIds = [...new Set((gameRows || []).map(game => game.game_id).filter(Boolean))]
+  const opponentIds = [...new Set((gameRows || []).map(game => game.opponent_team_id).filter(Boolean))]
+  if (!teamId) return
+
+  if (gameIds.length) {
+    const { data, error } = await supabase
+      .from('team_games')
+      .select('team_id, game_id, outcome, team_score, opponent_score')
+      .in('game_id', gameIds)
+      .neq('team_id', teamId)
+    if (error) {
+      console.error('Error loading opponent game results:', error)
+    } else {
+      const sides = {}
+      for (const side of data || []) {
+        if (side.game_id && !sides[side.game_id]) sides[side.game_id] = side
+      }
+      opponentSidesByGameId.value = sides
+    }
+  }
+
+  if (opponentIds.length) {
+    const { data, error } = await supabase
+      .from('teams')
+      .select('id, listing_status')
+      .in('id', opponentIds)
+    if (error) {
+      console.error('Error loading opponent listing status:', error)
+    } else {
+      const statuses = {}
+      for (const row of data || []) statuses[row.id] = row.listing_status
+      opponentStatusById.value = statuses
+    }
+  }
 }
 
 const availabilityLabel = (slot) => {
@@ -188,7 +238,7 @@ const availabilityLabel = (slot) => {
 
 const availabilityTime = (slot) => {
   if (slot.all_day || !slot.time) return slot.all_day ? 'All day' : ''
-  return slot.time
+  return formatClockTime(slot.time)
 }
 
 const refreshRanking = async () => {
@@ -209,6 +259,8 @@ const loadTeamPage = async (teamId) => {
   publicMessage.value = ''
   games.value = []
   availability.value = []
+  opponentSidesByGameId.value = {}
+  opponentStatusById.value = {}
 
   if (!teamId) {
     loading.value = false
@@ -253,6 +305,7 @@ const loadTeamPage = async (teamId) => {
       games.value = []
     } else {
       games.value = gameRows || []
+      await loadOpponentResults(teamId, games.value)
     }
 
     if (availabilityError) {

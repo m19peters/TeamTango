@@ -33,7 +33,7 @@
           v-else
           :title="item.owner_name"
           :subtitle="itemLabel(item)"
-          :body="item.body"
+          :body="itemBody(item)"
           :created-at="item.created_at"
           :testid="`for-you-${item.item_kind}`"
         />
@@ -51,6 +51,7 @@ import FeedPostCard from '../components/FeedPostCard.vue'
 import FeedThread from '../components/FeedThread.vue'
 import FollowingModal from '../components/FollowingModal.vue'
 import { useFollowStore } from '../stores/follows.js'
+import { formatCalendarDate } from '../utils/calendarDate.js'
 
 const feedStore = useFeedStore()
 provide('feedTeamLinkContext', { pageTeamId: null, backLabel: 'Feed', ancestors: [] })
@@ -59,6 +60,12 @@ const publicItems = computed(() => feedStore.forYou.filter((item) => {
   if (item.item_kind === 'score' || item.item_kind === 'availability') return true
   return item.item_kind === 'post' && item.payload?.is_public === true
 }))
+
+const itemBody = (item) => {
+  if (item.item_kind !== 'availability') return item.body
+  const match = String(item.body || '').match(/^(\d{4}-\d{2}-\d{2})(.*)$/)
+  return match ? `${formatCalendarDate(match[1])}${match[2]}` : item.body
+}
 
 const itemLabel = (item) => {
   if (item.item_kind === 'score') return 'Score'

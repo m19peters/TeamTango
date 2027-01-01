@@ -31,29 +31,15 @@
         <InquiryList v-if="membership.isTournamentStaff && tournament.event_kind === 'training'" kind="tournament" :owner-id="tournament.id" :event-kind="tournament.event_kind" />
 
         <template v-if="tournament.event_kind !== 'training'">
-          <div
-            ref="homeTabList"
-            class="flex flex-nowrap gap-1 overflow-x-auto overscroll-x-contain border-b border-gray-200 dark:border-slate-700 -mx-1 px-1"
-            data-testid="tournament-home-tabs"
-            role="tablist"
-            aria-label="Tournament home"
-          >
-            <button
-              v-for="tab in homeTabs"
-              :key="tab.id"
-              type="button"
-              role="tab"
-              class="shrink-0 px-3 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap"
-              :class="homeTab === tab.id
-                ? 'border-primary-600 text-primary-700 dark:text-primary-300'
-                : 'border-transparent text-gray-600 dark:text-gray-300'"
-              :aria-selected="homeTab === tab.id"
-              :data-testid="`tournament-home-tab-${tab.id}`"
-              @click="selectHomeTab(tab.id)"
-            >
-              {{ tab.label }}
-            </button>
-          </div>
+          <HomeTabRow
+            ref="homeTabRow"
+            :tabs="homeTabs"
+            :model-value="homeTab"
+            label="Tournament home"
+            testid="tournament-home-tabs"
+            tab-prefix="tournament-home-tab"
+            @update:model-value="selectHomeTab"
+          />
 
           <div v-if="homeTab === 'feed'" data-testid="tournament-home-panel-feed">
             <TournamentFeed
@@ -145,6 +131,7 @@ import TournamentFeed from '../components/TournamentFeed.vue'
 import TournamentHomePanel from '../components/TournamentHomePanel.vue'
 import TournamentInquiries from '../components/TournamentInquiries.vue'
 import InquiryList from '../components/InquiryList.vue'
+import HomeTabRow from '../components/HomeTabRow.vue'
 import { useTournamentManageStore } from '../stores/tournamentManage.js'
 import { genderLabel } from '../data/teamGender.js'
 import { eventKindLabel } from '../utils/eventKind.js'
@@ -164,7 +151,8 @@ const staffInvite = reactive({ email: '', role: 'staff' })
 const staffInviteLink = ref('')
 const staffReady = ref(false)
 const homeTab = ref('feed')
-const homeTabList = ref(null)
+const homeTabRow = ref(null)
+const homeTabList = computed(() => homeTabRow.value?.list || null)
 
 const tournament = computed(() => viewingAsTeamStore.selectedTournament)
 const staffRoleOptions = ['director', 'staff']

@@ -23,8 +23,8 @@ import NotificationRail from './components/NotificationRail.vue'
 import Toast from './components/Toast.vue'
 import UserAvatar from './components/UserAvatar.vue'
 import BrandLogo from './components/BrandLogo.vue'
-import Breadcrumbs from './components/Breadcrumbs.vue'
 import SiteNav from './components/SiteNav.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import { usePageBreadcrumbs } from './composables/usePageBreadcrumbs.js'
 import { clearSessionStores } from './stores/sessionCleanup.js'
 import { startSessionCheck, waitForStaleActions } from './utils/session.js'
@@ -143,9 +143,32 @@ const homeUnread = computed(() => {
   return feedStore.assignmentUnread('team', viewingAsTeamStore.selectedTeamId)
 })
 
+const pageLabelForHelp = () => {
+  if (route.path === '/home') return assignmentTitle.value
+  if (route.path.startsWith('/help')) return 'Help'
+  return currentPageLabel.value
+}
+
 const clearAssignmentAndGo = (path) => {
-  viewingAsTeamStore.clearViewingAsTeam()
   menuOpen.value = false
+  if (path === '/help' || path.startsWith('/help/')) {
+    router.push({
+      path,
+      state: {
+        helpOrigin: {
+          path: route.path,
+          fullPath: route.fullPath,
+          label: pageLabelForHelp(),
+          teamId: viewingAsTeamStore.selectedTournamentId || viewingAsTeamStore.selectedTrainingId ? null : viewingAsTeamStore.selectedTeamId,
+          tournamentId: viewingAsTeamStore.selectedTournamentId,
+          trainingId: viewingAsTeamStore.selectedTrainingId,
+          assignmentLabel: viewingAsTeamStore.isOpen ? assignmentTitle.value : null
+        }
+      }
+    })
+    return
+  }
+  viewingAsTeamStore.clearViewingAsTeam()
   router.push(path)
 }
 
@@ -327,24 +350,21 @@ onUnmounted(() => {
       </main>
     </div>
 
-    <div v-if="showLogoutConfirmation" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-sm w-full p-6">
-        <Breadcrumbs
-          class="mb-3"
-          :parents="[
-            { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false; railOpen = false } },
-            { label: 'Notifications', onClick: () => { showLogoutConfirmation = false; railOpen = true } }
-          ]"
-          current="Sign out"
-          testid="modal-breadcrumbs"
-        />
-        <h3 class="text-lg font-medium mb-4">Sign out?</h3>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" @click="showLogoutConfirmation = false">Cancel</button>
-          <button type="button" class="btn flex-1 bg-red-600 text-white" @click="signOutOfApp">Log Out</button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      v-if="showLogoutConfirmation"
+      title="Sign out?"
+      confirm-label="Log Out"
+      busy-label="Signing out..."
+      danger
+      :parents="[
+        { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false; railOpen = false } },
+        { label: 'Notifications', onClick: () => { showLogoutConfirmation = false; railOpen = true } }
+      ]"
+      current="Sign out"
+      confirm-testid="confirm-sign-out"
+      @cancel="showLogoutConfirmation = false"
+      @confirm="signOutOfApp"
+    />
 
     <NotificationRail
       :open="railOpen && authStore.isAuthenticated && !shellBusy"
