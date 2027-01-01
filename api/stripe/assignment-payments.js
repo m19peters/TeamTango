@@ -9,7 +9,7 @@ import {
   refreshConnectAccount,
   requireUser,
   userClient
-} from '../stripe-lib.js'
+} from '../../lib/stripe-lib.js'
 
 function playerName(player) {
   return `${player?.first_name || ''} ${player?.last_name || ''}`.trim() || 'Player'

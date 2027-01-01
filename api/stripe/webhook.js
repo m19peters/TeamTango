@@ -10,7 +10,7 @@ import {
   markTournamentPaymentRefunded,
   readRawBody,
   refreshConnectAccount
-} from '../stripe-lib.js'
+} from '../../lib/stripe-lib.js'
 
 export const config = {
   api: {

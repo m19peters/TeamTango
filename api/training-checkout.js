@@ -10,7 +10,7 @@ import {
   requestOrigin,
   requireUser,
   userClient
-} from './stripe-lib.js'
+} from '../lib/stripe-lib.js'
 
 async function loadRegistrationForPayer(admin, accessToken, { registrationId, token }) {
   const supabase = userClient(accessToken)

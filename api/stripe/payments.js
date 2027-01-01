@@ -11,7 +11,7 @@ import {
   requestOrigin,
   requireUser,
   userClient
-} from '../stripe-lib.js'
+} from '../../lib/stripe-lib.js'
 import { formatTrainingEventWhen } from '../../src/utils/trainingFormat.js'
 
 async function requireTrainingStaff(accessToken, trainingId) {

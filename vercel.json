@@ -5,6 +5,14 @@
   "installCommand": "npm install",
   "rewrites": [
     {
+      "source": "/api/team-refund",
+      "destination": "/api/team-checkout?refund=1"
+    },
+    {
+      "source": "/api/tournament-refund",
+      "destination": "/api/tournament-checkout?refund=1"
+    },
+    {
       "source": "/teams/:path*",
       "destination": "/index.html"
     },
