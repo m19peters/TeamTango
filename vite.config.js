@@ -118,7 +118,8 @@ function apiPlugin() {
             result = await refundTrainingPayment({
               accessToken: token,
               eventId: body.eventId,
-              playerId: body.playerId
+              playerId: body.playerId,
+              headOnly: Boolean(body.headOnly)
             })
           }
 

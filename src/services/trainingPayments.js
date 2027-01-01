@@ -82,8 +82,8 @@ export function confirmCheckout({ sessionId, token, registrationId }) {
   return postJson('/api/training-checkout', { sessionId, token, registrationId })
 }
 
-export function refundSignup({ eventId, playerId }) {
-  return postJson('/api/training-refund', { eventId, playerId })
+export function refundSignup({ eventId, playerId, headOnly = false }) {
+  return postJson('/api/training-refund', { eventId, playerId, headOnly })
 }
 
 export async function payLinkFor(registrationId) {

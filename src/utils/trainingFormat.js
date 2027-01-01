@@ -24,6 +24,22 @@ export const formatTrainingEventWhen = (event) => {
   return [formatTrainingDate(event?.event_date), formatTrainingClock(event?.event_time)].filter(Boolean).join(', ')
 }
 
+export const parsePaymentInstant = (value) => {
+  if (!value) return null
+  const raw = String(value).trim()
+  if (!raw) return null
+  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T')
+  const hasZone = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(normalized)
+  const date = new Date(hasZone ? normalized : `${normalized}Z`)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export const formatPaymentTime = (value) => {
+  const date = parsePaymentInstant(value)
+  if (!date) return value ? String(value) : ''
+  return date.toLocaleString()
+}
+
 export const eventAgeGroups = (event) => {
   if (Array.isArray(event?.age_groups) && event.age_groups.length) return event.age_groups
   return event?.age_group ? [event.age_group] : []
