@@ -209,7 +209,7 @@ const registrations = computed(() => (teamMessaging.value
 const registeredTeams = computed(() => registrations.value.filter(row => row.status === 'registered'))
 const myTeams = computed(() => (props.canPost ? [] : registeredTeams.value.filter(row => {
   const role = teamMembership.roleFor(row.team_id)
-  return role === 'manager' || role === 'coach'
+  return role === 'director' || role === 'manager' || role === 'coach'
 })))
 const myTeamName = computed(() => myTeams.value.find(row => row.team_id === asTeamId.value)?.teams?.name || 'your team')
 const canFilter = computed(() => teamMessaging.value && (props.canPost || myTeams.value.length > 0))

@@ -380,7 +380,7 @@ async function main() {
   for (const [teamIndex, spec] of teamSpecs.entries()) {
     const staff = staffIds[spec.org.slug]
     const team = await upsertTeam(admin, hockey.id, staff.manager, spec, teamIndex, spec.level === 'A' ? aIndex++ : 0)
-    await upsertStaff(admin, 'team_staff', { team_id: team.id, user_id: staff.manager }, { team_id: team.id, user_id: staff.manager, role: 'manager' })
+    await upsertStaff(admin, 'team_staff', { team_id: team.id, user_id: staff.manager }, { team_id: team.id, user_id: staff.manager, role: 'director' })
     await upsertStaff(admin, 'team_staff', { team_id: team.id, user_id: staff.coachA }, { team_id: team.id, user_id: staff.coachA, role: 'coach' })
     await upsertStaff(admin, 'team_staff', { team_id: team.id, user_id: staff.coachB }, { team_id: team.id, user_id: staff.coachB, role: 'coach' })
     if (!teamsByOrg[spec.org.slug]) teamsByOrg[spec.org.slug] = []

@@ -233,7 +233,7 @@ const ratingLabel = computed(() => {
   const live = rankingsStore.ownRanking
   return teamRatingLabel(rankingReady.value && live && live.id === team.value?.id ? live.rating : team.value?.rating)
 })
-const staffRoleOptions = ['manager', 'coach']
+const staffRoleOptions = ['director', 'manager', 'coach']
 const homeTabs = computed(() => {
   const tabs = [{ id: 'feed', label: 'Feed' }]
   if (membership.isStaff) {
@@ -362,6 +362,7 @@ const loadOpponentResults = async (teamId, games) => {
 
 const canRemoveStaff = (person) => {
   if (!membership.isStaff) return false
+  if (person.role === 'director' && !membership.isDirector) return false
   if (person.role === 'manager' && !membership.isManager) return false
   return true
 }

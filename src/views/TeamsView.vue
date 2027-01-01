@@ -213,7 +213,7 @@ const joinForm = reactive({
 
 const staffRole = (teamId) => {
   const role = membership.roleFor(teamId)
-  return role === 'manager' || role === 'coach'
+  return role === 'director' || role === 'manager' || role === 'coach'
 }
 
 const playersOnTeam = (teamId) => {
@@ -282,7 +282,7 @@ const visibleTeams = computed(() => {
 const unofficialTeams = computed(() => teamStore.userTeams.filter(team => team.listing_status === 'unofficial'))
 const officialTeams = computed(() => teamStore.userTeams.filter(team => (
   team.listing_status !== 'unofficial'
-  && membership.roleFor(team.id) === 'manager'
+  && (membership.roleFor(team.id) === 'director' || membership.roleFor(team.id) === 'manager')
 )))
 
 const openTeam = (item) => {
