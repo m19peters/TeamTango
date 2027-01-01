@@ -12,7 +12,7 @@ import {
   userClient
 } from '../lib/stripe-lib.js'
 
-async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
+async function loadPaymentForPayer(admin, accessToken, userId, { paymentId, token }) {
   const supabase = userClient(accessToken)
   if (token) {
     const { data, error } = await supabase.rpc('get_team_player_pay_offer', { p_token: token })
@@ -35,6 +35,14 @@ async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
     .eq('id', payment.id)
     .maybeSingle()
   if (!allowed) return { error: { status: 403, body: { error: 'You cannot pay that team amount.' } } }
+
+  const { data: linked } = await supabase
+    .from('player_users')
+    .select('player_id')
+    .eq('player_id', payment.player_id)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (!linked) return { error: { status: 403, body: { error: 'Only a linked player or guardian can pay that team amount.' } } }
 
   const { data: roster } = await admin
     .from('team_roster')
@@ -68,7 +76,7 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
   const auth = await requireUser(accessToken)
   if (auth.error) return auth.error
 
-  const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
+  const loaded = await loadPaymentForPayer(admin, accessToken, auth.user.id, { paymentId, token })
   if (loaded.error) return loaded.error
   const { payment, roster, item, team, player } = loaded
 
@@ -180,7 +188,7 @@ export async function confirmTeamCheckout({ accessToken, sessionId, token, payme
   if (auth.error) return auth.error
   if (!sessionId) return { status: 400, body: { error: 'Missing checkout session.' } }
 
-  const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
+  const loaded = await loadPaymentForPayer(admin, accessToken, auth.user.id, { paymentId, token })
   if (loaded.error) return loaded.error
   const account = await loadTeamCheckoutAccount(admin, loaded.payment.team_id)
   if (!account) return { status: 409, body: { error: 'This team director has not connected Stripe.' } }

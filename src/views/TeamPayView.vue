@@ -50,6 +50,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import { supabase } from '../config/supabase.js'
 import { confirmTeamCheckout, formatMoney, loadTeamPayOffer, monthlyAmount, startTeamCheckout } from '../services/assignmentPayments.js'
 
 const route = useRoute()
@@ -57,6 +58,7 @@ const loading = ref(true)
 const paying = ref(false)
 const errorMessage = ref('')
 const offer = ref(null)
+const linkedPayer = ref(false)
 
 const planOpen = computed(() => offer.value?.plan_status === 'active' || offer.value?.plan_status === 'past_due')
 const remainingCents = computed(() => Math.max((Number(offer.value?.amount_cents) || 0) - (Number(offer.value?.collected_cents) || 0), 0))
@@ -75,7 +77,8 @@ const planLabel = computed(() => {
   return ''
 })
 const canPay = computed(() => (
-  offer.value?.on_roster
+  linkedPayer.value
+  && offer.value?.on_roster
   && offer.value?.payment_status !== 'paid'
   && !planOpen.value
   && offer.value?.checkout_ready
@@ -88,7 +91,8 @@ const canStartPlan = computed(() => (
   && monthlyLabel.value
 ))
 const showPlanOffer = computed(() => (
-  offer.value?.on_roster
+  linkedPayer.value
+  && offer.value?.on_roster
   && offer.value?.payment_status !== 'paid'
   && !planOpen.value
   && !offer.value?.checkout_ready
@@ -108,6 +112,19 @@ const reload = async () => {
       })
     }
     offer.value = await loadTeamPayOffer(route.params.token)
+    const { data: sessionData } = await supabase.auth.getSession()
+    const userId = sessionData.session?.user?.id
+    if (userId && offer.value?.player_id) {
+      const { data: linked } = await supabase
+        .from('player_users')
+        .select('player_id')
+        .eq('player_id', offer.value.player_id)
+        .eq('user_id', userId)
+        .maybeSingle()
+      linkedPayer.value = Boolean(linked)
+    } else {
+      linkedPayer.value = false
+    }
   } catch (error) {
     errorMessage.value = error.message || 'Could not open that pay link.'
   } finally {

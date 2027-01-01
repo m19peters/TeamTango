@@ -369,6 +369,7 @@ const familyPayer = computed(() => kind.value === 'team' && !staffViewer.value)
 const canPay = (row) => (
   row?.status === 'unpaid'
   && remainingCents(row) >= 50
+  && (kind.value !== 'team' || familyPayer.value)
   && (kind.value !== 'team' || row.onRoster !== false)
   && (kind.value !== 'team' || !planOpen(row))
   && status.chargesEnabled
