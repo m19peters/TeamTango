@@ -72,7 +72,7 @@
         </div>
         <div>
           <FormLabel html-for="team-city" required>City</FormLabel>
-          <LocationSearch id="team-city" v-model="form.city" require-place @place="onCityPlace" @unavailable="onPlacesUnavailable" />
+          <LocationSearch id="team-city" v-model="form.city" require-place placeholder="Search a city" @place="onCityPlace" @unavailable="onPlacesUnavailable" />
           <FormError :message="errors.city" />
         </div>
         <div>
@@ -87,7 +87,7 @@
         </div>
         <div>
           <FormLabel html-for="team-venue" required>Home venue</FormLabel>
-          <LocationSearch id="team-venue" v-model="form.homeVenue" require-place @place="onVenuePlace" @unavailable="onPlacesUnavailable" />
+          <LocationSearch id="team-venue" v-model="form.homeVenue" require-place placeholder="Search a rink, field, or venue" @place="onVenuePlace" @unavailable="onPlacesUnavailable" />
           <FormError :message="errors.homeVenue" />
         </div>
         <div>
@@ -102,10 +102,6 @@
           </select>
           <FormError :message="errors.seasonYear" />
         </div>
-      </div>
-      <div>
-        <FormLabel html-for="team-venue-address">Home venue address</FormLabel>
-        <LocationSearch id="team-venue-address" v-model="form.venueAddress" @place="onAddressPlace" />
       </div>
       <div>
         <FormLabel html-for="team-description">Team description</FormLabel>
@@ -237,24 +233,40 @@ const onPlacesUnavailable = () => {
   if (form.homeVenue && !venuePlaceId.value) venuePlaceId.value = 'typed'
 }
 
+const stateFromPlace = (place) => {
+  if (place?.state) return place.state
+  const parts = String(place?.detail || place?.label || '').split(',').map(part => part.trim()).filter(Boolean)
+  if (parts.length >= 2 && /^(USA|United States|Canada)$/i.test(parts[parts.length - 1])) {
+    return parts[parts.length - 2]
+  }
+  return ''
+}
+
 const onCityPlace = (place) => {
   cityPlaceId.value = place?.placeId || (placesReady.value ? null : 'typed')
-  if (place?.city) form.city = place.city
-  if (place?.state) form.state = place.state
-  if (place?.zip) form.zip = place.zip
+  if (!place?.placeId) return
+  if (place.city) form.city = place.city
+  else if (place.name) form.city = place.name
+  const state = stateFromPlace(place)
+  if (state) form.state = state
+  if (place.zip) form.zip = place.zip
 }
 
 const onVenuePlace = (place) => {
   venuePlaceId.value = place?.placeId || (placesReady.value ? null : 'typed')
-  if (place?.name) form.homeVenue = place.name
-  if (place?.address && !form.venueAddress) form.venueAddress = place.address
-  if (place?.city && !form.city) form.city = place.city
-  if (place?.state && !form.state) form.state = place.state
-  if (place?.zip && !form.zip) form.zip = place.zip
-}
-
-const onAddressPlace = (place) => {
-  if (place?.address) form.venueAddress = place.address
+  if (!place?.placeId) {
+    if (!placesReady.value) form.venueAddress = form.homeVenue
+    return
+  }
+  form.homeVenue = place.name || place.label || form.homeVenue
+  form.venueAddress = place.address || place.label || form.homeVenue
+  if (place.city && !form.city) {
+    form.city = place.city
+    cityPlaceId.value = cityPlaceId.value || place.placeId
+  }
+  const state = stateFromPlace(place)
+  if (state && !form.state) form.state = state
+  if (place.zip && !form.zip) form.zip = place.zip
 }
 
 const validate = () => {
@@ -294,8 +306,10 @@ const save = async () => {
   if (!validate()) return
   saving.value = true
   const sport = teamStore.getSportByName(form.sport)
+  const venueUnchanged = props.team && form.homeVenue === (props.team.home_venue || '')
   const payload = {
     ...form,
+    venueAddress: form.venueAddress || (venueUnchanged ? (props.team.venue_address || '') : form.homeVenue),
     gender: sportGender(form.sport) || form.gender,
     sport_id: sport?.id
   }

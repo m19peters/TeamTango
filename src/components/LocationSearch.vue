@@ -1,12 +1,13 @@
 <template>
   <div class="relative">
     <input
+      :id="id"
       ref="input"
       :value="modelValue"
       type="text"
       maxlength="200"
       class="input-field"
-      placeholder="Search a rink, field, or city"
+      :placeholder="placeholder"
       :disabled="disabled"
       :required="required"
       :aria-invalid="needsChoice ? 'true' : undefined"
@@ -50,10 +51,12 @@ import { supabase } from '../config/supabase.js'
 import { useAuthStore } from '../stores/auth.js'
 
 const props = defineProps({
+  id: { type: String, default: undefined },
   modelValue: { type: String, default: '' },
   disabled: { type: Boolean, default: false },
   required: { type: Boolean, default: false },
-  requirePlace: { type: Boolean, default: false }
+  requirePlace: { type: Boolean, default: false },
+  placeholder: { type: String, default: 'Search a rink, field, or city' }
 })
 const emit = defineEmits(['update:modelValue', 'place', 'unavailable'])
 
@@ -69,13 +72,17 @@ const needsSignIn = ref(false)
 const listStyle = ref({})
 const chosenLabel = ref('')
 const placesUnavailable = ref(false)
+const userEdited = ref(false)
 let timer = null
 let requestId = 0
 
+const currentValue = () => String(props.modelValue || '').trim()
+
 const needsChoice = computed(() => (
   props.requirePlace
-  && String(props.modelValue || '').trim()
-  && chosenLabel.value !== String(props.modelValue || '').trim()
+  && userEdited.value
+  && currentValue()
+  && chosenLabel.value !== currentValue()
   && !placesUnavailable.value
 ))
 
@@ -110,6 +117,7 @@ const onDocumentPointerDown = (event) => {
 
 const onInput = (event) => {
   const value = event.target.value
+  userEdited.value = true
   emit('update:modelValue', value)
   if (value.trim() !== chosenLabel.value) emit('place', { label: value, placeId: null })
   status.value = ''
@@ -190,7 +198,13 @@ const choose = async (suggestion) => {
   open.value = false
   status.value = ''
   needsSignIn.value = false
-  let details = { label, placeId: suggestion.placeId || null, name: suggestion.name || '' }
+  userEdited.value = false
+  let details = {
+    label,
+    placeId: suggestion.placeId || null,
+    name: suggestion.name || '',
+    detail: suggestion.detail || ''
+  }
   if (suggestion.placeId) {
     try {
       const { data } = await supabase.auth.getSession()
@@ -214,8 +228,13 @@ const choose = async (suggestion) => {
 }
 
 onMounted(() => {
-  const initial = String(props.modelValue || '').trim()
+  const initial = currentValue()
   if (initial) chosenLabel.value = initial
+})
+
+watch(() => props.modelValue, (value) => {
+  if (userEdited.value) return
+  chosenLabel.value = String(value || '').trim()
 })
 
 const onViewportChange = () => {
