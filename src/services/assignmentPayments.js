@@ -53,24 +53,24 @@ export function loadTournamentPayments(tournamentId, teamId) {
   return postJson('/api/stripe/assignment-payments', { tournamentId, teamId })
 }
 
-export function startTeamCheckout({ paymentId, token, installments = false }) {
-  return postJson('/api/team-checkout', { paymentId, token, installments: Boolean(installments) })
+export function startTeamCheckout({ paymentId, token, installments = false, payAll = false, teamId, playerId }) {
+  return postJson('/api/team-checkout', { paymentId, token, installments: Boolean(installments), payAll: Boolean(payAll), teamId, playerId })
 }
 
 export function cancelTeamInstallments(paymentId) {
   return postJson('/api/team-checkout', { paymentId, cancelInstallments: true })
 }
 
-export function confirmTeamCheckout({ sessionId, token, paymentId }) {
-  return postJson('/api/team-checkout', { sessionId, token, paymentId })
+export function confirmTeamCheckout({ sessionId, token, paymentId, teamId }) {
+  return postJson('/api/team-checkout', { sessionId, token, paymentId, teamId })
 }
 
-export function startTournamentCheckout({ paymentId, token }) {
-  return postJson('/api/tournament-checkout', { paymentId, token })
+export function startTournamentCheckout({ paymentId, token, payAll = false, tournamentId, teamId }) {
+  return postJson('/api/tournament-checkout', { paymentId, token, payAll: Boolean(payAll), tournamentId, teamId })
 }
 
-export function confirmTournamentCheckout({ sessionId, token, paymentId }) {
-  return postJson('/api/tournament-checkout', { sessionId, token, paymentId })
+export function confirmTournamentCheckout({ sessionId, token, paymentId, tournamentId }) {
+  return postJson('/api/tournament-checkout', { sessionId, token, paymentId, tournamentId })
 }
 
 export function refundTeamPayment(paymentId) {

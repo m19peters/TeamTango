@@ -305,7 +305,47 @@
                   <td class="py-2 pr-2">Total</td>
                   <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap">{{ formatTableCents(card.paidCents) }}</td>
                   <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap">{{ formatTableCents(card.dueCents) }}</td>
-                  <td></td>
+                  <td class="py-1 pl-1 text-right">
+                    <div
+                      v-if="canPayAll(card)"
+                      class="relative row-menu-root inline-flex"
+                      @click.stop
+                    >
+                      <button
+                        type="button"
+                        class="p-1 rounded-md text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                        :aria-label="`Actions for ${card.playerName} total`"
+                        :aria-expanded="openMenuId === `total-${card.playerId}`"
+                        aria-haspopup="menu"
+                        :data-testid="`team-player-total-menu-button-${card.playerId}`"
+                        @click="toggleMenu(`total-${card.playerId}`, $event)"
+                      >
+                        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+                        </svg>
+                      </button>
+                      <div
+                        v-if="openMenuId === `total-${card.playerId}`"
+                        class="absolute right-0 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                        :class="menuOpensUp ? 'bottom-full mb-1' : 'mt-1'"
+                        role="menu"
+                        :data-testid="`team-player-total-menu-${card.playerId}`"
+                      >
+                        <button
+                          type="button"
+                          class="flex w-full items-center gap-2 text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`team-player-pay-all-${card.playerId}`"
+                          :disabled="Boolean(payingId)"
+                          :aria-busy="payingId === `all-${card.playerId}`"
+                          @click="payAllFromMenu(card)"
+                        >
+                          <CheckoutOpeningLabel v-if="payingId === `all-${card.playerId}`" />
+                          <template v-else>Pay all in full</template>
+                        </button>
+                      </div>
+                    </div>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -434,7 +474,47 @@
                   <td class="py-2 pr-2">Total</td>
                   <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap">{{ formatTableCents(card.paidCents) }}</td>
                   <td class="py-2 px-1 text-right tabular-nums whitespace-nowrap">{{ formatTableCents(card.dueCents) }}</td>
-                  <td></td>
+                  <td class="py-1 pl-1 text-right">
+                    <div
+                      v-if="canPayAll(card)"
+                      class="relative row-menu-root inline-flex"
+                      @click.stop
+                    >
+                      <button
+                        type="button"
+                        class="p-1 rounded-md text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                        :aria-label="`Actions for ${card.teamName} total`"
+                        :aria-expanded="openMenuId === `total-${card.teamId}`"
+                        aria-haspopup="menu"
+                        :data-testid="`tournament-team-total-menu-button-${card.teamId}`"
+                        @click="toggleMenu(`total-${card.teamId}`, $event)"
+                      >
+                        <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+                        </svg>
+                      </button>
+                      <div
+                        v-if="openMenuId === `total-${card.teamId}`"
+                        class="absolute right-0 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                        :class="menuOpensUp ? 'bottom-full mb-1' : 'mt-1'"
+                        role="menu"
+                        :data-testid="`tournament-team-total-menu-${card.teamId}`"
+                      >
+                        <button
+                          type="button"
+                          class="flex w-full items-center gap-2 text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                          role="menuitem"
+                          :data-testid="`tournament-team-pay-all-${card.teamId}`"
+                          :disabled="Boolean(payingId)"
+                          :aria-busy="payingId === `all-${card.teamId}`"
+                          @click="payAllFromMenu(card)"
+                        >
+                          <CheckoutOpeningLabel v-if="payingId === `all-${card.teamId}`" />
+                          <template v-else>Pay all in full</template>
+                        </button>
+                      </div>
+                    </div>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -635,7 +715,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
 import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
@@ -657,7 +737,9 @@ import {
   setTournamentTeamAmounts,
   monthlyAmount,
   startTeamCheckout,
-  startTournamentCheckout
+  startTournamentCheckout,
+  confirmTeamCheckout,
+  confirmTournamentCheckout
 } from '../services/assignmentPayments.js'
 import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
@@ -666,6 +748,7 @@ import { useNotificationStore } from '../stores/notifications.js'
 import { leaveForCheckout } from '../utils/checkoutLeave.js'
 import { formatPaymentTime, formatTrainingDate } from '../utils/trainingFormat.js'
 
+const route = useRoute()
 const router = useRouter()
 const viewingAsTeamStore = useViewingAsTeamStore()
 const teamMembership = useTeamMembershipStore()
@@ -837,7 +920,6 @@ const canPay = (row) => (
   && remainingCents(row) >= 50
   && (kind.value !== 'team' || linkedPayer(row))
   && (kind.value !== 'team' || row.onRoster !== false)
-  && (kind.value !== 'team' || !planOpen(row))
   && (kind.value !== 'tournament' || !balanceLocked(row))
   && !tournamentStaffViewOnly.value
   && status.chargesEnabled
@@ -877,7 +959,10 @@ const itemPlanLabel = (item) => {
 const itemPlanSummary = (item) => itemPlanLabel(item) || 'Pay in full'
 const playerPlanLabel = (row) => {
   if (row?.status === 'paid' && row?.planStatus === 'complete') {
-    return `Paid in ${row.installmentCount} monthly payments`
+    if ((Number(row.installmentsPaid) || 0) >= (Number(row.installmentCount) || 0) && Number(row.installmentCount) >= 2) {
+      return `Paid in ${row.installmentCount} monthly payments`
+    }
+    return 'Paid in full'
   }
   if (planOpen(row)) {
     const monthly = formatDueCents(playerMonthlyCents(row))
@@ -894,6 +979,18 @@ const playerPlanLabel = (row) => {
   return `${row.installmentCount} monthly payments of ${formatDue(monthly)}`
 }
 const canCopyLink = (row) => canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
+const payAllItems = (card) => {
+  const items = card?.items || []
+  if (kind.value === 'team') {
+    return items.filter(row => canPay(row))
+  }
+  if (tournamentStaffViewOnly.value || !status.chargesEnabled) return []
+  const unpaid = items.filter(row => row?.status === 'unpaid' && remainingCents(row) >= 50)
+  const depositDue = unpaid.some(row => row.paymentKind === 'deposit')
+  const depositPaid = teamDepositPaid(card.teamId)
+  return unpaid.filter(row => row.paymentKind !== 'balance' || depositPaid || depositDue)
+}
+const canPayAll = (card) => payAllItems(card).reduce((sum, row) => sum + remainingCents(row), 0) >= 50
 const canEditAmount = (row) => {
   if (kind.value === 'team') return status.canManageItems && row?.status === 'unpaid'
   return kind.value === 'tournament' && status.canManageItems
@@ -1049,6 +1146,10 @@ const payFromMenu = async (row, installments = false) => {
   openMenuId.value = null
   await pay(row, installments)
 }
+const payAllFromMenu = async (card) => {
+  openMenuId.value = null
+  await payAll(card)
+}
 const copyFromMenu = async (row) => {
   openMenuId.value = null
   await copyLink(row)
@@ -1064,10 +1165,25 @@ const existingPayLink = (row) => {
   return `${window.location.origin}/${path}/pay/${row.payToken}`
 }
 
+const confirmReturnedCheckout = async () => {
+  const sessionId = String(route.query.session_id || '')
+  if (!sessionId) return
+  try {
+    if (kind.value === 'team') {
+      await confirmTeamCheckout({ sessionId, teamId: viewingAsTeamStore.selectedTeamId })
+    } else if (kind.value === 'tournament') {
+      await confirmTournamentCheckout({ sessionId, tournamentId: viewingAsTeamStore.selectedTournamentId })
+    }
+  } catch {
+    // The webhook can still mark the items paid if this confirm call fails.
+  }
+}
+
 const reload = async () => {
   loading.value = true
   errorMessage.value = ''
   try {
+    await confirmReturnedCheckout()
     if (kind.value === 'team') {
       await teamMembership.load()
       const teamId = viewingAsTeamStore.selectedTeamId
@@ -1131,6 +1247,34 @@ const pay = async (row, installments = false) => {
     const result = kind.value === 'team'
       ? await startTeamCheckout({ paymentId: row.id, installments })
       : await startTournamentCheckout({ paymentId: row.id })
+    if (leaveForCheckout(result.url)) {
+      leaving = true
+      return
+    }
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Start Checkout', error.message)
+  } finally {
+    if (!leaving) payingId.value = ''
+  }
+}
+
+const payAll = async (card) => {
+  const cardId = kind.value === 'team' ? card.playerId : card.teamId
+  payingId.value = `all-${cardId}`
+  let leaving = false
+  try {
+    const result = kind.value === 'team'
+      ? await startTeamCheckout({
+        payAll: true,
+        teamId: viewingAsTeamStore.selectedTeamId,
+        playerId: card.playerId
+      })
+      : await startTournamentCheckout({
+        payAll: true,
+        tournamentId: viewingAsTeamStore.selectedTournamentId,
+        teamId: card.teamId
+      })
     if (leaveForCheckout(result.url)) {
       leaving = true
       return

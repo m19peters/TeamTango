@@ -7,10 +7,10 @@ import { searchPlaces } from './api/places.js'
 import { startConnectOnboarding, refreshConnectStatus } from './api/stripe/connect.js'
 import { loadTrainerPaymentStatus, createTrainerDashboardLink, createOwnDashboardLink } from './api/stripe/payments.js'
 import { loadTeamPaymentStatus, loadTournamentPaymentStatus } from './api/stripe/assignment-payments.js'
-import { createTrainingCheckout, confirmTrainingCheckout } from './api/training-checkout.js'
+import { createTrainingCheckout, confirmTrainingCheckout, createTrainingPayAllCheckout } from './api/training-checkout.js'
 import { refundTrainingPayment } from './api/training-refund.js'
-import { createTeamCheckout, confirmTeamCheckout, refundTeamPayment, cancelTeamInstallments } from './api/team-checkout.js'
-import { createTournamentCheckout, confirmTournamentCheckout, refundTournamentPayment } from './api/tournament-checkout.js'
+import { createTeamCheckout, confirmTeamCheckout, refundTeamPayment, cancelTeamInstallments, createTeamPayAllCheckout } from './api/team-checkout.js'
+import { createTournamentCheckout, confirmTournamentCheckout, refundTournamentPayment, createTournamentPayAllCheckout } from './api/tournament-checkout.js'
 import { handleStripeWebhook } from './api/stripe/webhook.js'
 
 function applyServerEnv(mode) {
@@ -113,14 +113,22 @@ function apiPlugin() {
                 accessToken: token,
                 sessionId: body.sessionId,
                 token: body.token,
-                registrationId: body.registrationId
-              })
-              : await createTrainingCheckout({
-                accessToken: token,
                 registrationId: body.registrationId,
-                token: body.token,
-                origin: originFrom(req)
+                trainingId: body.trainingId
               })
+              : body.payAll
+                ? await createTrainingPayAllCheckout({
+                  accessToken: token,
+                  trainingId: body.trainingId,
+                  playerId: body.playerId,
+                  origin: originFrom(req)
+                })
+                : await createTrainingCheckout({
+                  accessToken: token,
+                  registrationId: body.registrationId,
+                  token: body.token,
+                  origin: originFrom(req)
+                })
           } else if (url === '/api/training-refund') {
             result = await refundTrainingPayment({
               accessToken: token,
@@ -150,15 +158,23 @@ function apiPlugin() {
                   accessToken: token,
                   sessionId: body.sessionId,
                   token: body.token,
-                  paymentId: body.paymentId
-                })
-                : await createTeamCheckout({
-                  accessToken: token,
                   paymentId: body.paymentId,
-                  token: body.token,
-                  origin: originFrom(req),
-                  installments: Boolean(body.installments)
+                  teamId: body.teamId
                 })
+                : body.payAll
+                  ? await createTeamPayAllCheckout({
+                    accessToken: token,
+                    teamId: body.teamId,
+                    playerId: body.playerId,
+                    origin: originFrom(req)
+                  })
+                  : await createTeamCheckout({
+                    accessToken: token,
+                    paymentId: body.paymentId,
+                    token: body.token,
+                    origin: originFrom(req),
+                    installments: Boolean(body.installments)
+                  })
           } else if (url === '/api/team-refund') {
             result = await refundTeamPayment({
               accessToken: token,
@@ -171,14 +187,22 @@ function apiPlugin() {
                 accessToken: token,
                 sessionId: body.sessionId,
                 token: body.token,
-                paymentId: body.paymentId
-              })
-              : await createTournamentCheckout({
-                accessToken: token,
                 paymentId: body.paymentId,
-                token: body.token,
-                origin: originFrom(req)
+                tournamentId: body.tournamentId
               })
+              : body.payAll
+                ? await createTournamentPayAllCheckout({
+                  accessToken: token,
+                  tournamentId: body.tournamentId,
+                  teamId: body.teamId,
+                  origin: originFrom(req)
+                })
+                : await createTournamentCheckout({
+                  accessToken: token,
+                  paymentId: body.paymentId,
+                  token: body.token,
+                  origin: originFrom(req)
+                })
           } else if (url === '/api/tournament-refund') {
             result = await refundTournamentPayment({
               accessToken: token,

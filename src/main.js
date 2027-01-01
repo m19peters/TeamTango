@@ -197,7 +197,7 @@ router.beforeEach(async (to, from, next) => {
     if (to.name === 'TrainingPayments' || to.name === 'AssignmentPayments') {
       await loadMemberships()
     }
-    if (to.name === 'TrainingPayments' && (viewingAsTeamStore.currentKind !== 'training' || !trainingMembership.isStaff)) {
+    if (to.name === 'TrainingPayments' && (viewingAsTeamStore.currentKind !== 'training' || (!trainingMembership.isStaff && !trainingMembership.isPlayerSide))) {
       next(viewingAsTeamStore.currentKind === 'training' ? '/home' : '/training')
       return
     }

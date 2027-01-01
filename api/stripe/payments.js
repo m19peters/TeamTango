@@ -57,7 +57,24 @@ async function requireTrainingStaff(accessToken, trainingId) {
   if (error || !data) {
     return { error: { status: 403, body: { error: 'Only training staff can view payments.' } } }
   }
-  return { ...auth, supabase }
+  return { ...auth, supabase, staff: true }
+}
+
+async function requireTrainingViewer(accessToken, trainingId) {
+  const staffAuth = await requireTrainingStaff(accessToken, trainingId)
+  if (!staffAuth.error) return staffAuth
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth
+  if (!trainingId) {
+    return { error: { status: 400, body: { error: 'Choose a training.' } } }
+  }
+  const supabase = userClient(accessToken)
+  const { data: playerIds, error } = await supabase.rpc('training_player_ids_for_user', { training_uuid: trainingId })
+  const ids = (playerIds || []).map(row => (typeof row === 'string' ? row : row?.training_player_ids_for_user || row?.player_id)).filter(Boolean)
+  if (error || !ids.length) {
+    return { error: { status: 403, body: { error: 'You cannot view those payments.' } } }
+  }
+  return { ...auth, supabase, staff: false, playerIds: new Set(ids) }
 }
 
 async function requireHeadTrainer(accessToken, trainingId) {
@@ -187,6 +204,7 @@ function storedPaymentRow(registration, playersById, eventsById) {
     eventLabel: eventLabel(event),
     amountCents,
     amountOverrideCents: registration.amount_override_cents,
+    amountDue: amountCents / 100,
     currency: 'usd',
     status: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? registration.payment_status : 'unpaid',
     paidAt: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? (registration.updated_at || registration.created_at) : null,
@@ -254,9 +272,11 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
 
-  const auth = await requireTrainingStaff(accessToken, trainingId)
+  const auth = await requireTrainingViewer(accessToken, trainingId)
   if (auth.error) return auth.error
-  const { data: isHead } = await auth.supabase.rpc('is_training_head', { training_uuid: trainingId })
+  const { data: isHead } = auth.staff
+    ? await auth.supabase.rpc('is_training_head', { training_uuid: trainingId })
+    : { data: false }
 
   const stripeState = getStripe()
   const existing = await loadCheckoutAccount(admin, trainingId)
@@ -271,6 +291,9 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   }
 
   const loaded = await loadTrainingPayments(admin, trainingId)
+  if (!auth.staff) {
+    loaded.registrations = loaded.registrations.filter(row => auth.playerIds.has(row.player_id))
+  }
   await assignDueTrainingPayTokens(admin, loaded.registrations, loaded.eventsById)
   const registrationsById = Object.fromEntries(loaded.registrations.map(row => [row.id, row]))
   const registrationsByIntent = Object.fromEntries(
@@ -282,7 +305,7 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
   let stripeLive = false
   let stripeError = ''
 
-  if (account?.stripe_account_id && stripeState.ok) {
+  if (auth.staff && account?.stripe_account_id && stripeState.ok) {
     try {
       const intents = await listConnectedPaymentIntents(stripeState.stripe, account.stripe_account_id)
       stripeLive = true
@@ -299,36 +322,32 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
         if (registration) {
           registration = await reconcileIntent(admin, registration, intent, status)
           registrationsById[registration.id] = registration
+          const index = loaded.registrations.findIndex(row => row.id === registration.id)
+          if (index >= 0) loaded.registrations[index] = { ...loaded.registrations[index], ...registration }
           matchedRegistrationIds.add(registration.id)
         }
-
-        const event = registration ? loaded.eventsById[registration.event_id] : null
-        const player = registration ? loaded.playersById[registration.player_id] : null
-        payments.push({
-          id: intent.id,
-          playerName: playerName(player),
-          eventLabel: eventLabel(event),
-          amountCents: Number(intent.amount_received || intent.amount || registration?.amount_cents || 0),
-          currency: intent.currency || 'usd',
-          status,
-          paidAt: stripePaidAt(intent, status),
-          eventId: registration?.event_id || intent.metadata?.event_id || null,
-          playerId: registration?.player_id || intent.metadata?.player_id || null,
-          source: 'stripe'
-        })
       }
     } catch (error) {
       stripeError = publicStripeError(error, 'Could not read Stripe payments.')
     }
   }
 
+  const { data: links } = await auth.supabase
+    .from('player_users')
+    .select('player_id')
+    .eq('user_id', auth.user.id)
+  const linkedPlayerIds = new Set((links || []).map(link => link.player_id))
+
   for (const registration of loaded.registrations) {
-    if (matchedRegistrationIds.has(registration.id)) continue
-    const stored = storedPaymentRow(registration, loaded.playersById, loaded.eventsById)
-    if (stored) payments.push(stored)
+    const current = registrationsById[registration.id] || registration
+    const stored = storedPaymentRow(current, loaded.playersById, loaded.eventsById)
+    if (!stored) continue
+    stored.linkedToViewer = linkedPlayerIds.has(stored.playerId)
+    payments.push(stored)
   }
 
-  payments.sort((left, right) => String(right.paidAt || '').localeCompare(String(left.paidAt || '')))
+  payments.sort((left, right) => String(left.playerName || '').localeCompare(String(right.playerName || ''))
+    || String(left.eventLabel || '').localeCompare(String(right.eventLabel || '')))
 
   return {
     status: 200,

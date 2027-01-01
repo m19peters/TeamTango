@@ -3,7 +3,9 @@ import {
   adminClient,
   getStripe,
   loadCheckoutAccount,
+  paidRowsForIntent,
   readJsonBody,
+  refundConnectedCharge,
   requireUser,
   userClient
 } from '../lib/stripe-lib.js'
@@ -33,7 +35,7 @@ export async function refundTrainingPayment({ accessToken, eventId, playerId, he
 
   const { data: registration } = await admin
     .from('training_registrations')
-    .select('id, payment_status, stripe_payment_intent_id, training_id, status')
+    .select('id, payment_status, stripe_payment_intent_id, training_id, status, amount_cents')
     .eq('id', visible.id)
     .maybeSingle()
 
@@ -47,9 +49,12 @@ export async function refundTrainingPayment({ accessToken, eventId, playerId, he
   const account = await loadCheckoutAccount(admin, registration.training_id)
   if (!account) return { status: 409, body: { error: 'This trainer has not connected Stripe.' } }
 
-  const refund = await stripeState.stripe.refunds.create({
-    payment_intent: registration.stripe_payment_intent_id
-  }, { stripeAccount: account.stripe_account_id })
+  const siblings = await paidRowsForIntent(admin, 'training_registrations', registration.stripe_payment_intent_id)
+  const refund = await refundConnectedCharge(stripeState.stripe, account.stripe_account_id, {
+    paymentIntentId: registration.stripe_payment_intent_id,
+    amountCents: Number(registration.amount_cents) || 0,
+    paidSiblingCount: siblings.length
+  })
 
   await admin
     .from('training_registrations')

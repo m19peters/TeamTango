@@ -4,7 +4,9 @@ import {
   confirmCheckoutSession,
   getStripe,
   loadTournamentCheckoutAccount,
+  paidRowsForIntent,
   readJsonBody,
+  refundConnectedCharge,
   requestOrigin,
   requireUser,
   userClient
@@ -142,7 +144,108 @@ export async function createTournamentCheckout({ accessToken, paymentId, token, 
   return { status: 200, body: { url: session.url } }
 }
 
-export async function confirmTournamentCheckout({ accessToken, sessionId, token, paymentId }) {
+export async function createTournamentPayAllCheckout({ accessToken, tournamentId, teamId, origin }) {
+  const stripeState = getStripe()
+  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
+  const admin = adminClient()
+  if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
+  const auth = await requireUser(accessToken)
+  if (auth.error) return auth.error
+  if (!tournamentId || !teamId) return { status: 400, body: { error: 'Choose a team.' } }
+
+  const supabase = userClient(accessToken)
+  const { data: visible } = await supabase
+    .from('tournament_payments')
+    .select('id')
+    .eq('tournament_id', tournamentId)
+    .eq('team_id', teamId)
+    .limit(1)
+  if (!visible?.length) return { status: 403, body: { error: 'You cannot pay that tournament charge.' } }
+
+  const { data: staff } = await supabase.rpc('is_tournament_staff', { tournament_uuid: tournamentId })
+  const { data: director } = await supabase.rpc('is_tournament_director', { tournament_uuid: tournamentId })
+  if (staff && !director) {
+    return { status: 403, body: { error: 'Tournament staff can view payments only.' } }
+  }
+
+  const { data: registration } = await admin
+    .from('tournament_registrations')
+    .select('id, status, tournament_id, team_id')
+    .eq('tournament_id', tournamentId)
+    .eq('team_id', teamId)
+    .eq('status', 'registered')
+    .maybeSingle()
+  if (!registration) {
+    return { status: 400, body: { error: 'A team is charged only after it has a confirmed spot.' } }
+  }
+
+  const { data: rows, error } = await admin
+    .from('tournament_payments')
+    .select('id, tournament_id, team_id, registration_id, payment_kind, amount_cents, payment_status, pay_token')
+    .eq('registration_id', registration.id)
+  if (error) throw error
+
+  const unpaid = (rows || []).filter(payment => payment.payment_status === 'unpaid' && Number(payment.amount_cents) >= 50)
+  const deposit = (rows || []).find(payment => payment.payment_kind === 'deposit' && Number(payment.amount_cents) >= 50)
+  const depositPaid = !deposit || deposit.payment_status === 'paid'
+  const included = unpaid.filter(payment => payment.payment_kind !== 'balance' || depositPaid || unpaid.some(item => item.payment_kind === 'deposit'))
+  if (included.some(payment => payment.payment_kind === 'balance') && !depositPaid && !included.some(payment => payment.payment_kind === 'deposit')) {
+    return { status: 400, body: { error: 'Pay the deposit before the rest of the tournament amount.' } }
+  }
+  const cents = included.reduce((sum, payment) => sum + (Number(payment.amount_cents) || 0), 0)
+  if (!included.length || cents < 50) {
+    return { status: 400, body: { error: 'This team has no tournament amount due.' } }
+  }
+
+  const account = await loadTournamentCheckoutAccount(admin, tournamentId)
+  if (!account?.charges_enabled) {
+    return { status: 409, body: { error: 'Paid checkout stays off until this tournament director can accept charges.' } }
+  }
+
+  const { data: tournament } = await admin.from('tournaments').select('id, name').eq('id', tournamentId).maybeSingle()
+  const { data: team } = await admin.from('teams').select('id, name').eq('id', teamId).maybeSingle()
+  const paymentIds = included.map(payment => payment.id)
+  const metadata = {
+    kind: 'tournament',
+    pay_all: '1',
+    payment_id: paymentIds[0],
+    payment_ids: paymentIds.join(','),
+    registration_id: registration.id,
+    tournament_id: tournamentId,
+    team_id: teamId,
+    event_id: tournamentId
+  }
+  const session = await stripeState.stripe.checkout.sessions.create({
+    mode: 'payment',
+    line_items: [{
+      quantity: 1,
+      price_data: {
+        currency: 'usd',
+        unit_amount: cents,
+        product_data: {
+          name: `${tournament?.name || 'Tournament'} · Pay all in full`,
+          description: team?.name || 'Registered team'
+        }
+      }
+    }],
+    success_url: `${origin}/payments?paid=1&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/payments?cancelled=1`,
+    metadata,
+    payment_intent_data: { metadata }
+  }, { stripeAccount: account.stripe_account_id })
+
+  await admin
+    .from('tournament_payments')
+    .update({
+      stripe_checkout_session_id: session.id,
+      updated_at: new Date().toISOString()
+    })
+    .in('id', paymentIds)
+
+  return { status: 200, body: { url: session.url } }
+}
+
+export async function confirmTournamentCheckout({ accessToken, sessionId, token, paymentId, tournamentId }) {
   const stripeState = getStripe()
   if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
@@ -150,6 +253,17 @@ export async function confirmTournamentCheckout({ accessToken, sessionId, token,
   const auth = await requireUser(accessToken)
   if (auth.error) return auth.error
   if (!sessionId) return { status: 400, body: { error: 'Missing checkout session.' } }
+
+  if (!paymentId && !token) {
+    if (!tournamentId) return { status: 400, body: { error: 'Choose a tournament.' } }
+    const account = await loadTournamentCheckoutAccount(admin, tournamentId)
+    if (!account) return { status: 409, body: { error: 'This tournament director has not connected Stripe.' } }
+    const result = await confirmCheckoutSession(stripeState.stripe, admin, {
+      sessionId,
+      accountId: account.stripe_account_id
+    })
+    return { status: 200, body: { paid: Boolean(result.paid) } }
+  }
 
   const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
   if (loaded.error) return loaded.error
@@ -160,7 +274,7 @@ export async function confirmTournamentCheckout({ accessToken, sessionId, token,
     sessionId,
     accountId: account.stripe_account_id
   })
-  if (result.paymentId && result.paymentId !== loaded.payment.id) {
+  if (!result.payAll && result.paymentId && result.paymentId !== loaded.payment.id) {
     return { status: 403, body: { error: 'That payment does not match this tournament charge.' } }
   }
   return { status: 200, body: { paid: Boolean(result.paid) } }
@@ -182,9 +296,12 @@ async function refundOne(admin, payment) {
     failure.status = 409
     throw failure
   }
-  const refund = await stripeState.stripe.refunds.create({
-    payment_intent: payment.stripe_payment_intent_id
-  }, { stripeAccount: account.stripe_account_id })
+  const siblings = await paidRowsForIntent(admin, 'tournament_payments', payment.stripe_payment_intent_id)
+  const refund = await refundConnectedCharge(stripeState.stripe, account.stripe_account_id, {
+    paymentIntentId: payment.stripe_payment_intent_id,
+    amountCents: Number(payment.amount_cents) || 0,
+    paidSiblingCount: siblings.length
+  })
   await admin
     .from('tournament_payments')
     .update({
@@ -239,7 +356,7 @@ export async function refundTournamentPayment({ accessToken, paymentId, tourname
   for (const row of payments) {
     const { data: payment } = await admin
       .from('tournament_payments')
-      .select('id, tournament_id, payment_status, stripe_payment_intent_id')
+      .select('id, tournament_id, payment_status, stripe_payment_intent_id, amount_cents')
       .eq('id', row.id)
       .maybeSingle()
     const result = await refundOne(admin, payment)
@@ -277,14 +394,22 @@ export default async function handler(req, res) {
         accessToken,
         sessionId: body.sessionId,
         token: body.token,
-        paymentId: body.paymentId
-      })
-      : await createTournamentCheckout({
-        accessToken,
         paymentId: body.paymentId,
-        token: body.token,
-        origin: requestOrigin(req)
+        tournamentId: body.tournamentId
       })
+      : body.payAll
+        ? await createTournamentPayAllCheckout({
+          accessToken,
+          tournamentId: body.tournamentId,
+          teamId: body.teamId,
+          origin: requestOrigin(req)
+        })
+        : await createTournamentCheckout({
+          accessToken,
+          paymentId: body.paymentId,
+          token: body.token,
+          origin: requestOrigin(req)
+        })
     res.status(result.status).json(result.body)
   } catch (error) {
     if (wantsTournamentRefund(req)) {
