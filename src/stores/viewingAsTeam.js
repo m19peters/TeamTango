@@ -19,7 +19,7 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
 
   const contextTeams = computed(() => {
     const byId = {}
-    for (const team of [...teamStore.userTeams, ...rosterStore.rosterTeams]) {
+    for (const team of [...rosterStore.rosterTeams, ...teamStore.userTeams]) {
       byId[team.id] = team
     }
     return Object.values(byId)
@@ -27,8 +27,8 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
 
   const selectedTeam = computed(() => {
     if (!selectedTeamId.value) return null
-    return contextTeams.value.find(team => team.id === selectedTeamId.value)
-      || teamStore.userTeams.find(team => team.id === selectedTeamId.value)
+    return teamStore.userTeams.find(team => team.id === selectedTeamId.value)
+      || contextTeams.value.find(team => team.id === selectedTeamId.value)
       || rosterStore.rosterTeams.find(team => team.id === selectedTeamId.value)
       || null
   })

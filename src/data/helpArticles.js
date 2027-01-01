@@ -16,7 +16,7 @@ export const HELP_ARTICLES = [
     body: [
       'Open Teams, choose Add, then New team. Required fields are marked with an asterisk. Saving an incomplete form lists why it cannot save.',
       'Team name, sport, age group, gender unless the sport sets it, level, rating from 50 to 100, phone, city, state or province, ZIP, home venue, season, and season year are required. Season year is this year or next year. A new season is a new team.',
-      'City and home venue search with Google Places when place search is available. Choose a suggestion so the saved location is a place. If place search is unavailable, a typed city or venue can still be saved.',
+      'City and home venue search with Google Places when place search is available. Choose a suggestion so the saved location is a place. Choosing a city fills the state. Home venue is one field: the chosen place is both the venue and its address. If place search is unavailable, a typed city or venue can still be saved.',
       'Creating a team does not ask for a payment amount. After save, you are the director. The new team appears on Teams and opens on Home.'
     ]
   },
