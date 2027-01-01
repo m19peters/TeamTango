@@ -18,7 +18,7 @@
           <p v-if="tournament.age_groups?.length" class="text-sm">Age groups: {{ tournament.age_groups.join(', ') }}</p>
           <p v-if="tournament.skill_levels?.length" class="text-sm">Skill levels: {{ tournament.skill_levels.join(', ') }}</p>
           <p v-if="tournament.registration" class="text-sm">Registration: {{ tournament.registration }}</p>
-          <template v-if="tournament.event_kind !== 'training' && (tournament.full_amount || tournament.deposit_amount)">
+          <template v-if="tournament.event_kind !== 'training' && !membership.isPlayerSide && (tournament.full_amount || tournament.deposit_amount)">
             <p class="text-sm" data-testid="tournament-home-deposit">Deposit: {{ formatMoney(tournament.deposit_amount) }}</p>
             <p class="text-sm" data-testid="tournament-home-full">Full amount: {{ formatMoney(tournament.full_amount) }}</p>
             <p v-if="tournament.balance_due_date" class="text-sm" data-testid="tournament-home-due">Full amount due: {{ formatTrainingDate(tournament.balance_due_date) }}</p>

@@ -780,6 +780,8 @@ const status = reactive({
   canRefund: false,
   canManageItems: false,
   canCancelPlan: false,
+  tournamentStaff: false,
+  payableTeamIds: [],
   depositAmount: null,
   fullAmount: null,
   balanceDueDate: null,
@@ -915,12 +917,14 @@ const teamDepositPaid = (teamId) => {
   return deposit.status === 'paid'
 }
 const balanceLocked = (row) => kind.value === 'tournament' && row?.paymentKind === 'balance' && !teamDepositPaid(row.teamId)
+const canPayTournamentTeam = (teamId) => (status.payableTeamIds || []).includes(teamId)
 const canPay = (row) => (
   row?.status === 'unpaid'
   && remainingCents(row) >= 50
   && (kind.value !== 'team' || linkedPayer(row))
   && (kind.value !== 'team' || row.onRoster !== false)
   && (kind.value !== 'tournament' || !balanceLocked(row))
+  && (kind.value !== 'tournament' || canPayTournamentTeam(row.teamId))
   && !tournamentStaffViewOnly.value
   && status.chargesEnabled
 )
@@ -985,6 +989,7 @@ const payAllItems = (card) => {
     return items.filter(row => canPay(row))
   }
   if (tournamentStaffViewOnly.value || !status.chargesEnabled) return []
+  if (!canPayTournamentTeam(card.teamId)) return []
   const unpaid = items.filter(row => row?.status === 'unpaid' && remainingCents(row) >= 50)
   const depositDue = unpaid.some(row => row.paymentKind === 'deposit')
   const depositPaid = teamDepositPaid(card.teamId)
@@ -1212,8 +1217,12 @@ const reload = async () => {
         router.replace('/tournaments')
         return
       }
+      if (tournamentMembership.isPlayerSide || (!tournamentMembership.isTournamentStaff && !tournamentMembership.isStaff)) {
+        router.replace('/home')
+        return
+      }
       const result = await loadTournamentPayments(tournamentId)
-      const checkout = tournamentMembership.isTournamentStaff ? result : await loadTournamentCheckoutStatus(tournamentId)
+      const checkout = result.tournamentStaff ? result : await loadTournamentCheckoutStatus(tournamentId)
       Object.assign(status, {
         connected: Boolean(checkout.connected),
         chargesEnabled: Boolean(checkout.chargesEnabled),
@@ -1221,6 +1230,8 @@ const reload = async () => {
         canManageSetup: Boolean(result.canManageSetup),
         canRefund: Boolean(result.canRefund),
         canManageItems: Boolean(result.canManageItems),
+        tournamentStaff: Boolean(result.tournamentStaff),
+        payableTeamIds: result.payableTeamIds || [],
         depositAmount: result.depositAmount,
         fullAmount: result.fullAmount,
         balanceDueDate: result.balanceDueDate,

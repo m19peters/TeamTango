@@ -36,6 +36,12 @@ async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
     .maybeSingle()
   if (!allowed) return { error: { status: 403, body: { error: 'You cannot pay that tournament charge.' } } }
 
+  const { data: canPay } = await supabase.rpc('can_pay_tournament_team', {
+    p_tournament_id: payment.tournament_id,
+    p_team_id: payment.team_id
+  })
+  if (!canPay) return { error: { status: 403, body: { error: 'Only that team\'s director or managers can pay.' } } }
+
   const { data: registration } = await admin
     .from('tournament_registrations')
     .select('id, status, tournament_id, team_id')
@@ -57,8 +63,6 @@ function kindLabel(kind) {
 }
 
 export async function createTournamentCheckout({ accessToken, paymentId, token, origin }) {
-  const stripeState = getStripe()
-  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
   const auth = await requireUser(accessToken)
@@ -66,6 +70,8 @@ export async function createTournamentCheckout({ accessToken, paymentId, token, 
 
   const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
   if (loaded.error) return loaded.error
+  const stripeState = getStripe()
+  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const { payment, registration, tournament, team } = loaded
 
   if (registration?.status !== 'registered') {
@@ -145,8 +151,6 @@ export async function createTournamentCheckout({ accessToken, paymentId, token, 
 }
 
 export async function createTournamentPayAllCheckout({ accessToken, tournamentId, teamId, origin }) {
-  const stripeState = getStripe()
-  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
   const admin = adminClient()
   if (!admin) return { status: 503, body: { error: 'Payment setup is not configured.' } }
   const auth = await requireUser(accessToken)
@@ -162,11 +166,15 @@ export async function createTournamentPayAllCheckout({ accessToken, tournamentId
     .limit(1)
   if (!visible?.length) return { status: 403, body: { error: 'You cannot pay that tournament charge.' } }
 
-  const { data: staff } = await supabase.rpc('is_tournament_staff', { tournament_uuid: tournamentId })
-  const { data: director } = await supabase.rpc('is_tournament_director', { tournament_uuid: tournamentId })
-  if (staff && !director) {
-    return { status: 403, body: { error: 'Tournament staff can view payments only.' } }
+  const { data: canPay } = await supabase.rpc('can_pay_tournament_team', {
+    p_tournament_id: tournamentId,
+    p_team_id: teamId
+  })
+  if (!canPay) {
+    return { status: 403, body: { error: 'Only that team\'s director or managers can pay.' } }
   }
+  const stripeState = getStripe()
+  if (!stripeState.ok) return { status: stripeState.status, body: { error: stripeState.error } }
 
   const { data: registration } = await admin
     .from('tournament_registrations')

@@ -112,7 +112,9 @@ const assignmentNav = computed(() => {
     if (tournamentMembership.isTournamentStaff) {
       items.push({ to: '/discovery', label: 'Discover', icon: 'discover' })
     }
-    items.push({ to: '/payments', label: 'Payments', icon: 'payments' })
+    if (!tournamentMembership.isPlayerSide && (tournamentMembership.isTournamentStaff || tournamentMembership.isStaff)) {
+      items.push({ to: '/payments', label: 'Payments', icon: 'payments' })
+    }
     return items
   }
   const items = [{ to: '/home', label: 'Home', icon: 'home' }]

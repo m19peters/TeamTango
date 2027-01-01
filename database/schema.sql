@@ -18856,7 +18856,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.can_pay_tournament_team(p_tournament_id UUID, p_team_id UUID)
+CREATE OR REPLACE FUNCTION public.can_view_tournament_team(p_tournament_id UUID, p_team_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
@@ -18864,14 +18864,35 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT public.is_tournament_staff(p_tournament_id)
-    OR public.is_team_staff(p_team_id)
+    OR public.is_team_staff(p_team_id);
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_open_tournament_payments(p_tournament_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.is_tournament_staff(p_tournament_id)
     OR EXISTS (
       SELECT 1
-      FROM public.team_roster roster
-      JOIN public.player_users link ON link.player_id = roster.player_id
-      WHERE roster.team_id = p_team_id
-        AND link.user_id = auth.uid()
+      FROM public.tournament_registrations registration
+      WHERE registration.tournament_id = p_tournament_id
+        AND registration.status = 'registered'
+        AND public.is_team_staff(registration.team_id)
     );
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_pay_tournament_team(p_tournament_id UUID, p_team_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT p_tournament_id IS NOT NULL
+    AND public.is_team_manager(p_team_id);
 $$;
 
 DROP FUNCTION IF EXISTS public.get_team_player_pay_offer(TEXT);
@@ -18952,7 +18973,7 @@ BEGIN
   IF NOT FOUND OR registration.status <> 'registered' THEN
     RETURN NULL;
   END IF;
-  IF NOT public.can_pay_tournament_team(payment.tournament_id, payment.team_id) THEN
+  IF NOT public.can_view_tournament_team(payment.tournament_id, payment.team_id) THEN
     RAISE EXCEPTION 'You cannot open that pay link.';
   END IF;
   IF payment.pay_token IS NOT NULL THEN
@@ -19002,7 +19023,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pay link not found.';
   END IF;
-  IF NOT public.can_pay_tournament_team(payment.tournament_id, payment.team_id) THEN
+  IF NOT public.can_view_tournament_team(payment.tournament_id, payment.team_id) THEN
     RAISE EXCEPTION 'You cannot open that pay link.';
   END IF;
 
@@ -19109,7 +19130,7 @@ BEGIN
     AND (p_team_id IS NULL OR payment.team_id = p_team_id)
     AND (
       public.is_tournament_staff(p_tournament_id)
-      OR public.can_pay_tournament_team(payment.tournament_id, payment.team_id)
+      OR public.can_view_tournament_team(payment.tournament_id, payment.team_id)
     );
 END;
 $$;
@@ -19204,7 +19225,7 @@ DROP POLICY IF EXISTS "Tournament payment viewers can see payments" ON public.to
 CREATE POLICY "Tournament payment viewers can see payments" ON public.tournament_payments
   FOR SELECT TO authenticated USING (
     public.is_tournament_staff(tournament_id)
-    OR public.can_pay_tournament_team(tournament_id, team_id)
+    OR public.can_view_tournament_team(tournament_id, team_id)
   );
 
 GRANT SELECT ON public.team_dues TO authenticated;
@@ -19229,6 +19250,8 @@ REVOKE ALL ON FUNCTION public.team_connected_stripe_account(UUID) FROM PUBLIC, a
 REVOKE ALL ON FUNCTION public.tournament_connected_stripe_account(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.can_view_team_dues(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.can_pay_team_player(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_view_tournament_team(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_open_tournament_payments(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.can_pay_tournament_team(UUID, UUID) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.is_team_director(UUID) TO authenticated;
@@ -19245,6 +19268,8 @@ GRANT EXECUTE ON FUNCTION public.list_team_player_payments(UUID) TO authenticate
 GRANT EXECUTE ON FUNCTION public.list_tournament_payments(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_view_team_dues(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_pay_team_player(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_view_tournament_team(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_open_tournament_payments(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_pay_tournament_team(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_tournament_director(UUID) TO authenticated;
 
@@ -19891,7 +19916,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Pay link not found.';
   END IF;
-  IF NOT public.can_pay_tournament_team(payment.tournament_id, payment.team_id) THEN
+  IF NOT public.can_view_tournament_team(payment.tournament_id, payment.team_id) THEN
     RAISE EXCEPTION 'You cannot open that pay link.';
   END IF;
 
@@ -20127,7 +20152,7 @@ DROP POLICY IF EXISTS "Tournament payment viewers can see team amounts" ON publi
 CREATE POLICY "Tournament payment viewers can see team amounts" ON public.tournament_team_amounts
   FOR SELECT TO authenticated USING (
     public.is_tournament_staff(tournament_id)
-    OR public.can_pay_tournament_team(tournament_id, team_id)
+    OR public.can_view_tournament_team(tournament_id, team_id)
   );
 
 GRANT SELECT ON public.team_payment_items TO authenticated;
