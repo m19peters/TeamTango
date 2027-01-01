@@ -11,7 +11,7 @@
           <p class="text-sm">{{ offer.team_name }}</p>
           <p class="text-sm" data-testid="tournament-pay-kind">{{ kindLabel(offer.payment_kind) }}</p>
           <p class="text-sm" data-testid="tournament-pay-amount">Amount: {{ formatCents(offer.amount_cents) }}</p>
-          <p v-if="offer.balance_due_date" class="text-sm">Full amount due: {{ offer.balance_due_date }}</p>
+          <p v-if="offer.balance_due_date" class="text-sm">Full amount due: {{ formatTrainingDate(offer.balance_due_date) }}</p>
           <p class="text-sm" data-testid="tournament-pay-status">{{ offer.payment_status === 'paid' ? 'Paid' : 'Unpaid' }}</p>
           <p v-if="offer.registration_status !== 'registered'" class="text-sm text-amber-700">A team is charged only after it has a confirmed spot.</p>
           <p v-else-if="offer.payment_kind === 'balance' && !offer.deposit_paid" class="text-sm text-amber-700">Pay the deposit before the rest of the tournament amount.</p>
@@ -43,6 +43,7 @@ import {
   loadTournamentPayOffer,
   startTournamentCheckout
 } from '../services/assignmentPayments.js'
+import { formatTrainingDate } from '../utils/trainingFormat.js'
 
 const route = useRoute()
 const loading = ref(true)

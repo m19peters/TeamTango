@@ -106,7 +106,7 @@ async function markRegistrationRefundedFromStripe(admin, { registrationId, payme
 async function loadTrainingPayments(admin, trainingId) {
   const { data: registrations, error } = await admin
     .from('training_registrations')
-    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
+    .select('id, event_id, training_id, player_id, status, payment_status, amount_cents, amount_override_cents, stripe_checkout_session_id, stripe_payment_intent_id, stripe_refund_id, updated_at, created_at')
     .eq('training_id', trainingId)
   if (error) throw error
 
@@ -137,18 +137,27 @@ function eventLabel(event) {
   return [formatTrainingEventWhen(event), event.location].filter(Boolean).join(' · ')
 }
 
+function registrationAmountCents(registration, event) {
+  if (registration.amount_override_cents != null) return Math.max(Number(registration.amount_override_cents) || 0, 0)
+  if (registration.amount_cents != null) return Math.max(Number(registration.amount_cents) || 0, 0)
+  return event?.cost != null ? Math.round(Number(event.cost) * 100) : 0
+}
+
 function storedPaymentRow(registration, playersById, eventsById) {
-  if (registration.payment_status !== 'paid' && registration.payment_status !== 'refunded') return null
   const event = eventsById[registration.event_id]
-  const amountCents = Number(registration.amount_cents) || (event?.cost != null ? Math.round(Number(event.cost) * 100) : 0)
+  const unpaidRegistered = registration.status === 'registered' && registration.payment_status === 'unpaid'
+  if (registration.payment_status !== 'paid' && registration.payment_status !== 'refunded' && !unpaidRegistered) return null
+  const amountCents = registrationAmountCents(registration, event)
   return {
     id: registration.id,
+    registrationId: registration.id,
     playerName: playerName(playersById[registration.player_id]),
     eventLabel: eventLabel(event),
     amountCents,
+    amountOverrideCents: registration.amount_override_cents,
     currency: 'usd',
-    status: registration.payment_status,
-    paidAt: registration.updated_at || registration.created_at,
+    status: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? registration.payment_status : 'unpaid',
+    paidAt: registration.payment_status === 'paid' || registration.payment_status === 'refunded' ? (registration.updated_at || registration.created_at) : null,
     eventId: registration.event_id || null,
     playerId: registration.player_id || null,
     source: 'signup'
@@ -298,6 +307,7 @@ export async function loadTrainerPaymentStatus({ accessToken, trainingId }) {
       stripeError,
       canManageSetup: Boolean(isHead),
       canRefund: Boolean(isHead),
+      canSetAmount: Boolean(isHead),
       payments
     }
   }

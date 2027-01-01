@@ -79,11 +79,11 @@ export async function createTournamentCheckout({ accessToken, paymentId, token, 
   if (payment.payment_kind === 'balance') {
     const { data: deposit } = await admin
       .from('tournament_payments')
-      .select('id, payment_status')
+      .select('id, payment_status, amount_cents')
       .eq('registration_id', payment.registration_id)
       .eq('payment_kind', 'deposit')
       .maybeSingle()
-    if (deposit && deposit.payment_status !== 'paid') {
+    if (deposit && deposit.payment_status !== 'paid' && Number(deposit.amount_cents) >= 50) {
       return { status: 400, body: { error: 'Pay the deposit before the rest of the tournament amount.' } }
     }
   }

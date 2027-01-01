@@ -108,22 +108,6 @@
             <label class="block text-sm font-medium mb-1" for="team-description">Team description</label>
             <textarea id="team-description" v-model="form.description" class="input-field" rows="3"></textarea>
           </div>
-          <div v-if="canSetDues">
-            <label class="block text-sm font-medium mb-1" for="team-amount-due">Amount due per roster player</label>
-            <input
-              id="team-amount-due"
-              v-model="form.amountDue"
-              class="input-field"
-              type="number"
-              min="0"
-              step="0.01"
-              inputmode="decimal"
-              data-testid="team-amount-due"
-            />
-            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Private to this team. Roster players and guardians see it on the team payments page. Leave blank if nothing is due.
-            </p>
-          </div>
           <div v-if="showPublicMessage">
             <label class="block text-sm font-medium mb-1" for="team-public-message">Public message</label>
             <textarea id="team-public-message" v-model="form.publicMessage" class="input-field" rows="3" maxlength="2000" data-testid="team-editor-public-message"></textarea>
@@ -159,7 +143,6 @@ import { allowedSeasonYears } from '../data/seasonOptions.js'
 import { genderChoicesForSport, genderLabel, sportGender, sportSetsGender } from '../data/teamGender.js'
 import { supabase } from '../config/supabase.js'
 import { useNotificationStore } from '../stores/notifications.js'
-import { isTeamDirector, loadTeamDues, saveTeamDues } from '../services/assignmentPayments.js'
 import Breadcrumbs from './Breadcrumbs.vue'
 
 const props = defineProps({
@@ -202,11 +185,9 @@ const form = reactive({
   rating: '',
   requiresGuardian: true,
   publicMessage: '',
-  amountDue: '',
   logo: null,
   deleteLogo: false
 })
-const canSetDues = ref(!props.team && !props.deferSave)
 
 const seasonYears = computed(() => allowedSeasonYears(props.team?.season_year))
 const ageOptions = computed(() => withCurrentValue(getSportAgeGroups(form.sport), form.ageGroup))
@@ -240,7 +221,6 @@ const save = async () => {
     gender: sportGender(form.sport) || form.gender,
     sport_id: sport?.id
   }
-  delete payload.amountDue
   if (props.deferSave) {
     saving.value = false
     emit('saved', payload)
@@ -258,15 +238,6 @@ const save = async () => {
     if (error) {
       saving.value = false
       notificationStore.error('Could Not Save Public Message', error.message)
-      return
-    }
-  }
-  if (!result.error && canSetDues.value && result.data?.id) {
-    try {
-      await saveTeamDues(result.data.id, form.amountDue)
-    } catch (error) {
-      saving.value = false
-      notificationStore.error('Could Not Save Amount Due', error.message)
       return
     }
   }
@@ -293,15 +264,6 @@ onMounted(async () => {
   form.seasonYear = props.team.season_year || allowedSeasonYears()[0]
   form.rating = props.team.rating ?? ''
   form.requiresGuardian = props.team.requires_guardian !== false
-  canSetDues.value = !props.deferSave && await isTeamDirector(props.team.id)
-  if (canSetDues.value) {
-    try {
-      const amount = await loadTeamDues(props.team.id)
-      form.amountDue = amount == null ? '' : String(amount)
-    } catch (error) {
-      console.error('Error loading team amount due:', error)
-    }
-  }
   if (!showPublicMessage.value) return
   const { data, error } = await supabase.rpc('get_team_page_messages', { team_uuid: props.team.id })
   if (error) {

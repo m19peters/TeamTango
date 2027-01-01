@@ -22,7 +22,7 @@ async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
 
   const { data: payment, error } = await admin
     .from('team_player_payments')
-    .select('id, team_id, player_id, payment_status, amount_cents, pay_token')
+    .select('id, team_id, player_id, item_id, payment_status, amount_cents, pay_token')
     .eq('id', paymentId)
     .maybeSingle()
   if (error || !payment) return { error: { status: 404, body: { error: 'Payment not found.' } } }
@@ -40,14 +40,12 @@ async function loadPaymentForPayer(admin, accessToken, { paymentId, token }) {
     .eq('team_id', payment.team_id)
     .eq('player_id', payment.player_id)
     .maybeSingle()
-  const { data: dues } = await admin
-    .from('team_dues')
-    .select('amount_due')
-    .eq('team_id', payment.team_id)
-    .maybeSingle()
+  const { data: item } = payment.item_id
+    ? await admin.from('team_payment_items').select('id, name').eq('id', payment.item_id).maybeSingle()
+    : { data: null }
   const { data: team } = await admin.from('teams').select('id, name').eq('id', payment.team_id).maybeSingle()
   const { data: player } = await admin.from('players').select('id, first_name, last_name').eq('id', payment.player_id).maybeSingle()
-  return { payment, roster, dues, team, player }
+  return { payment, roster, item, team, player }
 }
 
 export async function createTeamCheckout({ accessToken, paymentId, token, origin }) {
@@ -60,7 +58,7 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
 
   const loaded = await loadPaymentForPayer(admin, accessToken, { paymentId, token })
   if (loaded.error) return loaded.error
-  const { payment, roster, dues, team, player } = loaded
+  const { payment, roster, item, team, player } = loaded
 
   if (!roster) {
     return { status: 400, body: { error: 'A player is charged only after they have a confirmed roster spot.' } }
@@ -68,9 +66,9 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
   if (payment.payment_status === 'paid') {
     return { status: 200, body: { alreadyPaid: true } }
   }
-  const cents = Number(payment.amount_cents) || Math.round(Number(dues?.amount_due || 0) * 100)
+  const cents = Number(payment.amount_cents) || 0
   if (cents < 50) {
-    return { status: 400, body: { error: 'This team has no amount due.' } }
+    return { status: 400, body: { error: 'This payment has no amount due.' } }
   }
 
   const account = await loadTeamCheckoutAccount(admin, payment.team_id)
@@ -87,7 +85,7 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
         currency: 'usd',
         unit_amount: cents,
         product_data: {
-          name: `${team?.name || 'Team'} · Amount due`,
+          name: `${team?.name || 'Team'} · ${item?.name || 'Payment'}`,
           description: `${player?.first_name || ''} ${player?.last_name || ''}`.trim() || 'Roster player'
         }
       }

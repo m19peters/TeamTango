@@ -71,24 +71,27 @@ export async function loadTeamPaymentStatus({ accessToken, teamId }) {
   const existing = staff ? await loadTeamCheckoutAccount(admin, teamId) : null
   const refreshed = await refreshAccount(admin, existing)
 
-  const { data: duesRows } = await auth.supabase.rpc('get_team_dues', { p_team_id: teamId })
-  const dues = Array.isArray(duesRows) ? duesRows[0] : duesRows
+  const { data: itemRows, error: itemError } = await auth.supabase.rpc('list_team_payment_items', { p_team_id: teamId })
+  if (itemError) return { status: 400, body: { error: itemError.message } }
   const { data: rows, error } = await auth.supabase.rpc('list_team_player_payments', { p_team_id: teamId })
   if (error) return { status: 400, body: { error: error.message } }
 
   const payments = (rows || []).map(row => ({
     id: row.id,
     playerId: row.player_id,
+    itemId: row.item_id,
     playerName: playerName({ first_name: row.player_first_name, last_name: row.player_last_name }),
-    eventLabel: 'Amount due',
-    amountCents: Number(row.amount_cents) || Math.round(Number(row.amount_due || 0) * 100),
+    eventLabel: row.item_name || 'Payment',
+    amountCents: Number(row.amount_cents) || 0,
     amountDue: row.amount_due,
+    usualAmount: row.usual_amount,
+    amountOverride: row.amount_override,
     currency: 'usd',
     status: row.payment_status,
     paidAt: row.payment_status === 'paid' || row.payment_status === 'refunded' ? (row.updated_at || null) : null,
     payToken: row.pay_token,
     onRoster: Boolean(row.on_roster),
-    source: 'dues'
+    source: 'item'
   }))
 
   return {
@@ -101,7 +104,12 @@ export async function loadTeamPaymentStatus({ accessToken, teamId }) {
       stripeError: refreshed.stripeError,
       canManageSetup: Boolean(director),
       canRefund: Boolean(director),
-      amountDue: dues?.amount_due ?? null,
+      canManageItems: Boolean(director),
+      items: (itemRows || []).map(item => ({
+        id: item.id,
+        name: item.name,
+        usualAmount: item.usual_amount
+      })),
       payments
     }
   }
@@ -129,6 +137,9 @@ export async function loadTournamentPaymentStatus({ accessToken, tournamentId, t
   })
   if (error) return { status: 400, body: { error: error.message } }
   const visible = rows || []
+  const { data: overrideRows } = director
+    ? await admin.from('tournament_team_amounts').select('team_id, deposit_amount, full_amount').eq('tournament_id', tournamentId)
+    : { data: [] }
 
   const teamIds = [...new Set(visible.map(row => row.team_id).filter(Boolean))]
   const { data: teams } = teamIds.length
@@ -164,9 +175,11 @@ export async function loadTournamentPaymentStatus({ accessToken, tournamentId, t
       stripeError: refreshed.stripeError,
       canManageSetup: Boolean(director),
       canRefund: Boolean(director),
+      canManageItems: Boolean(director),
       depositAmount: tournament?.deposit_amount ?? null,
       fullAmount: tournament?.full_amount ?? null,
       balanceDueDate: tournament?.balance_due_date ?? null,
+      teamAmounts: overrideRows || [],
       payments
     }
   }

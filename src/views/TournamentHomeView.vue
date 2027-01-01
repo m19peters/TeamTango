@@ -21,7 +21,7 @@
           <template v-if="tournament.event_kind !== 'training' && (tournament.full_amount || tournament.deposit_amount)">
             <p class="text-sm" data-testid="tournament-home-deposit">Deposit: {{ formatMoney(tournament.deposit_amount) }}</p>
             <p class="text-sm" data-testid="tournament-home-full">Full amount: {{ formatMoney(tournament.full_amount) }}</p>
-            <p v-if="tournament.balance_due_date" class="text-sm" data-testid="tournament-home-due">Full amount due: {{ tournament.balance_due_date }}</p>
+            <p v-if="tournament.balance_due_date" class="text-sm" data-testid="tournament-home-due">Full amount due: {{ formatTrainingDate(tournament.balance_due_date) }}</p>
           </template>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">{{ eventKindLabel(tournament) }} ID: {{ tournament.join_code }}</p>
@@ -149,6 +149,7 @@ import { useTournamentManageStore } from '../stores/tournamentManage.js'
 import { genderLabel } from '../data/teamGender.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 import { formatMoney } from '../services/assignmentPayments.js'
+import { formatTrainingDate } from '../utils/trainingFormat.js'
 
 const { tournamentsCrumb, assignmentLabel } = usePageBreadcrumbs()
 const membership = useTournamentMembershipStore()

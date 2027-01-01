@@ -9,6 +9,7 @@
         <template v-else-if="offer">
           <p class="font-medium">{{ offer.team_name }}</p>
           <p class="text-sm">{{ offer.player_name }}</p>
+          <p class="text-sm">{{ offer.item_name }}</p>
           <p class="text-sm" data-testid="team-pay-amount">Amount due: {{ formatMoney(offer.amount_due) }}</p>
           <p class="text-sm" data-testid="team-pay-status">{{ offer.payment_status === 'paid' ? 'Paid' : 'Unpaid' }}</p>
           <p v-if="!offer.on_roster" class="text-sm text-amber-700">A player is charged only after they have a confirmed roster spot.</p>

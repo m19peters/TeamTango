@@ -81,21 +81,56 @@ export function refundWithdrawnTournamentTeam({ tournamentId, teamId }) {
   return postJson('/api/tournament-refund', { tournamentId, teamId, directorOnly: false })
 }
 
-export async function saveTeamDues(teamId, amount) {
-  const parsed = amount === '' || amount == null ? null : Number(amount)
-  const { data, error } = await supabase.rpc('save_team_dues', {
+const parsedAmount = (amount) => {
+  if (amount === '' || amount == null) return null
+  const value = Number(amount)
+  return Number.isFinite(value) ? value : null
+}
+
+export async function saveTeamPaymentItem(teamId, { itemId, name, usualAmount }) {
+  const { data, error } = await supabase.rpc('save_team_payment_item', {
     p_team_id: teamId,
-    p_amount: Number.isFinite(parsed) ? parsed : null
+    p_item_id: itemId || null,
+    p_name: name,
+    p_usual_amount: parsedAmount(usualAmount) ?? 0
   })
   if (error) throw error
   return data
 }
 
-export async function loadTeamDues(teamId) {
-  const { data, error } = await supabase.rpc('get_team_dues', { p_team_id: teamId })
+export async function deleteTeamPaymentItem(itemId) {
+  const { error } = await supabase.rpc('delete_team_payment_item', { p_item_id: itemId })
   if (error) throw error
-  const row = Array.isArray(data) ? data[0] : data
-  return row?.amount_due ?? null
+}
+
+export async function setTeamPlayerItemAmount(itemId, playerId, amount) {
+  const { data, error } = await supabase.rpc('set_team_player_item_amount', {
+    p_item_id: itemId,
+    p_player_id: playerId,
+    p_amount: parsedAmount(amount)
+  })
+  if (error) throw error
+  return data
+}
+
+export async function setTournamentTeamAmounts(tournamentId, teamId, { depositAmount, fullAmount }) {
+  const { data, error } = await supabase.rpc('set_tournament_team_amounts', {
+    p_tournament_id: tournamentId,
+    p_team_id: teamId,
+    p_deposit_amount: parsedAmount(depositAmount),
+    p_full_amount: parsedAmount(fullAmount)
+  })
+  if (error) throw error
+  return data
+}
+
+export async function setTrainingRegistrationAmount(registrationId, amount) {
+  const { data, error } = await supabase.rpc('set_training_registration_amount', {
+    p_registration_id: registrationId,
+    p_amount: parsedAmount(amount) ?? 0
+  })
+  if (error) throw error
+  return data
 }
 
 export async function isTeamDirector(teamId) {

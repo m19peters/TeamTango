@@ -8,18 +8,44 @@
         <p v-else-if="errorMessage" class="text-sm text-red-700">{{ errorMessage }}</p>
         <template v-else>
           <template v-if="kind === 'team'">
-            <p class="text-sm" data-testid="team-amount-due">
-              Amount due per roster player: {{ formatMoney(status.amountDue) }}
-            </p>
             <p class="text-sm text-gray-600 dark:text-gray-300">
-              This amount is private to the team. It is not shown on the public team page.
+              Payment items are private to the team. They are not shown on the public team page.
             </p>
+            <div v-if="status.canManageItems" class="space-y-2" data-testid="team-payment-items">
+              <h2 class="text-sm font-medium">Payment items</h2>
+              <div v-for="item in status.items" :key="item.id" class="flex flex-wrap items-end gap-2">
+                <label class="text-sm">
+                  Name
+                  <input v-model="itemDrafts[item.id].name" class="input-field mt-1" :data-testid="`team-item-name-${item.id}`" />
+                </label>
+                <label class="text-sm">
+                  Usual amount
+                  <input v-model="itemDrafts[item.id].usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`team-item-amount-${item.id}`" />
+                </label>
+                <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-save-${item.id}`" @click="saveItem(item.id)">Save item</button>
+                <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-remove-${item.id}`" @click="removeItem(item.id)">Remove</button>
+              </div>
+              <div class="flex flex-wrap items-end gap-2">
+                <label class="text-sm">
+                  Name
+                  <input v-model="newItem.name" class="input-field mt-1" data-testid="team-item-new-name" />
+                </label>
+                <label class="text-sm">
+                  Usual amount
+                  <input v-model="newItem.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-new-amount" />
+                </label>
+                <button type="button" class="btn btn-primary text-xs" data-testid="team-item-add" @click="addItem">Add item</button>
+              </div>
+            </div>
+            <ul v-else class="text-sm space-y-1" data-testid="team-payment-items-view">
+              <li v-for="item in status.items" :key="item.id">{{ item.name }}: {{ formatDue(item.usualAmount) }} usual</li>
+            </ul>
           </template>
           <template v-else>
             <p class="text-sm" data-testid="tournament-deposit-amount">Deposit: {{ formatMoney(status.depositAmount) }}</p>
             <p class="text-sm" data-testid="tournament-full-amount">Full amount: {{ formatMoney(status.fullAmount) }}</p>
             <p class="text-sm" data-testid="tournament-balance-due">
-              Full amount due: {{ status.balanceDueDate || 'No date set' }}
+              Full amount due: {{ status.balanceDueDate ? formatTrainingDate(status.balanceDueDate) : 'No date set' }}
             </p>
             <p class="text-sm text-gray-600 dark:text-gray-300">
               A confirmed team pays the deposit first, then the rest by that date.
@@ -86,8 +112,27 @@
           <div class="space-y-1 min-w-0">
             <p class="font-medium">{{ row.playerName }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300">{{ row.eventLabel }}</p>
-            <p class="text-sm">{{ formatCents(row.amountCents) }} · {{ statusLabel(row.status) }}</p>
+            <p class="text-sm">{{ formatDueCents(row.amountCents) }} · {{ statusLabel(row.status) }}</p>
+            <p v-if="row.amountOverride != null" class="text-xs text-gray-500">Usual amount: {{ formatDue(row.usualAmount) }}</p>
             <p v-if="kind === 'team' && row.onRoster === false" class="text-xs text-gray-500">No longer on the roster</p>
+            <div v-if="kind === 'team' && status.canManageItems && row.status === 'unpaid'" class="flex flex-wrap items-end gap-2 pt-1">
+              <label class="text-sm">
+                Amount for this player
+                <input v-model="playerAmounts[row.id]" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`team-player-amount-${row.id}`" />
+              </label>
+              <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-player-amount-save-${row.id}`" @click="savePlayerAmount(row)">Save amount</button>
+            </div>
+            <div v-if="kind === 'tournament' && status.canManageItems && row.paymentKind !== 'balance'" class="flex flex-wrap items-end gap-2 pt-1">
+              <label class="text-sm">
+                Deposit for this team
+                <input v-model="teamAmountDrafts[row.teamId].depositAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`tournament-team-deposit-${row.teamId}`" />
+              </label>
+              <label class="text-sm">
+                Full amount for this team
+                <input v-model="teamAmountDrafts[row.teamId].fullAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`tournament-team-full-${row.teamId}`" />
+              </label>
+              <button type="button" class="btn btn-secondary text-xs" :data-testid="`tournament-team-amount-save-${row.teamId}`" @click="saveTeamAmount(row.teamId)">Save team amount</button>
+            </div>
             <p v-if="row.paidAt" class="text-xs text-gray-500">{{ formatPaymentTime(row.paidAt) }}</p>
             <p v-if="payLink(row)" class="text-xs break-all">Pay link: {{ payLink(row) }}</p>
             <div class="flex flex-wrap gap-2 pt-1">
@@ -197,6 +242,10 @@ import {
   loadTournamentPayments,
   refundTeamPayment,
   refundTournamentPayment,
+  saveTeamPaymentItem,
+  deleteTeamPaymentItem,
+  setTeamPlayerItemAmount,
+  setTournamentTeamAmounts,
   startTeamCheckout,
   startTournamentCheckout,
   teamPayLinkFor,
@@ -206,7 +255,7 @@ import { useTeamMembershipStore } from '../stores/teamMembership.js'
 import { useTournamentMembershipStore } from '../stores/tournamentMembership.js'
 import { useViewingAsTeamStore } from '../stores/viewingAsTeam.js'
 import { useNotificationStore } from '../stores/notifications.js'
-import { formatPaymentTime } from '../utils/trainingFormat.js'
+import { formatPaymentTime, formatTrainingDate } from '../utils/trainingFormat.js'
 
 const router = useRouter()
 const viewingAsTeamStore = useViewingAsTeamStore()
@@ -230,12 +279,18 @@ const status = reactive({
   stripeError: '',
   canManageSetup: false,
   canRefund: false,
-  amountDue: null,
+  canManageItems: false,
   depositAmount: null,
   fullAmount: null,
   balanceDueDate: null,
+  items: [],
+  teamAmounts: [],
   payments: []
 })
+const newItem = reactive({ name: '', usualAmount: '' })
+const itemDrafts = reactive({})
+const playerAmounts = reactive({})
+const teamAmountDrafts = reactive({})
 
 const kind = computed(() => viewingAsTeamStore.currentKind)
 const staffViewer = computed(() => (
@@ -247,14 +302,13 @@ const refundCrumbs = computed(() => [
 ])
 const visiblePayments = computed(() => {
   const rows = status.payments.filter(row => {
-    if (kind.value === 'team' && row.status === 'unpaid' && !(Number(status.amountDue) > 0)) return false
     if (statusFilter.value === 'all') return true
     return row.status === statusFilter.value
   })
   return rows
 })
 const emptyLabel = computed(() => {
-  if (kind.value === 'team' && !(Number(status.amountDue) > 0)) return 'No amount is due for this team.'
+  if (kind.value === 'team' && !status.items.length) return 'No payment items yet.'
   return 'No payments yet.'
 })
 
@@ -273,6 +327,79 @@ const canPay = (row) => (
 )
 const canCopyLink = (row) => canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
 const payLink = (row) => links[row.id] || ''
+
+const formatDue = (amount) => {
+  if (amount == null || amount === '') return 'Free'
+  const value = Number(amount)
+  if (!Number.isFinite(value) || value <= 0) return 'Free'
+  return formatMoney(value)
+}
+const formatDueCents = (cents) => formatDue(Number(cents || 0) / 100)
+
+const syncDrafts = () => {
+  for (const item of status.items) {
+    itemDrafts[item.id] = { name: item.name, usualAmount: item.usualAmount == null ? '' : String(item.usualAmount) }
+  }
+  for (const row of status.payments) {
+    playerAmounts[row.id] = row.amountDue == null ? '' : String(row.amountDue)
+    if (row.teamId && !teamAmountDrafts[row.teamId]) {
+      const override = status.teamAmounts.find(item => item.team_id === row.teamId)
+      teamAmountDrafts[row.teamId] = {
+        depositAmount: override?.deposit_amount == null ? '' : String(override.deposit_amount),
+        fullAmount: override?.full_amount == null ? '' : String(override.full_amount)
+      }
+    }
+  }
+}
+
+const addItem = async () => {
+  try {
+    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { name: newItem.name, usualAmount: newItem.usualAmount })
+    newItem.name = ''
+    newItem.usualAmount = ''
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Add Item', error.message)
+  }
+}
+
+const saveItem = async (itemId) => {
+  try {
+    const draft = itemDrafts[itemId]
+    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { itemId, name: draft.name, usualAmount: draft.usualAmount })
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Save Item', error.message)
+  }
+}
+
+const removeItem = async (itemId) => {
+  try {
+    await deleteTeamPaymentItem(itemId)
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Remove Item', error.message)
+  }
+}
+
+const savePlayerAmount = async (row) => {
+  try {
+    await setTeamPlayerItemAmount(row.itemId, row.playerId, playerAmounts[row.id])
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Save Amount', error.message)
+  }
+}
+
+const saveTeamAmount = async (teamId) => {
+  try {
+    const draft = teamAmountDrafts[teamId] || {}
+    await setTournamentTeamAmounts(viewingAsTeamStore.selectedTournamentId, teamId, draft)
+    await reload()
+  } catch (error) {
+    notificationStore.error('Could Not Save Team Amount', error.message)
+  }
+}
 
 const toggleMenu = (rowId) => {
   openMenuId.value = openMenuId.value === rowId ? null : rowId
@@ -316,9 +443,11 @@ const reload = async () => {
         stripeError: result.stripeError || '',
         canManageSetup: Boolean(result.canManageSetup),
         canRefund: Boolean(result.canRefund),
-        amountDue: result.amountDue,
+        canManageItems: Boolean(result.canManageItems),
+        items: result.items || [],
         payments: result.payments || []
       })
+      syncDrafts()
     } else if (kind.value === 'tournament') {
       await tournamentMembership.load()
       const tournamentId = viewingAsTeamStore.selectedTournamentId
@@ -334,11 +463,14 @@ const reload = async () => {
         stripeError: result.stripeError || '',
         canManageSetup: Boolean(result.canManageSetup),
         canRefund: Boolean(result.canRefund),
+        canManageItems: Boolean(result.canManageItems),
         depositAmount: result.depositAmount,
         fullAmount: result.fullAmount,
         balanceDueDate: result.balanceDueDate,
+        teamAmounts: result.teamAmounts || [],
         payments: result.payments || []
       })
+      syncDrafts()
     } else {
       router.replace('/home')
       return
