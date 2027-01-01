@@ -32,7 +32,8 @@ export const useTeamMembershipStore = defineStore('teamMembership', () => {
   })
 
   const isStaff = computed(() => STAFF_ROLES.has(currentRole.value))
-  const isManager = computed(() => currentRole.value === 'manager')
+  const isDirector = computed(() => currentRole.value === 'director')
+  const isManager = computed(() => currentRole.value === 'director' || currentRole.value === 'manager')
   const isCoach = computed(() => currentRole.value === 'coach')
   const canCurateTeamMessages = computed(() => isManager.value || isCoach.value)
   const isPlayerSide = computed(() => currentRole.value === 'player' || currentRole.value === 'guardian')
@@ -149,6 +150,7 @@ export const useTeamMembershipStore = defineStore('teamMembership', () => {
     loaded,
     currentRole,
     isStaff,
+    isDirector,
     isManager,
     isCoach,
     canCurateTeamMessages,

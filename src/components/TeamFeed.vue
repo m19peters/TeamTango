@@ -169,7 +169,7 @@ const audience = reactive({ players: true, guardians: true, staff: true, public:
 
 const role = computed(() => {
   const current = teamMembership.roleFor(props.teamId)
-  if (current === 'manager' || current === 'coach') return 'staff'
+  if (current === 'director' || current === 'manager' || current === 'coach') return 'staff'
   if (current === 'guardian') return 'guardian'
   if (current === 'player') return 'player'
   return null

@@ -29,7 +29,7 @@ const teamId = ref('')
 
 const staffTeams = computed(() => teamStore.userTeams.filter(team => {
   const role = teamMembership.roleFor(team.id)
-  return role === 'manager' || role === 'coach'
+  return role === 'director' || role === 'manager' || role === 'coach'
 }))
 
 watch(staffTeams, (teams) => {

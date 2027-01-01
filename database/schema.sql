@@ -4269,7 +4269,7 @@ CREATE TABLE IF NOT EXISTS public.team_staff (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   team_id UUID REFERENCES public.teams(id) ON DELETE CASCADE NOT NULL,
   user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
-  role VARCHAR(20) NOT NULL CHECK (role IN ('manager', 'coach')),
+  role VARCHAR(20) NOT NULL CHECK (role IN ('director', 'manager', 'coach')),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE (team_id, user_id)
 );
@@ -4294,7 +4294,7 @@ CREATE TABLE IF NOT EXISTS public.staff_invites (
   status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'cancelled')),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   CONSTRAINT staff_invite_target CHECK (
-    (team_id IS NOT NULL AND tournament_id IS NULL AND role IN ('manager', 'coach'))
+    (team_id IS NOT NULL AND tournament_id IS NULL AND role IN ('director', 'manager', 'coach'))
     OR (tournament_id IS NOT NULL AND team_id IS NULL AND role IN ('director', 'staff'))
   )
 );
@@ -4323,6 +4323,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_join_code ON public.teams(join_code)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tournaments_join_code ON public.tournaments(join_code);
 CREATE INDEX IF NOT EXISTS idx_team_staff_user ON public.team_staff(user_id);
 CREATE INDEX IF NOT EXISTS idx_tournament_staff_user ON public.tournament_staff(user_id);
+
+DO $$
+DECLARE
+  constraint_name TEXT;
+BEGIN
+  FOR constraint_name IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = 'public'
+      AND t.relname = 'team_staff'
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ILIKE '%role%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.team_staff DROP CONSTRAINT %I', constraint_name);
+  END LOOP;
+END $$;
+ALTER TABLE public.team_staff
+  ADD CONSTRAINT team_staff_role_check CHECK (role IN ('director', 'manager', 'coach'));
 
 CREATE OR REPLACE FUNCTION public.generate_join_code()
 RETURNS VARCHAR
@@ -4415,7 +4435,7 @@ AS $$
 BEGIN
   IF NEW.user_id IS NOT NULL THEN
     INSERT INTO public.team_staff (team_id, user_id, role)
-    VALUES (NEW.id, NEW.user_id, 'manager')
+    VALUES (NEW.id, NEW.user_id, 'director')
     ON CONFLICT (team_id, user_id) DO NOTHING;
   END IF;
   RETURN NEW;
@@ -4459,7 +4479,7 @@ AS $$
     SELECT 1 FROM public.team_staff
     WHERE team_id = team_uuid
       AND user_id = auth.uid()
-      AND role = 'manager'
+      AND role IN ('director', 'manager')
   ) OR EXISTS (
     SELECT 1 FROM public.teams
     WHERE id = team_uuid
@@ -4667,18 +4687,31 @@ SET search_path = public
 AS $$
 BEGIN
   -- Service-role cleanup and team deletion have no signed-in manager.
-  -- App users still cannot remove the last manager or another manager.
+  -- App users still cannot remove the last director, or a director or manager
+  -- unless they have manager permissions. A director has those permissions.
   IF auth.uid() IS NULL THEN
     RETURN OLD;
   END IF;
+  IF OLD.role = 'director' AND NOT EXISTS (
+    SELECT 1 FROM public.team_staff
+    WHERE team_id = OLD.team_id
+      AND user_id = auth.uid()
+      AND role = 'director'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM public.teams
+    WHERE id = OLD.team_id
+      AND user_id = auth.uid()
+  ) THEN
+    RAISE EXCEPTION 'Only a team director can remove another director';
+  END IF;
+  IF OLD.role = 'director' AND (
+    SELECT count(*) FROM public.team_staff
+    WHERE team_id = OLD.team_id AND role = 'director'
+  ) <= 1 THEN
+    RAISE EXCEPTION 'A team needs at least one director';
+  END IF;
   IF OLD.role = 'manager' AND NOT public.is_team_manager(OLD.team_id) THEN
     RAISE EXCEPTION 'Only a team manager can remove another manager';
-  END IF;
-  IF OLD.role = 'manager' AND (
-    SELECT count(*) FROM public.team_staff
-    WHERE team_id = OLD.team_id AND role = 'manager'
-  ) <= 1 THEN
-    RAISE EXCEPTION 'A team needs at least one manager';
   END IF;
   RETURN OLD;
 END;
@@ -5005,7 +5038,7 @@ AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.team_staff
     WHERE user_id = user_uuid
-      AND role IN ('manager', 'coach')
+      AND role IN ('director', 'manager', 'coach')
   ) OR EXISTS (
     SELECT 1 FROM public.tournament_staff
     WHERE user_id = user_uuid
@@ -7112,8 +7145,8 @@ BEGIN
       AND lower(email) = lower(user_email)
   LOOP
     INSERT INTO public.team_staff (team_id, user_id, role)
-    VALUES (invite_row.team_id, auth.uid(), 'manager')
-    ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'manager';
+    VALUES (invite_row.team_id, auth.uid(), 'director')
+    ON CONFLICT (team_id, user_id) DO UPDATE SET role = 'director';
 
     UPDATE public.teams
     SET user_id = COALESCE(user_id, auth.uid()),
@@ -7788,7 +7821,7 @@ AS $$
     WHEN user_uuid IS NULL THEN NULL
     WHEN EXISTS (
       SELECT 1 FROM public.team_staff
-      WHERE team_id = team_uuid AND user_id = user_uuid AND role IN ('manager', 'coach')
+      WHERE team_id = team_uuid AND user_id = user_uuid AND role IN ('director', 'manager', 'coach')
     ) OR EXISTS (
       SELECT 1 FROM public.teams WHERE id = team_uuid AND user_id = user_uuid
     ) THEN 'staff'
@@ -10803,7 +10836,7 @@ BEGIN
   WHERE r.tournament_id = tournament_uuid
     AND r.status = 'registered'
     AND ts.user_id = user_uuid
-  ORDER BY CASE WHEN ts.role = 'manager' THEN 0 ELSE 1 END
+  ORDER BY CASE WHEN ts.role IN ('director', 'manager') THEN 0 ELSE 1 END
   LIMIT 1;
   IF staff_role IS NOT NULL THEN
     RETURN staff_role;
@@ -12011,7 +12044,7 @@ AS $$
   SELECT CASE
     WHEN user_uuid IS NULL THEN NULL
     WHEN public.is_tournament_staff(tournament_uuid) THEN 'staff'
-    WHEN public.registered_tournament_role(tournament_uuid, user_uuid) IN ('manager', 'coach') THEN 'staff'
+    WHEN public.registered_tournament_role(tournament_uuid, user_uuid) IN ('director', 'manager', 'coach') THEN 'staff'
     ELSE public.registered_tournament_role(tournament_uuid, user_uuid)
   END;
 $$;
@@ -15569,7 +15602,7 @@ ALTER TABLE public.staff_invites
 ALTER TABLE public.staff_invites DROP CONSTRAINT IF EXISTS staff_invite_target;
 ALTER TABLE public.staff_invites
   ADD CONSTRAINT staff_invite_target CHECK (
-    (team_id IS NOT NULL AND tournament_id IS NULL AND training_id IS NULL AND role IN ('manager', 'coach'))
+    (team_id IS NOT NULL AND tournament_id IS NULL AND training_id IS NULL AND role IN ('director', 'manager', 'coach'))
     OR (tournament_id IS NOT NULL AND team_id IS NULL AND training_id IS NULL AND role IN ('director', 'staff'))
     OR (training_id IS NOT NULL AND team_id IS NULL AND tournament_id IS NULL AND role IN ('head_trainer', 'trainer'))
   );
@@ -18082,5 +18115,73 @@ REVOKE ALL ON FUNCTION public.get_training_pay_offer(TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ensure_training_pay_token(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_training_checkout_status(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_training_pay_offer(TEXT) TO authenticated;
+
+-- Team director. Same team permissions as a manager. Payment setup stays later.
+DO $$
+DECLARE
+  constraint_name TEXT;
+BEGIN
+  FOR constraint_name IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = 'public'
+      AND t.relname = 'team_staff'
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) ILIKE '%role%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.team_staff DROP CONSTRAINT %I', constraint_name);
+  END LOOP;
+END $$;
+ALTER TABLE public.team_staff
+  ADD CONSTRAINT team_staff_role_check CHECK (role IN ('director', 'manager', 'coach'));
+
+ALTER TABLE public.staff_invites DROP CONSTRAINT IF EXISTS staff_invite_target;
+ALTER TABLE public.staff_invites
+  ADD CONSTRAINT staff_invite_target CHECK (
+    (team_id IS NOT NULL AND tournament_id IS NULL AND training_id IS NULL AND role IN ('director', 'manager', 'coach'))
+    OR (tournament_id IS NOT NULL AND team_id IS NULL AND training_id IS NULL AND role IN ('director', 'staff'))
+    OR (training_id IS NOT NULL AND team_id IS NULL AND tournament_id IS NULL AND role IN ('head_trainer', 'trainer'))
+  );
+
+-- Existing teams: the current manager becomes director.
+-- Prefer the team owner. Leave any other managers as managers.
+UPDATE public.team_staff ts
+SET role = 'director'
+FROM public.teams t
+WHERE ts.team_id = t.id
+  AND ts.user_id = t.user_id
+  AND ts.role = 'manager'
+  AND NOT EXISTS (
+    SELECT 1 FROM public.team_staff existing
+    WHERE existing.team_id = t.id AND existing.role = 'director'
+  );
+
+UPDATE public.team_staff ts
+SET role = 'director'
+WHERE ts.id IN (
+  SELECT chosen.id
+  FROM (
+    SELECT DISTINCT ON (staff.team_id) staff.id
+    FROM public.team_staff staff
+    WHERE staff.role = 'manager'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.team_staff existing
+        WHERE existing.team_id = staff.team_id AND existing.role = 'director'
+      )
+    ORDER BY staff.team_id, staff.created_at, staff.id
+  ) chosen
+);
+
+INSERT INTO public.team_staff (team_id, user_id, role)
+SELECT t.id, t.user_id, 'director'
+FROM public.teams t
+WHERE t.user_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM public.team_staff ts
+    WHERE ts.team_id = t.id AND ts.user_id = t.user_id
+  )
+ON CONFLICT (team_id, user_id) DO NOTHING;
 
 NOTIFY pgrst, 'reload schema';
