@@ -2,9 +2,12 @@ import {
   adminClient,
   confirmCheckoutSession,
   getStripe,
+  handleTeamInstallmentInvoice,
+  invoiceSubscriptionId,
   loadCheckoutAccount,
   loadTeamCheckoutAccount,
   loadTournamentCheckoutAccount,
+  loadUserStripeAccountByStripeId,
   markRegistrationRefunded,
   markTeamPlayerRefunded,
   markTournamentPaymentRefunded,
@@ -59,6 +62,54 @@ async function handleEvent(stripe, admin, event) {
       sessionId: session.id,
       accountId: account.stripe_account_id
     })
+    return
+  }
+
+  if (event.type === 'invoice.paid' || event.type === 'invoice.payment_failed') {
+    const invoice = event.data.object
+    const subscriptionId = invoiceSubscriptionId(invoice)
+    if (!subscriptionId) return
+    let accountId = event.account || null
+    if (!accountId) {
+      const { data: payment } = await admin
+        .from('team_player_payments')
+        .select('team_id')
+        .eq('stripe_subscription_id', subscriptionId)
+        .maybeSingle()
+      if (payment?.team_id) {
+        const account = await loadTeamCheckoutAccount(admin, payment.team_id)
+        accountId = account?.stripe_account_id || null
+      }
+    }
+    if (!accountId && invoice.metadata?.team_id) {
+      const account = await loadTeamCheckoutAccount(admin, invoice.metadata.team_id)
+      accountId = account?.stripe_account_id || null
+    }
+    if (!accountId) {
+      const stored = await loadUserStripeAccountByStripeId(admin, event.account)
+      accountId = stored?.stripe_account_id || null
+    }
+    if (!accountId) return
+    await handleTeamInstallmentInvoice(stripe, admin, {
+      invoice,
+      accountId,
+      failed: event.type === 'invoice.payment_failed'
+    })
+    return
+  }
+
+  if (event.type === 'customer.subscription.deleted') {
+    const subscription = event.data.object
+    if (subscription.metadata?.installments !== '1' && subscription.metadata?.kind !== 'team') return
+    await admin
+      .from('team_player_payments')
+      .update({
+        plan_status: 'cancelled',
+        updated_at: new Date().toISOString()
+      })
+      .eq('stripe_subscription_id', subscription.id)
+      .in('plan_status', ['active', 'past_due'])
+      .neq('payment_status', 'paid')
     return
   }
 

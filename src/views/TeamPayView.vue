@@ -12,18 +12,33 @@
           <p class="text-sm">{{ offer.item_name }}</p>
           <p class="text-sm" data-testid="team-pay-amount">Amount due: {{ formatMoney(offer.amount_due) }}</p>
           <p class="text-sm" data-testid="team-pay-status">{{ offer.payment_status === 'paid' ? 'Paid' : 'Unpaid' }}</p>
+          <p v-if="planLabel" class="text-sm" data-testid="team-pay-plan">{{ planLabel }}</p>
           <p v-if="!offer.on_roster" class="text-sm text-amber-700">A player is charged only after they have a confirmed roster spot.</p>
           <p v-else-if="offer.payment_status === 'paid'" class="text-sm text-primary-700">This amount is paid.</p>
+          <p v-else-if="planOpen" class="text-sm text-gray-600 dark:text-gray-300">This amount is on a monthly plan.</p>
           <p v-else-if="!offer.checkout_ready" class="text-sm text-gray-600 dark:text-gray-300">Paid checkout stays off until this team director can accept charges.</p>
+          <p v-if="showPlanOffer" class="text-sm" data-testid="team-pay-plan-offer">
+            Pay in full {{ formatMoney(offer.amount_due) }}, or {{ offer.installment_count }} monthly payments of {{ monthlyLabel }}.
+          </p>
           <button
             v-if="canPay"
             type="button"
             class="btn btn-primary"
             data-testid="team-pay-submit"
             :disabled="paying"
-            @click="pay"
+            @click="pay(false)"
           >
-            {{ paying ? 'Opening checkout...' : 'Pay' }}
+            {{ paying ? 'Opening checkout...' : 'Pay in full' }}
+          </button>
+          <button
+            v-if="canStartPlan"
+            type="button"
+            class="btn btn-secondary"
+            data-testid="team-pay-plan-submit"
+            :disabled="paying"
+            @click="pay(true)"
+          >
+            {{ paying ? 'Opening checkout...' : `Start ${offer.installment_count} monthly payments` }}
           </button>
         </template>
       </div>
@@ -35,19 +50,55 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import { confirmTeamCheckout, formatMoney, loadTeamPayOffer, startTeamCheckout } from '../services/assignmentPayments.js'
+import { supabase } from '../config/supabase.js'
+import { confirmTeamCheckout, formatMoney, loadTeamPayOffer, monthlyAmount, startTeamCheckout } from '../services/assignmentPayments.js'
 
 const route = useRoute()
 const loading = ref(true)
 const paying = ref(false)
 const errorMessage = ref('')
 const offer = ref(null)
+const linkedPayer = ref(false)
 
+const planOpen = computed(() => offer.value?.plan_status === 'active' || offer.value?.plan_status === 'past_due')
+const remainingCents = computed(() => Math.max((Number(offer.value?.amount_cents) || 0) - (Number(offer.value?.collected_cents) || 0), 0))
+const monthlyLabel = computed(() => {
+  const monthly = monthlyAmount(Number(offer.value?.amount_cents || 0) / 100, offer.value?.installment_count)
+  return monthly == null ? '' : formatMoney(monthly)
+})
+const planLabel = computed(() => {
+  if (!offer.value || Number(offer.value.amount_cents) < 50) return ''
+  if (planOpen.value) {
+    return `${offer.value.installments_paid || 0} of ${offer.value.installment_count} paid · ${monthlyLabel.value} a month`
+  }
+  if (Number(offer.value.installment_count) >= 2 && monthlyLabel.value) {
+    return `${offer.value.installment_count} monthly payments of ${monthlyLabel.value}`
+  }
+  return ''
+})
 const canPay = computed(() => (
-  offer.value?.on_roster
+  linkedPayer.value
+  && offer.value?.on_roster
   && offer.value?.payment_status !== 'paid'
+  && !planOpen.value
   && offer.value?.checkout_ready
-  && Number(offer.value?.amount_cents) >= 50
+  && remainingCents.value >= 50
+))
+const canStartPlan = computed(() => (
+  canPay.value
+  && Number(offer.value?.collected_cents || 0) === 0
+  && Number(offer.value?.installment_count) >= 2
+  && monthlyLabel.value
+))
+const showPlanOffer = computed(() => (
+  linkedPayer.value
+  && offer.value?.on_roster
+  && offer.value?.payment_status !== 'paid'
+  && !planOpen.value
+  && !offer.value?.checkout_ready
+  && remainingCents.value >= 50
+  && Number(offer.value?.installment_count) >= 2
+  && monthlyLabel.value
 ))
 
 const reload = async () => {
@@ -61,6 +112,19 @@ const reload = async () => {
       })
     }
     offer.value = await loadTeamPayOffer(route.params.token)
+    const { data: sessionData } = await supabase.auth.getSession()
+    const userId = sessionData.session?.user?.id
+    if (userId && offer.value?.player_id) {
+      const { data: linked } = await supabase
+        .from('player_users')
+        .select('player_id')
+        .eq('player_id', offer.value.player_id)
+        .eq('user_id', userId)
+        .maybeSingle()
+      linkedPayer.value = Boolean(linked)
+    } else {
+      linkedPayer.value = false
+    }
   } catch (error) {
     errorMessage.value = error.message || 'Could not open that pay link.'
   } finally {
@@ -68,10 +132,10 @@ const reload = async () => {
   }
 }
 
-const pay = async () => {
+const pay = async (installments = false) => {
   paying.value = true
   try {
-    const result = await startTeamCheckout({ token: route.params.token, paymentId: offer.value.payment_id })
+    const result = await startTeamCheckout({ token: route.params.token, paymentId: offer.value.payment_id, installments })
     if (result.url) window.location.assign(result.url)
     else await reload()
   } catch (error) {

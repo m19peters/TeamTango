@@ -9,7 +9,7 @@ import { loadTrainerPaymentStatus, createTrainerDashboardLink, createOwnDashboar
 import { loadTeamPaymentStatus, loadTournamentPaymentStatus } from './api/stripe/assignment-payments.js'
 import { createTrainingCheckout, confirmTrainingCheckout } from './api/training-checkout.js'
 import { refundTrainingPayment } from './api/training-refund.js'
-import { createTeamCheckout, confirmTeamCheckout, refundTeamPayment } from './api/team-checkout.js'
+import { createTeamCheckout, confirmTeamCheckout, refundTeamPayment, cancelTeamInstallments } from './api/team-checkout.js'
 import { createTournamentCheckout, confirmTournamentCheckout, refundTournamentPayment } from './api/tournament-checkout.js'
 import { handleStripeWebhook } from './api/stripe/webhook.js'
 
@@ -140,19 +140,25 @@ function apiPlugin() {
                 teamId: body.teamId
               })
           } else if (url === '/api/team-checkout') {
-            result = body.sessionId
-              ? await confirmTeamCheckout({
+            result = body.cancelInstallments
+              ? await cancelTeamInstallments({
                 accessToken: token,
-                sessionId: body.sessionId,
-                token: body.token,
                 paymentId: body.paymentId
               })
-              : await createTeamCheckout({
-                accessToken: token,
-                paymentId: body.paymentId,
-                token: body.token,
-                origin: originFrom(req)
-              })
+              : body.sessionId
+                ? await confirmTeamCheckout({
+                  accessToken: token,
+                  sessionId: body.sessionId,
+                  token: body.token,
+                  paymentId: body.paymentId
+                })
+                : await createTeamCheckout({
+                  accessToken: token,
+                  paymentId: body.paymentId,
+                  token: body.token,
+                  origin: originFrom(req),
+                  installments: Boolean(body.installments)
+                })
           } else if (url === '/api/team-refund') {
             result = await refundTeamPayment({
               accessToken: token,
