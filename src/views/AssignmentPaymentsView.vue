@@ -12,39 +12,80 @@
               Payment items are private to the team. They are not shown on the public team page.
             </p>
             <div v-if="status.canManageItems" class="space-y-2" data-testid="team-payment-items">
-              <h2 class="text-sm font-medium">Payment items</h2>
-              <div v-for="item in status.items" :key="item.id" class="flex flex-wrap items-end gap-2">
-                <label class="text-sm">
-                  Name
-                  <input v-model="itemDrafts[item.id].name" class="input-field mt-1" :data-testid="`team-item-name-${item.id}`" />
-                </label>
-                <label class="text-sm">
-                  Usual amount
-                  <input v-model="itemDrafts[item.id].usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" :data-testid="`team-item-amount-${item.id}`" />
-                </label>
-                <label class="text-sm">
-                  Monthly payments
-                  <input v-model="itemDrafts[item.id].installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" :data-testid="`team-item-installments-${item.id}`" />
-                </label>
-                <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-save-${item.id}`" @click="saveItem(item.id)">Save item</button>
-                <button type="button" class="btn btn-secondary text-xs" :data-testid="`team-item-remove-${item.id}`" @click="removeItem(item.id)">Remove</button>
-                <p v-if="itemPlanLabel(item)" class="w-full text-xs text-gray-600 dark:text-gray-300" :data-testid="`team-item-plan-${item.id}`">{{ itemPlanLabel(item) }}</p>
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-medium">Payment items</h2>
+                <button type="button" class="btn btn-primary text-xs" data-testid="team-item-create" @click="openCreateItem">Create</button>
               </div>
-              <div class="flex flex-wrap items-end gap-2">
-                <label class="text-sm">
-                  Name
-                  <input v-model="newItem.name" class="input-field mt-1" data-testid="team-item-new-name" />
-                </label>
-                <label class="text-sm">
-                  Usual amount
-                  <input v-model="newItem.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-new-amount" />
-                </label>
-                <label class="text-sm">
-                  Monthly payments
-                  <input v-model="newItem.installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" data-testid="team-item-new-installments" />
-                </label>
-                <button type="button" class="btn btn-primary text-xs" data-testid="team-item-add" @click="addItem">Add item</button>
-              </div>
+              <table class="w-full table-fixed text-sm" data-testid="team-payment-items-table">
+                <thead>
+                  <tr class="text-left text-xs text-gray-500 dark:text-gray-400">
+                    <th class="py-1 pr-2 font-medium">Item</th>
+                    <th class="py-1 px-2 font-medium text-right w-16 sm:w-24">Usual</th>
+                    <th class="py-1 px-2 font-medium w-[5.5rem] sm:w-36">Plan</th>
+                    <th class="py-1 pl-1 w-9"><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="item in status.items"
+                    :key="item.id"
+                    class="border-t border-gray-100 dark:border-slate-700 align-top"
+                    :data-testid="`team-payment-item-${item.id}`"
+                  >
+                    <td class="py-2 pr-2 min-w-0">
+                      <p class="font-medium text-gray-900 dark:text-gray-100 break-words" :data-testid="`team-item-name-${item.id}`">{{ item.name }}</p>
+                    </td>
+                    <td class="py-2 px-2 text-right tabular-nums whitespace-nowrap" :data-testid="`team-item-amount-${item.id}`">{{ formatDue(item.usualAmount) }}</td>
+                    <td class="py-2 px-2 text-xs text-gray-600 dark:text-gray-300 break-words" :data-testid="`team-item-plan-${item.id}`">{{ itemPlanSummary(item) }}</td>
+                    <td class="py-1 pl-1 text-right">
+                      <div class="relative row-menu-root inline-flex" @click.stop>
+                        <button
+                          type="button"
+                          class="p-1 rounded-md text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                          :aria-label="`Actions for ${item.name}`"
+                          :aria-expanded="openMenuId === `item-${item.id}`"
+                          aria-haspopup="menu"
+                          :data-testid="`team-item-menu-button-${item.id}`"
+                          @click="toggleMenu(`item-${item.id}`, $event)"
+                        >
+                          <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
+                          </svg>
+                        </button>
+                        <div
+                          v-if="openMenuId === `item-${item.id}`"
+                          class="absolute right-0 w-36 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                          :class="menuOpensUp ? 'bottom-full mb-1' : 'mt-1'"
+                          role="menu"
+                          :data-testid="`team-item-menu-${item.id}`"
+                        >
+                          <button
+                            type="button"
+                            class="block w-full text-left px-3 py-2 text-sm text-gray-800 dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-slate-700"
+                            role="menuitem"
+                            :data-testid="`team-item-edit-${item.id}`"
+                            @click="openEditItem(item)"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            class="block w-full text-left px-3 py-2 text-sm text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            role="menuitem"
+                            :data-testid="`team-item-delete-${item.id}`"
+                            @click="askDeleteItem(item)"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="!status.items.length">
+                    <td colspan="4" class="py-2 text-sm text-gray-600 dark:text-gray-300">No payment items yet.</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
             <ul v-else class="text-sm space-y-1" data-testid="team-payment-items-view">
               <li v-for="item in status.items" :key="item.id">
@@ -347,6 +388,73 @@
       </div>
     </div>
 
+    <div v-if="itemModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="itemModalCrumbs"
+          :current="itemModal.itemId ? 'Edit' : 'Create'"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">
+          {{ itemModal.itemId ? 'Edit payment item' : 'Create payment item' }}
+        </h3>
+        <div class="space-y-3 mb-6">
+          <label class="block text-sm">
+            Name
+            <input v-model="itemModal.name" class="input-field mt-1" data-testid="team-item-modal-name" />
+          </label>
+          <label class="block text-sm">
+            Usual amount
+            <input v-model="itemModal.usualAmount" class="input-field mt-1" type="number" min="0" step="0.01" data-testid="team-item-modal-amount" />
+          </label>
+          <label class="block text-sm">
+            Monthly payments
+            <input v-model="itemModal.installmentCount" class="input-field mt-1" type="number" min="2" max="24" step="1" placeholder="Pay in full" data-testid="team-item-modal-installments" />
+          </label>
+        </div>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" :disabled="itemBusy" @click="itemModal = null">Cancel</button>
+          <button
+            type="button"
+            class="btn btn-primary flex-1"
+            :disabled="itemBusy"
+            data-testid="team-item-modal-save"
+            @click="saveItemModal"
+          >
+            {{ itemBusy ? 'Saving...' : (itemModal.itemId ? 'Save item' : 'Create') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="deleteItemTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="deleteItemCrumbs"
+          current="Delete"
+          testid="modal-breadcrumbs"
+        />
+        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Delete this payment item?</h3>
+        <p class="text-gray-600 dark:text-gray-300 mb-6">
+          {{ deleteItemTarget.name }} will be removed from the team.
+        </p>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-secondary flex-1" :disabled="itemBusy" @click="deleteItemTarget = null">Cancel</button>
+          <button
+            type="button"
+            class="btn flex-1 bg-red-600 text-white"
+            :disabled="itemBusy"
+            data-testid="team-item-delete-confirm"
+            @click="confirmDeleteItem"
+          >
+            {{ itemBusy ? 'Deleting...' : 'Delete' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="editTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
       <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
         <Breadcrumbs
@@ -457,11 +565,14 @@ const refundBusy = ref(false)
 const payingId = ref('')
 const cancelBusy = ref(false)
 const editBusy = ref(false)
+const itemBusy = ref(false)
 const errorMessage = ref('')
 const openMenuId = ref(null)
 const menuOpensUp = ref(false)
 const refundTarget = ref(null)
 const editTarget = ref(null)
+const itemModal = ref(null)
+const deleteItemTarget = ref(null)
 const statusFilter = ref('all')
 const status = reactive({
   connected: false,
@@ -478,8 +589,6 @@ const status = reactive({
   teamAmounts: [],
   payments: []
 })
-const newItem = reactive({ name: '', usualAmount: '', installmentCount: '' })
-const itemDrafts = reactive({})
 const playerAmounts = reactive({})
 const teamAmountDrafts = reactive({})
 
@@ -494,6 +603,14 @@ const refundCrumbs = computed(() => [
 const editCrumbs = computed(() => [
   ...assignmentCrumbs.value,
   { label: 'Payments', onClick: () => { if (!editBusy.value) editTarget.value = null } }
+])
+const itemModalCrumbs = computed(() => [
+  ...assignmentCrumbs.value,
+  { label: 'Payments', onClick: () => { if (!itemBusy.value) itemModal.value = null } }
+])
+const deleteItemCrumbs = computed(() => [
+  ...assignmentCrumbs.value,
+  { label: 'Payments', onClick: () => { if (!itemBusy.value) deleteItemTarget.value = null } }
 ])
 const visiblePayments = computed(() => {
   const rows = status.payments.filter(row => {
@@ -594,6 +711,7 @@ const itemPlanLabel = (item) => {
   if (monthly == null) return ''
   return `${item.installmentCount} monthly payments of ${formatDue(monthly)}`
 }
+const itemPlanSummary = (item) => itemPlanLabel(item) || 'Pay in full'
 const playerPlanLabel = (row) => {
   if (row?.status === 'paid' && row?.planStatus === 'complete') {
     return `Paid in ${row.installmentCount} monthly payments`
@@ -636,13 +754,6 @@ const formatTableCents = (cents) => {
 }
 
 const syncDrafts = () => {
-  for (const item of status.items) {
-    itemDrafts[item.id] = {
-      name: item.name,
-      usualAmount: item.usualAmount == null ? '' : String(item.usualAmount),
-      installmentCount: item.installmentCount == null ? '' : String(item.installmentCount)
-    }
-  }
   for (const row of status.payments) {
     playerAmounts[row.id] = row.amountDue == null ? '' : String(row.amountDue)
     if (row.teamId && !teamAmountDrafts[row.teamId]) {
@@ -655,34 +766,54 @@ const syncDrafts = () => {
   }
 }
 
-const addItem = async () => {
-  try {
-    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { name: newItem.name, usualAmount: newItem.usualAmount, installmentCount: newItem.installmentCount })
-    newItem.name = ''
-    newItem.usualAmount = ''
-    newItem.installmentCount = ''
-    await reload()
-  } catch (error) {
-    notificationStore.error('Could Not Add Item', error.message)
+const openCreateItem = () => {
+  openMenuId.value = null
+  itemModal.value = { itemId: null, name: '', usualAmount: '', installmentCount: '' }
+}
+const openEditItem = (item) => {
+  openMenuId.value = null
+  itemModal.value = {
+    itemId: item.id,
+    name: item.name || '',
+    usualAmount: item.usualAmount == null ? '' : String(item.usualAmount),
+    installmentCount: item.installmentCount == null ? '' : String(item.installmentCount)
   }
 }
-
-const saveItem = async (itemId) => {
+const saveItemModal = async () => {
+  const draft = itemModal.value
+  if (!draft) return
+  itemBusy.value = true
   try {
-    const draft = itemDrafts[itemId]
-    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, { itemId, name: draft.name, usualAmount: draft.usualAmount, installmentCount: draft.installmentCount })
+    await saveTeamPaymentItem(viewingAsTeamStore.selectedTeamId, {
+      itemId: draft.itemId,
+      name: draft.name,
+      usualAmount: draft.usualAmount,
+      installmentCount: draft.installmentCount
+    })
+    itemModal.value = null
     await reload()
   } catch (error) {
-    notificationStore.error('Could Not Save Item', error.message)
+    notificationStore.error(draft.itemId ? 'Could Not Save Item' : 'Could Not Add Item', error.message)
+  } finally {
+    itemBusy.value = false
   }
 }
-
-const removeItem = async (itemId) => {
+const askDeleteItem = (item) => {
+  openMenuId.value = null
+  deleteItemTarget.value = item
+}
+const confirmDeleteItem = async () => {
+  const item = deleteItemTarget.value
+  if (!item?.id) return
+  itemBusy.value = true
   try {
-    await deleteTeamPaymentItem(itemId)
+    await deleteTeamPaymentItem(item.id)
+    deleteItemTarget.value = null
     await reload()
   } catch (error) {
     notificationStore.error('Could Not Remove Item', error.message)
+  } finally {
+    itemBusy.value = false
   }
 }
 
