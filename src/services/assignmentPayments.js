@@ -161,12 +161,10 @@ export async function isTeamDirector(teamId) {
 }
 
 export async function saveTournamentPaymentSetup(tournamentId, { depositAmount, fullAmount, balanceDueDate }) {
-  const deposit = depositAmount === '' || depositAmount == null ? null : Number(depositAmount)
-  const full = fullAmount === '' || fullAmount == null ? null : Number(fullAmount)
   const { data, error } = await supabase.rpc('save_tournament_payment_setup', {
     p_tournament_id: tournamentId,
-    p_deposit_amount: Number.isFinite(deposit) ? deposit : null,
-    p_full_amount: Number.isFinite(full) ? full : null,
+    p_deposit_amount: parsedAmount(depositAmount),
+    p_full_amount: parsedAmount(fullAmount),
     p_balance_due_date: balanceDueDate || null
   })
   if (error) throw error

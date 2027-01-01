@@ -8,7 +8,7 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">Calendar</h1>
             <p class="text-sm text-gray-600 dark:text-gray-300">Tournament games, practices, and other events.</p>
           </div>
-          <button v-if="tournamentMembership.isTournamentStaff" type="button" class="btn btn-primary text-sm" @click="openEditor()">+ Add</button>
+          <button v-if="tournamentMembership.isTournamentStaff" type="button" class="btn btn-primary text-sm" data-testid="tournament-calendar-add" @click="openEditor()">+ Add</button>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <select v-model="filters.age" class="input-field">
@@ -33,82 +33,138 @@
             <span v-if="event.event_type === 'game'"> · {{ gameTypeLabel(event.game_type) }}</span>
           </p>
           <p class="font-medium text-gray-900 dark:text-gray-100">{{ eventTitle(event) }}</p>
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ event.event_date }} {{ formatClockTime(event.event_time) }}</p>
+          <p class="text-sm text-gray-600 dark:text-gray-300">{{ formatTournamentWhen(event.event_date, event.event_time) }}</p>
           <p v-if="event.tournament_divisions" class="text-xs text-gray-500">{{ divisionLabel(event.tournament_divisions) }}</p>
+          <p v-if="event.location" class="text-sm text-gray-600 dark:text-gray-300">{{ event.location }}</p>
           <p v-if="event.home_score != null" class="text-sm font-medium">Official: {{ event.home_score }}-{{ event.away_score }}</p>
           <p v-if="event.home_points != null" class="text-xs text-gray-500">Points: {{ event.home_team?.name || 'Home' }} {{ event.home_points }}, {{ event.away_team?.name || 'Away' }} {{ event.away_points }}</p>
           <div v-if="tournamentMembership.isTournamentStaff" class="flex flex-wrap gap-2">
             <button type="button" class="btn btn-secondary text-xs" @click="openEditor(event)">Edit</button>
             <button v-if="event.event_type === 'game'" type="button" class="btn btn-secondary text-xs" @click="openScore(event)">Record official score</button>
-            <button type="button" class="btn text-xs bg-red-100 text-red-700" @click="remove(event)">Delete</button>
+            <button type="button" class="btn text-xs bg-red-100 text-red-700" @click="eventToDelete = event">Delete</button>
           </div>
         </div>
         <p v-if="!visibleEvents.length" class="card text-sm text-gray-600 dark:text-gray-300">No events match these filters.</p>
       </div>
     </div>
 
-    <div v-if="editorOpen" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <form class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-3" @submit.prevent="save">
-        <Breadcrumbs :parents="[{ label: 'Calendar', onClick: closeEditor }]" :current="editingId ? 'Edit event' : 'Add event'" testid="modal-breadcrumbs" />
-        <select v-model="form.eventType" class="input-field">
-          <option value="game">Game</option>
-          <option value="practice">Practice</option>
-          <option value="other">Other</option>
-        </select>
-        <input v-if="form.eventType !== 'game'" v-model="form.title" class="input-field" placeholder="Title" />
-        <select v-if="form.eventType !== 'game'" v-model="form.divisionId" class="input-field">
-          <option value="">Any division</option>
-          <option v-for="division in manage.divisions" :key="division.id" :value="division.id">{{ divisionLabel(division) }}</option>
-        </select>
+    <ModalShell
+      v-if="editorOpen"
+      :title="editingId ? 'Edit event' : 'Add event'"
+      :parents="[{ label: 'Calendar' }]"
+      :current="editingId ? 'Edit event' : 'Add event'"
+      @close="closeEditor"
+    >
+      <form class="space-y-3" novalidate @submit.prevent="save">
+        <div>
+          <FormLabel html-for="tournament-event-type" required>Event type</FormLabel>
+          <select id="tournament-event-type" v-model="form.eventType" class="input-field">
+            <option value="game">Game</option>
+            <option value="practice">Practice</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div v-if="form.eventType !== 'game'">
+          <FormLabel html-for="tournament-event-title" :required="form.eventType === 'other'">Title</FormLabel>
+          <input id="tournament-event-title" v-model="form.title" class="input-field" :placeholder="form.eventType === 'practice' ? 'Practice' : 'Title'" />
+          <FormError :message="editorError === 'Title is required.' ? editorError : ''" />
+        </div>
+        <div v-if="form.eventType !== 'game'">
+          <FormLabel html-for="tournament-event-division">Division</FormLabel>
+          <select id="tournament-event-division" v-model="form.divisionId" class="input-field">
+            <option value="">Any division</option>
+            <option v-for="division in manage.divisions" :key="division.id" :value="division.id">{{ divisionLabel(division) }}</option>
+          </select>
+        </div>
         <template v-if="form.eventType === 'game'">
-          <label class="block text-sm">Game type
-            <select v-model="form.gameType" class="input-field mt-1" required>
+          <div>
+            <FormLabel html-for="tournament-game-type" required>Game type</FormLabel>
+            <select id="tournament-game-type" v-model="form.gameType" class="input-field">
               <option v-for="row in GAME_TYPES" :key="row.value" :value="row.value">{{ row.label }}</option>
             </select>
-          </label>
-          <select v-model="form.homeTeamId" class="input-field" required>
-            <option value="">Home team</option>
-            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
-          </select>
-          <select v-model="form.awayTeamId" class="input-field" required>
-            <option value="">Away team</option>
-            <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
-          </select>
+          </div>
+          <div>
+            <FormLabel html-for="tournament-home-team" required>Home team</FormLabel>
+            <select id="tournament-home-team" v-model="form.homeTeamId" class="input-field" data-testid="tournament-home-team">
+              <option value="">Home team</option>
+              <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
+            </select>
+          </div>
+          <div>
+            <FormLabel html-for="tournament-away-team" required>Away team</FormLabel>
+            <select id="tournament-away-team" v-model="form.awayTeamId" class="input-field" data-testid="tournament-away-team">
+              <option value="">Away team</option>
+              <option v-for="row in assignedTeams" :key="row.team_id" :value="row.team_id">{{ teamOptionLabel(row) }}</option>
+            </select>
+          </div>
         </template>
-        <input v-model="form.date" type="date" required class="input-field" />
-        <input v-model="form.time" type="time" class="input-field" />
-        <LocationSearch v-model="form.location" />
+        <div>
+          <FormLabel html-for="tournament-event-date" required>Date</FormLabel>
+          <input id="tournament-event-date" v-model="form.date" type="date" class="input-field" data-testid="tournament-event-date" />
+        </div>
+        <div>
+          <FormLabel html-for="tournament-event-time">Time</FormLabel>
+          <input id="tournament-event-time" v-model="form.time" type="time" class="input-field" data-testid="tournament-event-time" />
+        </div>
+        <div>
+          <FormLabel html-for="tournament-event-location">Location</FormLabel>
+          <LocationSearch v-model="form.location" />
+        </div>
         <p v-if="conflicts.length" class="text-sm text-amber-700">Conflict: {{ conflicts.map(row => `${row.team_name} already has ${row.event_label}`).join('; ') }}</p>
+        <FormError :message="editorError" testid="tournament-event-error" />
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary flex-1" @click="closeEditor">Cancel</button>
           <button type="submit" class="btn btn-primary flex-1">Save</button>
         </div>
       </form>
-    </div>
+    </ModalShell>
 
-    <div v-if="scoreEvent" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <form class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6 space-y-3" @submit.prevent="saveScore">
-        <Breadcrumbs :parents="[{ label: 'Calendar', onClick: () => { scoreEvent = null } }]" current="Official score" testid="modal-breadcrumbs" />
+    <ModalShell
+      v-if="scoreEvent"
+      title="Official score"
+      :parents="[{ label: 'Calendar' }]"
+      current="Official score"
+      @close="scoreEvent = null"
+    >
+      <form class="space-y-3" novalidate @submit.prevent="saveScore">
         <p class="text-sm">{{ eventTitle(scoreEvent) }}</p>
         <p v-if="scoreEvent.event_type === 'game'" class="text-xs text-gray-500">{{ gameTypeLabel(scoreEvent.game_type) }}</p>
-        <label class="block text-sm">{{ scoreEvent.home_team?.name || 'Home' }} score
-          <input v-model="scoreHome" type="number" min="0" class="input-field mt-1" required />
-        </label>
-        <label class="block text-sm">{{ scoreEvent.away_team?.name || 'Away' }} score
-          <input v-model="scoreAway" type="number" min="0" class="input-field mt-1" required />
-        </label>
-        <label class="block text-sm">{{ scoreEvent.home_team?.name || 'Home' }} points
-          <input v-model="scoreHomePoints" type="number" min="0" class="input-field mt-1" required />
-        </label>
-        <label class="block text-sm">{{ scoreEvent.away_team?.name || 'Away' }} points
-          <input v-model="scoreAwayPoints" type="number" min="0" class="input-field mt-1" required />
-        </label>
+        <div>
+          <FormLabel html-for="tournament-home-score" required>{{ scoreEvent.home_team?.name || 'Home' }} score</FormLabel>
+          <input id="tournament-home-score" v-model="scoreHome" type="number" min="0" class="input-field" />
+        </div>
+        <div>
+          <FormLabel html-for="tournament-away-score" required>{{ scoreEvent.away_team?.name || 'Away' }} score</FormLabel>
+          <input id="tournament-away-score" v-model="scoreAway" type="number" min="0" class="input-field" />
+        </div>
+        <div>
+          <FormLabel html-for="tournament-home-points" required>{{ scoreEvent.home_team?.name || 'Home' }} points</FormLabel>
+          <input id="tournament-home-points" v-model="scoreHomePoints" type="number" min="0" class="input-field" />
+        </div>
+        <div>
+          <FormLabel html-for="tournament-away-points" required>{{ scoreEvent.away_team?.name || 'Away' }} points</FormLabel>
+          <input id="tournament-away-points" v-model="scoreAwayPoints" type="number" min="0" class="input-field" />
+        </div>
+        <FormError :message="scoreError" testid="tournament-score-error" />
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary flex-1" @click="scoreEvent = null">Cancel</button>
           <button type="submit" class="btn btn-primary flex-1">Save score</button>
         </div>
       </form>
-    </div>
+    </ModalShell>
+
+    <ConfirmDialog
+      v-if="eventToDelete"
+      title="Delete event?"
+      :message="`${eventTitle(eventToDelete)} will be removed from this tournament calendar.`"
+      :parents="[{ label: 'Calendar', onClick: () => { eventToDelete = null } }]"
+      current="Delete event"
+      confirm-label="Delete"
+      danger
+      confirm-testid="confirm-delete-tournament-event"
+      @cancel="eventToDelete = null"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>
 
@@ -121,7 +177,11 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { genderLabel } from '../data/teamGender.js'
 import LocationSearch from '../components/LocationSearch.vue'
-import { formatClockTime } from '../utils/clockTime.js'
+import ModalShell from '../components/ModalShell.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
+import { formatTournamentWhen } from '../utils/tournamentDates.js'
 
 const tournamentMembership = useTournamentMembershipStore()
 const viewingAsTeamStore = useViewingAsTeamStore()
@@ -131,11 +191,14 @@ const filters = reactive({ age: '', division: '', team: '' })
 const editorOpen = ref(false)
 const editingId = ref(null)
 const scoreEvent = ref(null)
+const eventToDelete = ref(null)
 const scoreHome = ref('')
 const scoreAway = ref('')
 const scoreHomePoints = ref('')
 const scoreAwayPoints = ref('')
 const conflicts = ref([])
+const editorError = ref('')
+const scoreError = ref('')
 const form = reactive({
   eventType: 'game',
   title: '',
@@ -198,6 +261,7 @@ const openEditor = (event = null) => {
   form.date = event?.event_date || viewingAsTeamStore.selectedTournament?.start_date || ''
   form.time = event?.event_time ? String(event.event_time).slice(0, 5) : ''
   form.location = event?.location || ''
+  editorError.value = ''
   conflicts.value = []
   editorOpen.value = true
 }
@@ -207,15 +271,44 @@ const closeEditor = () => {
 }
 
 const save = async () => {
+  editorError.value = ''
+  if (!form.date) {
+    editorError.value = 'Date is required.'
+    return
+  }
+  if (form.eventType === 'game') {
+    if (!form.homeTeamId) {
+      editorError.value = 'Home team is required.'
+      return
+    }
+    if (!form.awayTeamId) {
+      editorError.value = 'Away team is required.'
+      return
+    }
+    if (form.homeTeamId === form.awayTeamId) {
+      editorError.value = 'Choose two different teams.'
+      return
+    }
+  } else if (form.eventType === 'other' && !String(form.title || '').trim()) {
+    editorError.value = 'Title is required.'
+    return
+  }
+  if (form.eventType === 'practice' && !String(form.title || '').trim()) form.title = 'Practice'
   if (form.eventType === 'game' && form.homeTeamId && form.awayTeamId && form.date) {
     conflicts.value = await manage.checkConflicts([form.homeTeamId, form.awayTeamId], form.date, form.time, editingId.value)
   }
   const result = await manage.saveEvent(viewingAsTeamStore.selectedTournamentId, form, editingId.value)
-  if (!result.error) editorOpen.value = false
+  if (result.error) {
+    editorError.value = result.error.message || 'Could not save this event.'
+    return
+  }
+  editorOpen.value = false
 }
 
-const remove = async (event) => {
-  await manage.removeEvent(viewingAsTeamStore.selectedTournamentId, event.id)
+const confirmDelete = async () => {
+  if (!eventToDelete.value) return
+  await manage.removeEvent(viewingAsTeamStore.selectedTournamentId, eventToDelete.value.id)
+  eventToDelete.value = null
 }
 
 const openScore = (event) => {
@@ -224,9 +317,15 @@ const openScore = (event) => {
   scoreAway.value = event.away_score ?? ''
   scoreHomePoints.value = event.home_points ?? ''
   scoreAwayPoints.value = event.away_points ?? ''
+  scoreError.value = ''
 }
 
 const saveScore = async () => {
+  scoreError.value = ''
+  if (scoreHome.value === '' || scoreAway.value === '' || scoreHomePoints.value === '' || scoreAwayPoints.value === '') {
+    scoreError.value = 'Score and points are required.'
+    return
+  }
   const result = await manage.recordOutcome(
     viewingAsTeamStore.selectedTournamentId,
     scoreEvent.value.id,
@@ -235,7 +334,11 @@ const saveScore = async () => {
     Number(scoreHomePoints.value),
     Number(scoreAwayPoints.value)
   )
-  if (!result.error) scoreEvent.value = null
+  if (result.error) {
+    scoreError.value = result.error.message || 'Could not save this score.'
+    return
+  }
+  scoreEvent.value = null
 }
 
 onMounted(reload)

@@ -16095,7 +16095,11 @@ AS $$
       WHERE ts.team_id = tr.team_id AND ts.user_id = auth.uid()
     )
   UNION ALL
-  SELECT DISTINCT 'tournament'::TEXT, r.tournament_id, public.registered_tournament_role(r.tournament_id, auth.uid())
+  SELECT DISTINCT 'tournament'::TEXT, r.tournament_id,
+    CASE
+      WHEN public.registered_tournament_role(r.tournament_id, auth.uid()) = 'director' THEN 'manager'
+      ELSE public.registered_tournament_role(r.tournament_id, auth.uid())
+    END
   FROM public.tournament_registrations r
   WHERE r.status = 'registered'
     AND public.registered_tournament_role(r.tournament_id, auth.uid()) IS NOT NULL

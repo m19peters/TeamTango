@@ -69,6 +69,7 @@ import { useAuthStore } from '../stores/auth.js'
 import { useFollowStore } from '../stores/follows.js'
 import { useFeedStore } from '../stores/feeds.js'
 import { eventKindLabel } from '../utils/eventKind.js'
+import { formatTournamentDateRange } from '../utils/tournamentDates.js'
 import { genderLabel } from '../data/teamGender.js'
 import FollowButton from './FollowButton.vue'
 import FeedThread from './FeedThread.vue'
@@ -120,7 +121,7 @@ const publicPosts = computed(() => feedStore.tournamentPosts.filter(post =>
 
 const dateLabel = computed(() => {
   const { start_date: start, end_date: end } = tournament.value || {}
-  return start === end ? start : `${start} to ${end}`
+  return formatTournamentDateRange(start, end)
 })
 
 const timingLabel = computed(() => {

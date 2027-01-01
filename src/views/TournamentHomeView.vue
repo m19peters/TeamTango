@@ -9,7 +9,7 @@
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100">{{ tournament.name }}</h1>
               <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.sports?.name || 'Sport not set' }}</p>
               <p v-if="tournament.event_kind !== 'training' && genderLabel(tournament.gender)" class="text-sm text-gray-600 dark:text-gray-300">{{ genderLabel(tournament.gender) }}</p>
-              <p class="text-sm text-gray-600 dark:text-gray-300">{{ tournament.start_date }} to {{ tournament.end_date }}</p>
+              <p class="text-sm text-gray-600 dark:text-gray-300">{{ formatTournamentDateRange(tournament.start_date, tournament.end_date) }}</p>
               <p v-if="tournament.published === false" class="text-sm font-medium text-amber-700 dark:text-amber-300" data-testid="tournament-unpublished">{{ membership.isTournamentStaff ? 'Unpublished. Edit to publish.' : 'Unpublished' }}</p>
             </div>
             <button v-if="membership.isTournamentStaff" type="button" class="btn btn-secondary text-sm" @click="editTournament = true">Edit</button>
@@ -21,7 +21,7 @@
           <template v-if="tournament.event_kind !== 'training' && !membership.isPlayerSide && (tournament.full_amount || tournament.deposit_amount)">
             <p class="text-sm" data-testid="tournament-home-deposit">Deposit: {{ formatMoney(tournament.deposit_amount) }}</p>
             <p class="text-sm" data-testid="tournament-home-full">Full amount: {{ formatMoney(tournament.full_amount) }}</p>
-            <p v-if="tournament.balance_due_date" class="text-sm" data-testid="tournament-home-due">Full amount due: {{ formatTrainingDate(tournament.balance_due_date) }}</p>
+            <p v-if="tournament.balance_due_date" class="text-sm" data-testid="tournament-home-due">Full amount due: {{ formatTournamentDate(tournament.balance_due_date) }}</p>
           </template>
           <p v-if="tournament.details" class="text-sm">{{ tournament.details }}</p>
           <p class="text-sm text-gray-500">{{ eventKindLabel(tournament) }} ID: {{ tournament.join_code }}</p>
@@ -88,22 +88,23 @@
               v-if="canRemoveStaff(person)"
               type="button"
               class="btn text-sm bg-red-100 text-red-700"
-              @click="removeStaff(person)"
+              @click="staffToRemove = person"
             >
               Remove
             </button>
           </div>
         </div>
 
-        <form v-if="membership.isTournamentStaff" class="space-y-3 pt-2" @submit.prevent="inviteStaff">
-          <label class="block text-sm font-medium" for="tournament-staff-email">Staff email</label>
-          <input id="tournament-staff-email" v-model="staffInvite.email" type="email" required class="input-field" />
-          <label class="block text-sm font-medium" for="tournament-staff-role">Role</label>
+        <form v-if="membership.isTournamentStaff" class="space-y-3 pt-2" novalidate @submit.prevent="inviteStaff">
+          <FormLabel html-for="tournament-staff-email" required>Staff email</FormLabel>
+          <input id="tournament-staff-email" v-model="staffInvite.email" type="email" class="input-field" />
+          <FormError :message="staffInviteError" testid="tournament-staff-invite-error" />
+          <FormLabel html-for="tournament-staff-role" required>Role</FormLabel>
           <select id="tournament-staff-role" v-model="staffInvite.role" class="input-field">
             <option v-for="role in staffRoleOptions" :key="role" :value="role">{{ role }}</option>
           </select>
           <button type="submit" class="btn btn-primary">Invite staff</button>
-          <p v-if="staffInviteLink" class="text-xs break-all text-gray-600 dark:text-gray-300">They join by signing in with the invited email. {{ staffInviteLink }}</p>
+          <p v-if="staffInviteLink" class="text-sm text-gray-600 dark:text-gray-300">They join by signing in with the invited email. TeamTango does not send that email.</p>
           <button v-if="staffInviteLink" type="button" class="btn btn-secondary text-sm" @click="copyStaffInvite">Copy invite link</button>
         </form>
       </div>
@@ -111,6 +112,19 @@
     </div>
 
     <TournamentEditorModal v-if="editTournament && tournament" :tournament="tournament" :back-label="tournament.name" @close="editTournament = false" @saved="reload" />
+    <ConfirmDialog
+      v-if="staffToRemove"
+      title="Remove staff?"
+      :message="`${staffToRemove.display_name} will leave this tournament's staff.`"
+      :parents="[{ label: 'Staff', onClick: () => { staffToRemove = null } }]"
+      current="Remove staff"
+      confirm-label="Remove"
+      danger
+      :busy="removingStaff"
+      confirm-testid="confirm-remove-tournament-staff"
+      @cancel="staffToRemove = null"
+      @confirm="confirmRemoveStaff"
+    />
   </div>
 </template>
 
@@ -132,11 +146,14 @@ import TournamentHomePanel from '../components/TournamentHomePanel.vue'
 import TournamentInquiries from '../components/TournamentInquiries.vue'
 import InquiryList from '../components/InquiryList.vue'
 import HomeTabRow from '../components/HomeTabRow.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useTournamentManageStore } from '../stores/tournamentManage.js'
 import { genderLabel } from '../data/teamGender.js'
 import { eventKindLabel } from '../utils/eventKind.js'
 import { formatMoney } from '../services/assignmentPayments.js'
-import { formatTrainingDate } from '../utils/trainingFormat.js'
+import { formatTournamentDate, formatTournamentDateRange } from '../utils/tournamentDates.js'
 
 const { tournamentsCrumb, assignmentLabel } = usePageBreadcrumbs()
 const membership = useTournamentMembershipStore()
@@ -149,6 +166,9 @@ const manage = useTournamentManageStore()
 const editTournament = ref(false)
 const staffInvite = reactive({ email: '', role: 'staff' })
 const staffInviteLink = ref('')
+const staffInviteError = ref('')
+const staffToRemove = ref(null)
+const removingStaff = ref(false)
 const staffReady = ref(false)
 const homeTab = ref('feed')
 const homeTabRow = ref(null)
@@ -210,11 +230,31 @@ const showTargetTab = async () => {
   if (list && tab) list.scrollLeft = Math.max(0, tab.offsetLeft - list.offsetLeft - 4)
 }
 
-const canRemoveStaff = () => membership.isTournamentStaff
+const canRemoveStaff = (person) => {
+  if (!membership.isTournamentStaff) return false
+  if (person.role === 'director') {
+    const directors = membership.staff.filter(row => row.role === 'director')
+    return directors.length > 1
+  }
+  return true
+}
 
 const inviteStaff = async () => {
+  staffInviteError.value = ''
+  if (!String(staffInvite.email || '').trim()) {
+    staffInviteError.value = 'Staff email is required.'
+    return
+  }
+  if (!String(staffInvite.email).includes('@')) {
+    staffInviteError.value = 'Enter a valid staff email.'
+    return
+  }
   const result = await membership.inviteStaff(tournament.value?.id, staffInvite.email, staffInvite.role)
-  if (!result.error && result.data?.token) {
+  if (result.error) {
+    staffInviteError.value = result.error.message || 'Could not create the staff invite.'
+    return
+  }
+  if (result.data?.token) {
     staffInviteLink.value = `${window.location.origin}/login?redirect=${encodeURIComponent('/tournaments')}`
     staffInvite.email = ''
   }
@@ -225,8 +265,12 @@ const copyStaffInvite = async () => {
   await navigator.clipboard.writeText(staffInviteLink.value)
 }
 
-const removeStaff = async (person) => {
-  await membership.removeStaff(person)
+const confirmRemoveStaff = async () => {
+  if (!staffToRemove.value) return
+  removingStaff.value = true
+  await membership.removeStaff(staffToRemove.value)
+  removingStaff.value = false
+  staffToRemove.value = null
 }
 
 const loadTargetContext = (tournamentId) => Promise.all([

@@ -24,6 +24,31 @@ export const useTournamentMembershipStore = defineStore('tournamentMembership', 
     return roleFor(viewingAsTeamStore.selectedTournamentId)
   })
 
+  // A registered team's director is a team director. Tournament director stays on tournament_staff.
+  const remapRegisteredTeamDirectors = async (isCurrent = () => true) => {
+    const next = []
+    for (const row of roles.value) {
+      if (row.role !== 'director') {
+        next.push(row)
+        continue
+      }
+      const { data, error } = await supabase.rpc('is_tournament_director', { tournament_uuid: row.id })
+      if (!isCurrent()) return
+      if (error) {
+        console.error('Error checking tournament director:', error)
+        next.push(row)
+        continue
+      }
+      next.push(data ? row : { ...row, role: 'manager' })
+    }
+    if (isCurrent()) roles.value = next
+  }
+
+  const loadTournamentRoles = async () => {
+    await loadRoles()
+    await remapRegisteredTeamDirectors()
+  }
+
   // Includes staff of a registered team, whose role is manager or coach.
   const isStaff = computed(() => STAFF_ROLES.has(currentRole.value))
   const isTournamentStaff = computed(() => currentRole.value === 'director' || currentRole.value === 'staff')
@@ -34,10 +59,11 @@ export const useTournamentMembershipStore = defineStore('tournamentMembership', 
     await claimInvites()
     if (!isCurrent()) return
     await Promise.all([
-      loadRoles(),
+      loadTournamentRoles(),
       loadHides(),
       tournamentStore.loadMyTournaments()
     ])
+    if (isCurrent()) await remapRegisteredTeamDirectors(isCurrent)
   })
 
   const loadStaff = async (tournamentId) => {
@@ -72,7 +98,7 @@ export const useTournamentMembershipStore = defineStore('tournamentMembership', 
       return { error }
     }
     await loadStaff(row.tournament_id)
-    await loadRoles()
+    await loadTournamentRoles()
     return { error: null }
   }
 
@@ -95,7 +121,7 @@ export const useTournamentMembershipStore = defineStore('tournamentMembership', 
     roleFor,
     isHidden,
     load,
-    loadRoles,
+    loadRoles: loadTournamentRoles,
     loadHides,
     setHidden,
     loadStaff,

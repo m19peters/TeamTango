@@ -110,6 +110,65 @@ export const HELP_ARTICLES = [
       'Filters include age, gender, level, distance, host or travel, follow state, name, and open date. Staff can send an inquiry to the other team. That inquiry stays on Inquiries and is hidden from parents and players.',
       'A guardian or player who opens Discover is sent to Home. An unofficial team cannot use Discover.'
     ]
+  },
+  {
+    slug: 'tournaments-director',
+    title: 'Tournaments for a director',
+    role: 'Tournament director',
+    body: [
+      'Open Tournaments, choose Add, and save the tournament. Required fields are marked. A failed save lists why, including a missing gender, age group, skill level, or date. City and venue search with Google Places when place search is available. A saved city or venue is not an error. Choosing a city fills the state. Venue is one Places field. If place search is unavailable, a typed city or venue can still be saved. Calendar location also searches with Google Places.',
+      'Deposit, full amount, and the date the full amount is due sit on create and edit. Amounts are money fields. A team pays the deposit first, then the rest by that date. You can set a different deposit or full amount for one team, including free.',
+      'On Home, staff tabs are Feed, Inquiries, Teams, and Staff. Register teams by age group, then create named divisions such as Blue and Red. Registering posts a public message, and the registered team follows the tournament. Invite staff with a copyable link. TeamTango does not send that email. Remove asks for confirmation, and the last director cannot be removed.',
+      'Discover lists teams that match the tournament ages and levels, with available teams first. Calendar + Add creates a game, practice, or other event. The team dropdown shows the division. Record the official score and points there. Standings stay read-only.',
+      'On Payments you can view every team card, edit a team amount, copy a pay link, and refund. You can Pay only for a team you also direct or manage. Pay all in full cannot skip an unpaid deposit. Stripe setup lives on Profile.'
+    ]
+  },
+  {
+    slug: 'tournaments-staff',
+    title: 'Tournaments for tournament staff',
+    role: 'Tournament staff',
+    body: [
+      'Open the tournament from Tournaments. Home shows Feed, Inquiries, Teams, and Staff. You can post publicly, send a private post to registered teams, reply to inquiries, register teams, create divisions, and add staff.',
+      'Calendar + Add creates games and other events. Record the official score. Standings update from that score. Discover lists matching teams. A phone uses the bottom bar for Home, Standings, Calendar, Discover, and Payments.',
+      'Payments are view only. You can see each team card. You cannot Pay, copy a pay link, edit amounts, or refund. Guardians and players do not see Payments.'
+    ]
+  },
+  {
+    slug: 'tournaments-team-staff',
+    title: 'Tournaments for a team director or manager',
+    role: 'Team director or manager',
+    body: [
+      'When your team is registered, the tournament appears on Tournaments. Open it for Home, Standings, Calendar, and Payments. Home shows the public feed and a private thread with tournament staff. Deposit, full amount, and the due date show on Home for team staff.',
+      'Calendar shows tournament games copied onto the team calendar as well. A team cannot reschedule a tournament game. Standings are read-only.',
+      'On Payments you see your team card. Pay or Pay all in full is available to the team director or a manager. The balance stays locked until the deposit is paid. Copy pay link copies the link and does not show the raw URL. Pay all in full sets each included due to 0.'
+    ]
+  },
+  {
+    slug: 'tournaments-coach',
+    title: 'Tournaments for a coach',
+    role: 'Coach',
+    body: [
+      'A coach of a registered team can open that tournament from Tournaments. Home, Standings, and Calendar work the same as for other team staff. Discover stays with tournament staff.',
+      'Payments shows that team card. A coach can view the amounts and Copy pay link. Pay and Pay all in full stay with the team director or a manager. A coach cannot edit amounts or refund.'
+    ]
+  },
+  {
+    slug: 'tournaments-guardian',
+    title: 'Tournaments for a guardian',
+    role: 'Guardian',
+    body: [
+      'A guardian of a registered team can open the tournament from Tournaments. Home shows the public card and the public feed. Deposit, full amount, and the due date stay hidden. Standings and Calendar stay available.',
+      'There is no Payments item on the tournament pages. Opening Payments returns to Home. A tournament pay link says You cannot open that pay link. Team roster payments stay on the team.'
+    ]
+  },
+  {
+    slug: 'tournaments-player',
+    title: 'Tournaments for a player',
+    role: 'Player',
+    body: [
+      'A player on a registered team can open the tournament from Tournaments. Home shows the public card and public posts. Payment amounts stay hidden.',
+      'Standings and Calendar show the tournament schedule and official results. Payments is not on the tournament pages. A pay link says You cannot open that pay link.'
+    ]
   }
 ]
 
