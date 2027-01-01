@@ -147,7 +147,6 @@
               <button type="button" class="btn btn-secondary text-xs" :data-testid="`tournament-team-amount-save-${row.teamId}`" @click="saveTeamAmount(row.teamId)">Save team amount</button>
             </div>
             <p v-if="row.paidAt" class="text-xs text-gray-500">{{ formatPaymentTime(row.paidAt) }}</p>
-            <p v-if="payLink(row)" class="text-xs break-all">Pay link: {{ payLink(row) }}</p>
             <div class="flex flex-wrap gap-2 pt-1">
               <button
                 v-if="canPay(row)"
@@ -425,7 +424,6 @@ const playerPlanLabel = (row) => {
   return `${row.installmentCount} monthly payments of ${formatDue(monthly)}`
 }
 const canCopyLink = (row) => canPay(row) || (row?.status === 'unpaid' && Number(row.amountCents) >= 50 && (kind.value !== 'team' || row.onRoster !== false))
-const payLink = (row) => links[row.id] || ''
 
 const formatDue = (amount) => {
   if (amount == null || amount === '') return 'Free'
@@ -623,7 +621,7 @@ const copyLink = async (row) => {
   links[row.id] = link
   try {
     await navigator.clipboard.writeText(link)
-    notificationStore.success('Pay link copied', link)
+    notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')
   } catch {
     notificationStore.success('Pay link', link)
   }

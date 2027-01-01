@@ -59,7 +59,6 @@
 
         <div v-if="homeTab === 'waitlist' && membership.isStaff" class="space-y-3" data-testid="training-waitlist">
           <div v-if="staffPayLink" class="card space-y-2">
-            <p class="text-xs break-all" data-testid="training-staff-pay-link">Pay link: {{ staffPayLink }}</p>
             <button type="button" class="btn btn-secondary text-xs" data-testid="training-copy-pay-link" @click="copyPayLink">Copy pay link</button>
           </div>
           <div v-for="group in waitGroups" :key="group.eventId" class="card space-y-2">
@@ -95,7 +94,6 @@
             <p class="text-sm" data-testid="training-registration-cost">Cost: {{ costLabel(row.event?.cost) }}</p>
             <p v-if="paymentStatusLabel(row)" class="text-sm" data-testid="training-registration-paid">{{ paymentStatusLabel(row) }}</p>
             <p v-if="row.status === 'waitlisted'" class="text-xs text-gray-500">A wait-list signup is not charged.</p>
-            <p v-if="familyPayLink(row)" class="text-xs break-all" :data-testid="`training-family-pay-link-${row.id}`">Pay link: {{ familyPayLink(row) }}</p>
             <div class="flex flex-wrap gap-2">
               <button
                 v-if="canPay(row)"
@@ -244,10 +242,6 @@ const loadFollowers = async () => {
 }
 
 const canPay = (row) => row.status === 'registered' && paymentStatusLabel(row) === 'Unpaid'
-const familyPayLink = (row) => {
-  if (!canPay(row) || !row.pay_token) return ''
-  return `${window.location.origin}/training/pay/${row.pay_token}`
-}
 
 const paySignup = async (row) => {
   try {
@@ -264,7 +258,7 @@ const copyPayLink = async () => {
   if (!staffPayLink.value) return
   try {
     await navigator.clipboard.writeText(staffPayLink.value)
-    notificationStore.success('Pay link copied', staffPayLink.value)
+    notificationStore.success('Pay link copied', 'The pay link is on the clipboard.')
   } catch {
     notificationStore.success('Pay link', staffPayLink.value)
   }
