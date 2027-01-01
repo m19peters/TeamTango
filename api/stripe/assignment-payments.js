@@ -159,6 +159,14 @@ export async function loadTournamentPaymentStatus({ accessToken, tournamentId, t
     ? await admin.from('teams').select('id, name').in('id', teamIds)
     : { data: [] }
   const teamsById = Object.fromEntries((teams || []).map(row => [row.id, row]))
+  const payableTeamIds = []
+  for (const id of teamIds) {
+    const { data: canPay } = await auth.supabase.rpc('can_pay_tournament_team', {
+      p_tournament_id: tournamentId,
+      p_team_id: id
+    })
+    if (canPay) payableTeamIds.push(id)
+  }
 
   const kindLabel = (kind) => (kind === 'deposit' ? 'Deposit' : kind === 'balance' ? 'Balance' : 'Full amount')
   const payments = visible.map(row => ({
@@ -189,6 +197,8 @@ export async function loadTournamentPaymentStatus({ accessToken, tournamentId, t
       canManageSetup: Boolean(director),
       canRefund: Boolean(director),
       canManageItems: Boolean(director),
+      tournamentStaff: Boolean(auth.staff),
+      payableTeamIds,
       depositAmount: tournament?.deposit_amount ?? null,
       fullAmount: tournament?.full_amount ?? null,
       balanceDueDate: tournament?.balance_due_date ?? null,
