@@ -10,12 +10,12 @@
           <p class="font-medium">{{ offer.team_name }}</p>
           <p class="text-sm">{{ offer.player_name }}</p>
           <p class="text-sm">{{ offer.item_name }}</p>
-          <p class="text-sm" data-testid="team-pay-amount">Amount due: {{ formatMoney(offer.amount_due) }}</p>
+          <p class="text-sm" data-testid="team-pay-amount">Amount due: {{ formatCents(offer.payment_status === 'paid' ? 0 : remainingCents) }}</p>
           <p class="text-sm" data-testid="team-pay-status">{{ offer.payment_status === 'paid' ? 'Paid' : 'Unpaid' }}</p>
           <p v-if="planLabel" class="text-sm" data-testid="team-pay-plan">{{ planLabel }}</p>
           <p v-if="!offer.on_roster" class="text-sm text-amber-700">A player is charged only after they have a confirmed roster spot.</p>
           <p v-else-if="offer.payment_status === 'paid'" class="text-sm text-primary-700">This amount is paid.</p>
-          <p v-else-if="planOpen" class="text-sm text-gray-600 dark:text-gray-300">This amount is on a monthly plan.</p>
+          <p v-else-if="planOpen" class="text-sm text-gray-600 dark:text-gray-300">This amount is on a monthly plan. Pay the remaining balance in full to stop the remaining monthly charges.</p>
           <p v-else-if="!offer.checkout_ready" class="text-sm text-gray-600 dark:text-gray-300">Paid checkout stays off until this team director can accept charges.</p>
           <p v-if="showPlanOffer" class="text-sm" data-testid="team-pay-plan-offer">
             Pay in full {{ formatMoney(offer.amount_due) }}, or {{ offer.installment_count }} monthly payments of {{ monthlyLabel }}.
@@ -58,7 +58,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
 import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
 import { supabase } from '../config/supabase.js'
-import { confirmTeamCheckout, formatMoney, loadTeamPayOffer, monthlyAmount, startTeamCheckout } from '../services/assignmentPayments.js'
+import { confirmTeamCheckout, formatCents, formatMoney, loadTeamPayOffer, monthlyAmount, startTeamCheckout } from '../services/assignmentPayments.js'
 import { leaveForCheckout } from '../utils/checkoutLeave.js'
 
 const route = useRoute()
@@ -88,12 +88,12 @@ const canPay = computed(() => (
   linkedPayer.value
   && offer.value?.on_roster
   && offer.value?.payment_status !== 'paid'
-  && !planOpen.value
   && offer.value?.checkout_ready
   && remainingCents.value >= 50
 ))
 const canStartPlan = computed(() => (
   canPay.value
+  && !planOpen.value
   && Number(offer.value?.collected_cents || 0) === 0
   && Number(offer.value?.installment_count) >= 2
   && monthlyLabel.value

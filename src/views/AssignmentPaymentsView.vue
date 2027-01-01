@@ -920,7 +920,6 @@ const canPay = (row) => (
   && remainingCents(row) >= 50
   && (kind.value !== 'team' || linkedPayer(row))
   && (kind.value !== 'team' || row.onRoster !== false)
-  && (kind.value !== 'team' || !planOpen(row))
   && (kind.value !== 'tournament' || !balanceLocked(row))
   && !tournamentStaffViewOnly.value
   && status.chargesEnabled
@@ -960,7 +959,10 @@ const itemPlanLabel = (item) => {
 const itemPlanSummary = (item) => itemPlanLabel(item) || 'Pay in full'
 const playerPlanLabel = (row) => {
   if (row?.status === 'paid' && row?.planStatus === 'complete') {
-    return `Paid in ${row.installmentCount} monthly payments`
+    if ((Number(row.installmentsPaid) || 0) >= (Number(row.installmentCount) || 0) && Number(row.installmentCount) >= 2) {
+      return `Paid in ${row.installmentCount} monthly payments`
+    }
+    return 'Paid in full'
   }
   if (planOpen(row)) {
     const monthly = formatDueCents(playerMonthlyCents(row))

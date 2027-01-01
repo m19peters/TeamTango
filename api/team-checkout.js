@@ -88,7 +88,7 @@ export async function createTeamCheckout({ accessToken, paymentId, token, origin
   if (payment.payment_status === 'paid') {
     return { status: 200, body: { alreadyPaid: true } }
   }
-  if (planIsOpen(payment)) {
+  if (installments && planIsOpen(payment)) {
     return { status: 400, body: { error: 'This amount is already on a monthly plan.' } }
   }
   const cents = remainingCents(payment)
@@ -218,7 +218,6 @@ export async function createTeamPayAllCheckout({ accessToken, teamId, playerId, 
 
   const included = (rows || []).filter(payment => (
     payment.payment_status === 'unpaid'
-    && !planIsOpen(payment)
     && remainingCents(payment) >= 50
   ))
   const cents = included.reduce((sum, payment) => sum + remainingCents(payment), 0)
