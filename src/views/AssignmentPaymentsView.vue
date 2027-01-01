@@ -168,7 +168,7 @@
                         :aria-expanded="openMenuId === row.id"
                         aria-haspopup="menu"
                         :data-testid="`assignment-payment-menu-button-${row.id}`"
-                        @click="toggleMenu(row.id)"
+                        @click="toggleMenu(row.id, $event)"
                       >
                         <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                           <path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16" />
@@ -176,7 +176,8 @@
                       </button>
                       <div
                         v-if="openMenuId === row.id"
-                        class="absolute right-0 mt-1 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                        class="absolute right-0 w-44 rounded-lg border border-gray-200 dark:border-slate-600 bg-white dark:bg-slate-800 shadow-lg py-1 z-20"
+                        :class="menuOpensUp ? 'bottom-full mb-1' : 'mt-1'"
                         role="menu"
                         :data-testid="`assignment-payment-menu-${row.id}`"
                       >
@@ -458,6 +459,7 @@ const cancelBusy = ref(false)
 const editBusy = ref(false)
 const errorMessage = ref('')
 const openMenuId = ref(null)
+const menuOpensUp = ref(false)
 const refundTarget = ref(null)
 const editTarget = ref(null)
 const statusFilter = ref('all')
@@ -707,8 +709,14 @@ const saveTeamAmount = async (teamId) => {
   }
 }
 
-const toggleMenu = (rowId) => {
-  openMenuId.value = openMenuId.value === rowId ? null : rowId
+const toggleMenu = (rowId, event) => {
+  if (openMenuId.value === rowId) {
+    openMenuId.value = null
+    return
+  }
+  const rect = event?.currentTarget?.getBoundingClientRect?.()
+  menuOpensUp.value = Boolean(rect && window.innerHeight - rect.bottom < 200)
+  openMenuId.value = rowId
 }
 const onDocumentClick = (event) => {
   if (event.target.closest?.('.row-menu-root')) return
