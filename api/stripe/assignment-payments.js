@@ -75,6 +75,11 @@ export async function loadTeamPaymentStatus({ accessToken, teamId }) {
   if (itemError) return { status: 400, body: { error: itemError.message } }
   const { data: rows, error } = await auth.supabase.rpc('list_team_player_payments', { p_team_id: teamId })
   if (error) return { status: 400, body: { error: error.message } }
+  const { data: links } = await auth.supabase
+    .from('player_users')
+    .select('player_id')
+    .eq('user_id', auth.user.id)
+  const linkedPlayerIds = new Set((links || []).map(link => link.player_id))
 
   const payments = (rows || []).map(row => ({
     id: row.id,
@@ -96,6 +101,7 @@ export async function loadTeamPaymentStatus({ accessToken, teamId }) {
     installmentAmountCents: row.installment_amount_cents == null ? null : Number(row.installment_amount_cents),
     collectedCents: Number(row.collected_cents) || 0,
     planStatus: row.plan_status || null,
+    linkedToViewer: linkedPlayerIds.has(row.player_id),
     source: 'item'
   }))
 
