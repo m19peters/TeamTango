@@ -124,7 +124,7 @@
                 <button type="submit" class="btn btn-primary text-sm" :disabled="savingEdit">
                   {{ savingEdit ? 'Saving...' : 'Save player' }}
                 </button>
-                <button type="button" class="btn text-sm bg-red-100 text-red-700" @click="removePlayer(row)">
+                <button type="button" class="btn text-sm bg-red-100 text-red-700" @click="playerToRemove = row">
                   Remove from roster
                 </button>
               </div>
@@ -176,7 +176,7 @@
                     <span class="truncate">{{ user.display_name }}, {{ user.relationship }}</span>
                   </span>
                   <div class="flex gap-2 shrink-0">
-                    <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeLinkedUser(row, user)">
+                    <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="linkToRemove = { row, user }">
                       Delete
                     </button>
                   </div>
@@ -191,7 +191,7 @@
                     <button type="button" class="btn btn-secondary text-sm px-3 py-1" @click="copySpecificInvite(invite.token)">
                       Copy link
                     </button>
-                    <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="removeInvite(row, invite)">
+                    <button type="button" class="btn text-sm px-3 py-1 bg-red-100 text-red-700" @click="inviteToRemove = { row, invite }">
                       Delete
                     </button>
                   </div>
@@ -202,6 +202,45 @@
         </article>
       </div>
     </div>
+    <ConfirmDialog
+      v-if="playerToRemove"
+      title="Remove from roster?"
+      :message="`${rosterStore.playerName(playerToRemove.player)} will leave this roster.`"
+      :parents="[{ label: 'Roster', onClick: () => { playerToRemove = null } }]"
+      current="Remove from roster"
+      confirm-label="Remove"
+      danger
+      :busy="removingPlayer"
+      confirm-testid="confirm-remove-player"
+      @cancel="playerToRemove = null"
+      @confirm="confirmRemovePlayer"
+    />
+    <ConfirmDialog
+      v-if="linkToRemove"
+      title="Delete linked user?"
+      :message="`${linkToRemove.user.display_name} will no longer be linked to ${rosterStore.playerName(linkToRemove.row.player)}.`"
+      :parents="[{ label: 'Roster', onClick: () => { linkToRemove = null } }]"
+      current="Delete linked user"
+      confirm-label="Delete"
+      danger
+      :busy="removingLink"
+      confirm-testid="confirm-unlink-player"
+      @cancel="linkToRemove = null"
+      @confirm="confirmUnlinkPlayer"
+    />
+    <ConfirmDialog
+      v-if="inviteToRemove"
+      title="Delete invite?"
+      :message="`${inviteToRemove.invite.email} will no longer be invited.`"
+      :parents="[{ label: 'Roster', onClick: () => { inviteToRemove = null } }]"
+      current="Delete invite"
+      confirm-label="Delete"
+      danger
+      :busy="removingInvite"
+      confirm-testid="confirm-remove-invite"
+      @cancel="inviteToRemove = null"
+      @confirm="confirmRemoveInvite"
+    />
   </div>
 </template>
 
@@ -212,6 +251,7 @@ import { useNotificationStore } from '../stores/notifications.js'
 import UserAvatar from './UserAvatar.vue'
 import FormLabel from './FormLabel.vue'
 import FormError from './FormError.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import { requiredText, useFormErrors } from '../composables/useFormErrors.js'
 
 const props = defineProps({
@@ -224,6 +264,12 @@ const props = defineProps({
 const rosterStore = useRosterStore()
 const notificationStore = useNotificationStore()
 
+const playerToRemove = ref(null)
+const linkToRemove = ref(null)
+const inviteToRemove = ref(null)
+const removingPlayer = ref(false)
+const removingLink = ref(false)
+const removingInvite = ref(false)
 const savingPlayer = ref(false)
 const savingEdit = ref(false)
 const linkingPlayerId = ref('')
@@ -373,9 +419,14 @@ const savePlayer = async (row) => {
   }
 }
 
-const removePlayer = async (row) => {
+const confirmRemovePlayer = async () => {
+  const row = playerToRemove.value
+  if (!row) return
+  removingPlayer.value = true
   await rosterStore.removePlayerFromTeam(props.teamId, row.id)
   if (expandedPlayerId.value === row.player_id) expandedPlayerId.value = ''
+  removingPlayer.value = false
+  playerToRemove.value = null
   await refreshRoster()
 }
 
@@ -410,22 +461,32 @@ const linkUser = async (row) => {
   await refreshRoster()
 }
 
-const removeLinkedUser = async (row, user) => {
+const confirmUnlinkPlayer = async () => {
+  const pending = linkToRemove.value
+  if (!pending) return
+  removingLink.value = true
   await rosterStore.unlinkPlayerUser({
     teamId: props.teamId,
-    playerId: row.player_id,
-    userId: user.user_id
+    playerId: pending.row.player_id,
+    userId: pending.user.user_id
   })
+  removingLink.value = false
+  linkToRemove.value = null
   await refreshRoster()
 }
 
-const removeInvite = async (row, invite) => {
+const confirmRemoveInvite = async () => {
+  const pending = inviteToRemove.value
+  if (!pending) return
+  removingInvite.value = true
   await rosterStore.removePlayerInvite({
     teamId: props.teamId,
-    playerId: row.player_id,
-    inviteId: invite.id
+    playerId: pending.row.player_id,
+    inviteId: pending.invite.id
   })
-  if (inviteLinks[row.player_id]) inviteLinks[row.player_id] = ''
+  if (inviteLinks[pending.row.player_id]) inviteLinks[pending.row.player_id] = ''
+  removingInvite.value = false
+  inviteToRemove.value = null
   await refreshRoster()
 }
 

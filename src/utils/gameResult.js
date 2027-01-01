@@ -64,6 +64,7 @@ export const recentGameResultLabel = (result) => {
     ? `${result.teamScore}-${result.opponentScore}`
     : ''
   const text = [outcome, score].filter(Boolean).join(' ')
+  if (result.disputed) return text ? `${text} · Disputed` : 'Disputed'
   if (result.unofficial) return text ? `Unofficial: ${text}` : 'Unofficial result'
   return text || 'No outcome yet'
 }

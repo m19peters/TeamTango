@@ -941,6 +941,8 @@ import { formatClockTime } from '../utils/clockTime.js'
 import { formatCalendarDate, parseCalendarDate } from '../utils/calendarDate.js'
 import FormError from '../components/FormError.vue'
 import FormLabel from '../components/FormLabel.vue'
+import { supabase } from '../config/supabase.js'
+import { resolveRecentGameResult } from '../utils/gameResult.js'
 
 const teamStore = useTeamStore()
 const scheduleStore = useScheduleStore()
@@ -1717,6 +1719,8 @@ const formatOutcome = (event) => {
     if (event.result_disputed) return `${teamResult ? teamResult + ' · ' : ''}${official} · Disputed`
     return teamResult ? `${teamResult} · ${official}` : official
   }
+  if (event.result_disputed) return teamResult ? `${teamResult} · Disputed` : 'Disputed'
+  if (event.result_unofficial) return teamResult ? `Unofficial: ${teamResult}` : 'Unofficial result'
   return teamResult
 }
 
@@ -1759,6 +1763,40 @@ const downloadPlayerCalendar = () => {
   })
 }
 
+const loadOpponentSides = async (teamId, games) => {
+  const sides = {}
+  const statuses = {}
+  const gameIds = [...new Set((games || []).map(game => game.game_id).filter(Boolean))]
+  const opponentIds = [...new Set((games || []).map(game => game.opponent_team_id).filter(Boolean))]
+  if (!teamId) return { sides, statuses }
+  if (gameIds.length) {
+    const { data, error } = await supabase
+      .from('team_games')
+      .select('team_id, game_id, outcome, team_score, opponent_score')
+      .in('game_id', gameIds)
+      .neq('team_id', teamId)
+    if (error) {
+      console.error('Error loading opponent game results:', error)
+    } else {
+      for (const side of data || []) {
+        if (side.game_id && !sides[side.game_id]) sides[side.game_id] = side
+      }
+    }
+  }
+  if (opponentIds.length) {
+    const { data, error } = await supabase
+      .from('teams')
+      .select('id, listing_status')
+      .in('id', opponentIds)
+    if (error) {
+      console.error('Error loading opponent listing status:', error)
+    } else {
+      for (const row of data || []) statuses[row.id] = row.listing_status
+    }
+  }
+  return { sides, statuses }
+}
+
 const loadTeamCalendar = async () => {
   const isCurrent = startSessionCheck()
   try {
@@ -1790,7 +1828,16 @@ const loadTeamCalendar = async () => {
       team: teamName,
       title: getEventTitle(availability.type, teamName)
     }))
-    const gameEvents = scheduleStore.games.map(game => mapGameEvent(game, teamName))
+    const { sides: opponentSides, statuses: opponentStatuses } = await loadOpponentSides(teamId, scheduleStore.games)
+    if (!isCurrent()) return
+    const gameEvents = scheduleStore.games.map(game => {
+      const mapped = mapGameEvent(game, teamName)
+      const opponentStatus = game.opponent_team_id ? opponentStatuses[game.opponent_team_id] : null
+      const resolved = resolveRecentGameResult(game, opponentSides[game.game_id], opponentStatus)
+      mapped.result_disputed = Boolean(resolved.disputed)
+      mapped.result_unofficial = Boolean(resolved.unofficial)
+      return mapped
+    })
     
     events.value = [...teamEvents, ...gameEvents]
   } catch (error) {

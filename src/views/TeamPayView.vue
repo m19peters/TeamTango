@@ -133,6 +133,10 @@ const reload = async () => {
     } else {
       linkedPayer.value = false
     }
+    if (!linkedPayer.value) {
+      offer.value = null
+      errorMessage.value = 'You cannot open that pay link.'
+    }
   } catch (error) {
     errorMessage.value = error.message || 'Could not open that pay link.'
   } finally {

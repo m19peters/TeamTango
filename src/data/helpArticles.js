@@ -46,7 +46,7 @@ export const HELP_ARTICLES = [
     role: 'Director or manager',
     body: [
       'On team Home, open the Staff tab. Enter the staff email and choose director, manager, or coach. Email is required. A failed invite says why.',
-      'Invite shows a copyable link. TeamTango does not send that email. The invited person signs in with that email and appears on Staff with the invited role.',
+      'Invite shows a copyable link. TeamTango does not send that email. The invited person signs in with that email and appears on Staff with the invited role. Remove asks for confirmation, and the last director cannot be removed.',
       'A director has manager permissions plus payment setup and refunds. Managers and coaches can view payments and cannot set them up or refund.'
     ]
   },
@@ -57,7 +57,7 @@ export const HELP_ARTICLES = [
     body: [
       'Staff open Roster to add a player. First name and last name are required. At least one of player email or parent or guardian email is required. Required fields are marked, and a failed submit says why.',
       'On an expanded player, Link user can add a second guardian email. If that person already has an account, they link now. If not, copy the invite link.',
-      'A guardian or player uses Invite someone, copies the invite link, and the invited person opens that page, chooses a password, and sees the team. Opening a roster row shows player information and a breadcrumb back to Roster.'
+      'A guardian or player uses Invite someone, copies the invite link, and the invited person opens that page, chooses a password, and sees the team. Opening a roster row shows player information and a breadcrumb back to Roster. Remove from roster and Delete on a linked user or invite ask for confirmation.'
     ]
   },
   {
@@ -77,7 +77,8 @@ export const HELP_ARTICLES = [
     body: [
       'The director creates payment items on Payments. Amount is a money field. Monthly payments can stay blank for pay in full, or be set to a count. A failed save says why.',
       'Each rostered player owes the usual amount unless the director sets a different amount. A guardian or linked player can Pay, and can set up a monthly plan when one is offered.',
-      'Copy pay link copies the link. The raw URL is not shown. Managers and coaches can view and cannot create items, edit amounts, or refund. Amounts stay off the public team page.'
+      'Copy pay link copies the link. The raw URL is not shown. Managers and coaches can view and cannot create items, edit amounts, or refund. Amounts stay off the public team page.',
+      'A pay link opens for a linked player or guardian. A signed-in user who is not linked to that player sees You cannot open that pay link.'
     ]
   },
   {
@@ -87,7 +88,7 @@ export const HELP_ARTICLES = [
     body: [
       'Staff use + Add for Event or Availability. Event types are Game, Practice, and Other. Date, Home or Away, and duration are required on a game. Other requires a title. Opponent lookup uses the same sport and season, and can widen to all ages or all genders.',
       'Location searches with Google Places when place search is available. If place search is unavailable, a typed location can still be saved. After save, dates show as Feb 2, 2027 and times show in 12-hour form such as 3:00 PM on Calendar, event details, and team Home.',
-      'Staff can edit or delete an event. Guardians and players see the change. A game outcome against a team in the system posts as unofficial until the other team posts the same result.'
+      'Staff can edit or delete an event. Guardians and players see the change. A game outcome against a team in the system posts as unofficial until the other team posts the same result. Calendar and the public team page show Unofficial until that matching score arrives. If both teams post different scores, both calendar results stay and the result shows Disputed.'
     ]
   },
   {

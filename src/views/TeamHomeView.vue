@@ -149,7 +149,7 @@
                 v-if="canRemoveStaff(person)"
                 type="button"
                 class="btn text-sm bg-red-100 text-red-700"
-                @click="removeStaff(person)"
+                @click="staffToRemove = person"
               >
                 Remove
               </button>
@@ -172,6 +172,19 @@
     </div>
 
     <TeamEditorModal v-if="editTeam && team" :team="team" :back-label="team.name" @close="editTeam = false" @saved="reload" />
+    <ConfirmDialog
+      v-if="staffToRemove"
+      title="Remove staff?"
+      :message="`${staffToRemove.display_name} will leave this team's staff.`"
+      :parents="[{ label: 'Staff', onClick: () => { staffToRemove = null } }]"
+      current="Remove staff"
+      confirm-label="Remove"
+      danger
+      :busy="removingStaff"
+      confirm-testid="confirm-remove-staff"
+      @cancel="staffToRemove = null"
+      @confirm="confirmRemoveStaff"
+    />
   </div>
 </template>
 
@@ -196,6 +209,7 @@ import FormError from '../components/FormError.vue'
 import { formatClockTime } from '../utils/clockTime.js'
 import { formatCalendarDate } from '../utils/calendarDate.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import TeamFollowers from '../components/TeamFollowers.vue'
 import InquiryList from '../components/InquiryList.vue'
 import { genderLabel } from '../data/teamGender.js'
@@ -205,6 +219,8 @@ import { supabase } from '../config/supabase.js'
 import { recentGameResultLabel as formatRecentGameResult, resolveRecentGameResult } from '../utils/gameResult.js'
 
 const { teamsCrumb, assignmentLabel } = usePageBreadcrumbs()
+const staffToRemove = ref(null)
+const removingStaff = ref(false)
 const membership = useTeamMembershipStore()
 const followStore = useFollowStore()
 const rankingsStore = useRankingsStore()
@@ -391,8 +407,12 @@ const copyStaffInvite = async () => {
   await navigator.clipboard.writeText(staffInviteLink.value)
 }
 
-const removeStaff = async (person) => {
-  await membership.removeStaff(person)
+const confirmRemoveStaff = async () => {
+  if (!staffToRemove.value) return
+  removingStaff.value = true
+  await membership.removeStaff(staffToRemove.value)
+  removingStaff.value = false
+  staffToRemove.value = null
 }
 
 const review = async (id, approve) => {

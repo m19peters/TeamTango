@@ -173,7 +173,10 @@ router.beforeEach(async (to, from, next) => {
       next(to.name === 'Standings' ? '/tournaments' : '/teams')
       return
     }
-    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'team' && teamMembership.isPlayerSide) {
+    if (to.name === 'Discovery' && viewingAsTeamStore.currentKind === 'team' && (
+      teamMembership.isPlayerSide
+      || viewingAsTeamStore.selectedTeam?.listing_status === 'unofficial'
+    )) {
       next('/home')
       return
     }
