@@ -66,6 +66,14 @@ export function refreshConnect(trainingId) {
   return postJson('/api/stripe/status', { trainingId })
 }
 
+export function loadTrainerPayments(trainingId) {
+  return postJson('/api/stripe/payments', { trainingId })
+}
+
+export function openTrainerDashboard(trainingId) {
+  return postJson('/api/stripe/dashboard', { trainingId })
+}
+
 export function startCheckout({ registrationId, token }) {
   return postJson('/api/training-checkout', { registrationId, token })
 }

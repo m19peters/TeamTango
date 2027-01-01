@@ -132,19 +132,20 @@ export async function refreshConnectAccount(stripe, admin, trainingId, accountId
 export async function markRegistrationPaid(admin, { registrationId, sessionId, paymentIntentId }) {
   const { data: current } = await admin
     .from('training_registrations')
-    .select('id, status, payment_status')
+    .select('id, status, payment_status, stripe_checkout_session_id, stripe_payment_intent_id')
     .eq('id', registrationId)
     .maybeSingle()
   if (!current || current.status !== 'registered') return current
   if (current.payment_status === 'paid') return current
+  const patch = {
+    payment_status: 'paid',
+    stripe_payment_intent_id: paymentIntentId || current.stripe_payment_intent_id || null,
+    updated_at: new Date().toISOString()
+  }
+  if (sessionId) patch.stripe_checkout_session_id = sessionId
   const { data, error } = await admin
     .from('training_registrations')
-    .update({
-      payment_status: 'paid',
-      stripe_checkout_session_id: sessionId || null,
-      stripe_payment_intent_id: paymentIntentId || null,
-      updated_at: new Date().toISOString()
-    })
+    .update(patch)
     .eq('id', registrationId)
     .eq('status', 'registered')
     .select('id, payment_status')

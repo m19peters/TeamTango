@@ -16,6 +16,15 @@
               v-if="membership.isHeadTrainer"
               type="button"
               class="btn btn-secondary text-sm"
+              data-testid="training-payments-open"
+              @click="router.push('/training/payments')"
+            >
+              Payments
+            </button>
+            <button
+              v-if="membership.isHeadTrainer"
+              type="button"
+              class="btn btn-secondary text-sm"
               data-testid="training-stripe-connect"
               :disabled="connectBusy"
               @click="openConnectStripe"

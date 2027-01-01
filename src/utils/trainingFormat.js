@@ -1,5 +1,29 @@
 export const formatTrainingTime = (value) => (value ? String(value).slice(0, 5) : '')
 
+export const formatTrainingDate = (value) => {
+  if (!value) return ''
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return String(value)
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  if (Number.isNaN(date.getTime())) return String(value)
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+export const formatTrainingClock = (value) => {
+  const raw = formatTrainingTime(value)
+  if (!raw) return ''
+  const [hourText, minuteText] = raw.split(':')
+  const hour = Number(hourText)
+  const minute = Number(minuteText)
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return raw
+  const date = new Date(2000, 0, 1, hour, minute)
+  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+}
+
+export const formatTrainingEventWhen = (event) => {
+  return [formatTrainingDate(event?.event_date), formatTrainingClock(event?.event_time)].filter(Boolean).join(', ')
+}
+
 export const eventAgeGroups = (event) => {
   if (Array.isArray(event?.age_groups) && event.age_groups.length) return event.age_groups
   return event?.age_group ? [event.age_group] : []

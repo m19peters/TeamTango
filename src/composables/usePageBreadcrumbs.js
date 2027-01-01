@@ -9,6 +9,7 @@ const PAGE_LABELS = {
   '/tournaments': 'Tournaments',
   '/training': 'Training',
   '/training/discover': 'Discover',
+  '/training/payments': 'Payments',
   '/feed': 'Feed',
   '/rankings': 'Rankings',
   '/profile': 'Profile',
