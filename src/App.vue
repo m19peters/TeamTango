@@ -153,10 +153,13 @@ const pageLabelForHelp = () => {
 const clearAssignmentAndGo = (path) => {
   menuOpen.value = false
   if (path === '/help' || path.startsWith('/help/')) {
-    router.push({
-      path,
-      state: {
-        helpOrigin: {
+    const alreadyOnHelp = route.path === '/help' || route.path.startsWith('/help/')
+    const storedOrigin = (() => {
+      try { return JSON.parse(sessionStorage.getItem('helpOrigin') || 'null') } catch { return null }
+    })()
+    const helpOrigin = alreadyOnHelp && storedOrigin?.fullPath
+      ? storedOrigin
+      : {
           path: route.path,
           fullPath: route.fullPath,
           label: pageLabelForHelp(),
@@ -165,7 +168,10 @@ const clearAssignmentAndGo = (path) => {
           trainingId: viewingAsTeamStore.selectedTrainingId,
           assignmentLabel: viewingAsTeamStore.isOpen ? assignmentTitle.value : null
         }
-      }
+    try { sessionStorage.setItem('helpOrigin', JSON.stringify(helpOrigin)) } catch { /* ignore quota */ }
+    router.push({
+      path,
+      state: { helpOrigin }
     })
     return
   }
