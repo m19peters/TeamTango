@@ -56,6 +56,7 @@ export const useFollowStore = defineStore('follows', () => {
   }
 
   const belongsTo = (kind, id) => {
+    if (kind === 'trainer') return authStore.user?.id === id
     if (kind === 'tournament') return Boolean(tournamentMembership.roleFor(id))
     if (kind === 'training') return Boolean(trainingMembership.roleFor(id))
     return Boolean(teamMembership.roleFor(id))
@@ -84,11 +85,14 @@ export const useFollowStore = defineStore('follows', () => {
 
   const follow = async (kind, id) => {
     if (!authStore.user?.id) {
-      notificationStore.info('Sign in to follow', 'Log in, then follow this team, tournament, or training.')
+      notificationStore.info('Sign in to follow', 'Log in, then follow this team, tournament, training, or trainer.')
       return { error: new Error('Sign in required') }
     }
     if (belongsTo(kind, id)) {
-      notificationStore.info('Already on this assignment', 'You cannot follow a team, tournament, or training you belong to.')
+      notificationStore.info(
+        kind === 'trainer' ? 'This is you' : 'Already on this assignment',
+        kind === 'trainer' ? 'You cannot follow yourself.' : 'You cannot follow a team, tournament, or training you belong to.'
+      )
       return { error: new Error('Already a member') }
     }
     const { data, error } = await supabase
@@ -104,7 +108,7 @@ export const useFollowStore = defineStore('follows', () => {
     const current = followerCount(kind, id)
     if (current != null) setFollowerCount(kind, id, current + 1)
     else await loadFollowCounts(kind, [id])
-    notificationStore.success('Following', 'You will get updates from this assignment.')
+    notificationStore.success('Following', kind === 'trainer' ? 'This trainer is pinned on Training.' : 'You will get updates from this assignment.')
     return { data, error: null }
   }
 

@@ -5,6 +5,7 @@
     class="btn text-sm whitespace-nowrap shrink-0"
     :class="followStore.isFollowing(kind, targetId) ? 'btn-secondary' : 'btn-primary'"
     :disabled="busy"
+    :data-testid="testid || undefined"
     @click.stop="onClick"
   >
     {{ followStore.isFollowing(kind, targetId) ? 'Following' : 'Follow' }}
@@ -20,8 +21,10 @@ import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 
 const props = defineProps({
   kind: { type: String, required: true },
-  targetId: { type: String, required: true }
+  targetId: { type: String, required: true },
+  testid: { type: String, default: '' }
 })
+const emit = defineEmits(['changed'])
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -32,6 +35,7 @@ const busy = ref(false)
 const canShow = computed(() => {
   if (!props.targetId) return false
   if (!authStore.isAuthenticated) return true
+  if (props.kind === 'trainer') return props.targetId !== authStore.user?.id
   if (props.kind === 'training') {
     const role = trainingMembership.roleFor(props.targetId)
     if (role === 'head_trainer' || role === 'trainer') return false
@@ -50,5 +54,6 @@ const onClick = async () => {
   busy.value = true
   await followStore.toggleFollow(props.kind, props.targetId)
   busy.value = false
+  emit('changed')
 }
 </script>

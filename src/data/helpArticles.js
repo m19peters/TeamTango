@@ -5,7 +5,7 @@ export const HELP_ARTICLES = [
     role: 'Everyone',
     body: [
       'Sign in, then use the left rail. My holds Teams, Tournaments, and Training. Feed and Rankings sit below that group. Help is the last item on the same rail, including the phone menu.',
-      'Open a team, tournament, or training from its list. On a phone, the pages for that open item sit on the bottom bar. The profile picture opens notifications, Profile, and Sign out.',
+      'Open a team or tournament from its list. Training is one page: your own trainings, trainers you follow, and search. On a phone, the pages for an open team, tournament, or training sit on the bottom bar. The profile picture opens notifications, Profile, and Sign out.',
       'Every page below a top-level page has a breadcrumb back to where you came from. A modal breadcrumb closes the modal.'
     ]
   },
@@ -171,11 +171,22 @@ export const HELP_ARTICLES = [
     ]
   },
   {
+    slug: 'training-home',
+    title: 'Training home',
+    role: 'Everyone',
+    body: [
+      'Training is one page. Search sits on that page and replaces the separate Add and Search buttons. Create starts a training you will head.',
+      'Followed trainers pin at the top of Training. A head trainer still sees their own training cards above the trainers they follow. A family reaches a training to attend by searching or by opening a followed trainer.',
+      'Show all, as part of search, lists the top 100 trainers for the chosen location, closest first, then most follows. Location uses the Profile home chosen with Google Places, the same rule as training Discover. If none is set, Training asks for a location. Until Profile is set, a linked team city is used.',
+      'Only a head trainer creates, edits, and deletes events. A player does not need to be on a team to register. Places rules stay the same on Profile, events, and this search.'
+    ]
+  },
+  {
     slug: 'training-head',
     title: 'Training for a head trainer',
     role: 'Head trainer',
     body: [
-      'Open Training, choose Add, and save the training. Training name and sport are required. Required fields are marked, and a failed save says why. You are the head trainer. Only a head trainer edits the training, invites staff, and creates, edits, or deletes events.',
+      'Open Training. Your own training cards stay at the top, above any trainers you follow. Choose Create to start a training you will head, including when you already head another training. Training name and sport are required. Required fields are marked, and a failed save says why. You are the head trainer. Only a head trainer edits the training, invites staff, and creates, edits, or deletes events. Search on the same page finds trainers by name. Show all lists the top 100 trainers for your location, closest first, then most follows. Location uses the Profile home chosen with Google Places. If none is set, Training asks for one. Until Profile is set, a linked team city is used.',
       'On Calendar, + Add creates an event. Date, location, at least one age, gender, skill range, max players, and at least one trainer are required. Cost is a money field. An event can select more than one age, and Discover matches any age on the event. Location searches with Google Places when place search is available. A saved place is not an error. If place search is unavailable, typed text still saves. After save, dates show as Feb 2, 2027 and times show in 12-hour form such as 3:00 PM. Edit and Delete sit in the event card three-dot menu.',
       'Roster lists every player on the training, including a player who is not on a team. Add a player with first and last name. Trainers can roster players and register from the wait list. Staff can register a player over the event max. Removing a player from the master roster keeps upcoming registered and wait-listed spots until each event signup is cancelled.',
       'On Payments you see one card per player, one line per training session, with a total. Edit opens a modal. You can refund a paid session. Stripe setup lives on Profile. A family is charged only for a confirmed spot.'
@@ -186,7 +197,7 @@ export const HELP_ARTICLES = [
     title: 'Training for a trainer',
     role: 'Trainer',
     body: [
-      'Open the training from Training. Home shows Feed, Wait list, Followers, and Staff. You cannot edit the training, invite staff, or add, edit, or delete events. Calendar event cards show Open so you can register a rostered player.',
+      'Open the training from Training. Trainings you staff sit with the trainings you are on. Home shows Feed, Wait list, Followers, and Staff. You cannot edit the training, invite staff, or add, edit, or delete events. Calendar event cards show Open so you can register a rostered player. Search and Show all on Training find other trainers. Create starts a training you will head.',
       'Roster lets you add a player who is not on a team. Wait list lets you register a wait-listed player, including over the event max. Removing a player from the master roster keeps upcoming spots until each event signup is cancelled.',
       'Payments are view only. You can see each player card. You cannot edit amounts or refund.'
     ]
@@ -196,7 +207,7 @@ export const HELP_ARTICLES = [
     title: 'Training for a guardian',
     role: 'Guardian',
     body: [
-      'Search from Training opens Discover. Choose a home location with Google Places if Profile has none. Until Profile is set, a linked team city is used. Discover matches any age on the event.',
+      'Training is one page. Search and Show all find trainers for your location, closest first, then most follows. Show all lists at most 100 trainers. Choose a home location with Google Places if Profile has none. Until Profile is set, a linked team city is used. Follow a trainer to pin that trainer at the top of Training. Open a followed or searched trainer, then open a training to attend. A player does not need to be on a team to register. After a training is open, Discover matches any age on the event.',
       'Register a linked player, including a player who is not on any team. If the event is full, registering joins the wait list and is not charged. A confirmed paid spot can be paid after you register. Unfollow keeps upcoming registered and wait-listed spots until each event signup is cancelled.',
       'Home shows Feed and Registrations. Calendar shows events your players are registered or wait-listed for. Payments shows one card per player with Copy link. Pay all in full sets each included due to 0. Families pay confirmed spots only.'
     ]
@@ -206,7 +217,7 @@ export const HELP_ARTICLES = [
     title: 'Training for a player',
     role: 'Player',
     body: [
-      'A player account can Search from Training, open Discover, and register a linked player, including a player who is not on a team. A full event joins the wait list.',
+      'A player account uses Training to search for a trainer, follow a trainer, and open a training to attend. Show all lists at most 100 trainers for the chosen location, closest first, then most follows. Register a linked player, including a player who is not on a team. A full event joins the wait list.',
       'Home shows Feed and Registrations. Calendar shows your registered or wait-listed events. Payments shows your card with Copy link. A wait-list signup is not charged.'
     ]
   }

@@ -20826,4 +20826,419 @@ WHERE payment_status = 'unpaid'
   AND pay_token IS NULL
   AND COALESCE(amount_cents, 0) >= 50;
 
+-- Training home: follow a head trainer, search trainers by location, and list at most 100.
+ALTER TABLE public.follows DROP CONSTRAINT IF EXISTS follows_target_kind_check;
+ALTER TABLE public.follows
+  ADD CONSTRAINT follows_target_kind_check
+  CHECK (target_kind IN ('team', 'tournament', 'training', 'trainer'));
+
+CREATE OR REPLACE FUNCTION public.is_head_trainer(trainer_uuid UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT trainer_uuid IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM public.training_staff staff
+    WHERE staff.user_id = trainer_uuid
+      AND staff.role = 'head_trainer'
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.training_event_miles(
+  p_lat DECIMAL,
+  p_lng DECIMAL,
+  event_lat DECIMAL,
+  event_lng DECIMAL
+)
+RETURNS DOUBLE PRECISION
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT CASE
+    WHEN p_lat IS NULL OR p_lng IS NULL OR event_lat IS NULL OR event_lng IS NULL THEN NULL
+    ELSE (
+      3959 * acos(
+        least(1, greatest(-1,
+          cos(radians(p_lat)) * cos(radians(event_lat::DOUBLE PRECISION))
+          * cos(radians(event_lng::DOUBLE PRECISION) - radians(p_lng))
+          + sin(radians(p_lat)) * sin(radians(event_lat::DOUBLE PRECISION))
+        ))
+      )
+    )
+  END;
+$$;
+
+DROP POLICY IF EXISTS "Users insert own outside follows" ON public.follows;
+CREATE POLICY "Users insert own outside follows" ON public.follows
+  FOR INSERT WITH CHECK (
+    user_id = auth.uid()
+    AND is_assignment = FALSE
+    AND (
+      target_kind <> 'team'
+      OR EXISTS (
+        SELECT 1 FROM public.teams
+        WHERE teams.id = target_id
+          AND teams.listing_status = 'official'
+          AND teams.active = TRUE
+      )
+    )
+    AND (
+      target_kind <> 'tournament'
+      OR EXISTS (SELECT 1 FROM public.tournaments WHERE tournaments.id = target_id)
+    )
+    AND (
+      target_kind <> 'trainer'
+      OR (
+        target_id <> auth.uid()
+        AND public.is_head_trainer(target_id)
+      )
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public.reject_follow_of_own_assignment()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF COALESCE(NEW.is_assignment, FALSE) THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.target_kind = 'team' AND public.user_belongs_to_team(NEW.user_id, NEW.target_id) THEN
+    RAISE EXCEPTION 'You already belong to this team';
+  END IF;
+  IF NEW.target_kind = 'tournament' AND public.user_belongs_to_tournament(NEW.user_id, NEW.target_id) THEN
+    RAISE EXCEPTION 'You already belong to this tournament';
+  END IF;
+  IF NEW.target_kind = 'training' AND public.user_belongs_to_training(NEW.user_id, NEW.target_id) THEN
+    RAISE EXCEPTION 'You already belong to this training';
+  END IF;
+  IF NEW.target_kind = 'trainer' AND NEW.target_id = NEW.user_id THEN
+    RAISE EXCEPTION 'You cannot follow yourself';
+  END IF;
+  IF NEW.target_kind = 'trainer' AND NOT public.is_head_trainer(NEW.target_id) THEN
+    RAISE EXCEPTION 'That trainer is not available to follow';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.notify_follow_created()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  follower_name TEXT;
+  target_name TEXT;
+BEGIN
+  IF COALESCE(NEW.is_assignment, FALSE) THEN
+    RETURN NEW;
+  END IF;
+
+  follower_name := COALESCE(public.user_display_name(NEW.user_id), 'TeamTango user');
+
+  IF NEW.target_kind = 'team' THEN
+    SELECT name INTO target_name FROM public.teams WHERE id = NEW.target_id;
+    INSERT INTO public.notifications (user_id, kind, title, body, team_id, payload)
+    SELECT staff.user_id,
+           'follow',
+           follower_name || ' followed ' || COALESCE(target_name, 'your team'),
+           'Open to see this follower.',
+           NEW.target_id,
+           jsonb_build_object('follower_id', NEW.user_id, 'target_kind', 'team', 'target_id', NEW.target_id)
+    FROM public.team_staff staff
+    WHERE staff.team_id = NEW.target_id
+      AND staff.user_id <> NEW.user_id;
+  ELSIF NEW.target_kind = 'training' THEN
+    SELECT name INTO target_name FROM public.trainings WHERE id = NEW.target_id;
+    INSERT INTO public.notifications (user_id, kind, title, body, training_id, payload)
+    SELECT staff.user_id,
+           'follow',
+           follower_name || ' followed ' || COALESCE(target_name, 'your training'),
+           'Open to see this follower.',
+           NEW.target_id,
+           jsonb_build_object('follower_id', NEW.user_id, 'target_kind', 'training', 'target_id', NEW.target_id)
+    FROM public.training_staff staff
+    WHERE staff.training_id = NEW.target_id
+      AND staff.user_id <> NEW.user_id;
+  ELSIF NEW.target_kind = 'trainer' THEN
+    INSERT INTO public.notifications (user_id, kind, title, body, payload)
+    SELECT NEW.target_id,
+           'follow',
+           follower_name || ' followed you',
+           'Open Training to see who follows you.',
+           jsonb_build_object('follower_id', NEW.user_id, 'target_kind', 'trainer', 'target_id', NEW.target_id)
+    WHERE NEW.target_id <> NEW.user_id;
+  ELSE
+    SELECT name INTO target_name FROM public.tournaments WHERE id = NEW.target_id;
+    INSERT INTO public.notifications (user_id, kind, title, body, tournament_id, payload)
+    SELECT staff.user_id,
+           'follow',
+           follower_name || ' followed ' || COALESCE(target_name, 'your tournament'),
+           'Open to see this follower.',
+           NEW.target_id,
+           jsonb_build_object('follower_id', NEW.user_id, 'target_kind', 'tournament', 'target_id', NEW.target_id)
+    FROM public.tournament_staff staff
+    WHERE staff.tournament_id = NEW.target_id
+      AND staff.user_id <> NEW.user_id;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.follow_counts(p_kind TEXT, p_ids UUID[])
+RETURNS TABLE(target_id UUID, follower_count BIGINT)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT ids.id AS target_id,
+         CASE
+           WHEN p_kind = 'team' THEN COALESCE(teams.follower_count, 0)::BIGINT
+           ELSE COUNT(follows.id)
+         END AS follower_count
+  FROM unnest(COALESCE(p_ids, ARRAY[]::UUID[])) AS ids(id)
+  LEFT JOIN public.teams
+    ON p_kind = 'team'
+   AND teams.id = ids.id
+  LEFT JOIN public.follows
+    ON p_kind IN ('tournament', 'training', 'trainer')
+   AND follows.target_kind = p_kind
+   AND follows.target_id = ids.id
+   AND follows.is_assignment = FALSE
+  WHERE p_kind IN ('team', 'tournament', 'training', 'trainer')
+  GROUP BY ids.id, teams.follower_count;
+$$;
+
+CREATE OR REPLACE FUNCTION public.search_trainers(
+  p_lat DECIMAL DEFAULT NULL,
+  p_lng DECIMAL DEFAULT NULL,
+  p_name TEXT DEFAULT NULL,
+  p_limit INTEGER DEFAULT 100
+)
+RETURNS TABLE (
+  trainer_id UUID,
+  display_name TEXT,
+  avatar_url TEXT,
+  follower_count BIGINT,
+  training_count INTEGER,
+  upcoming_count INTEGER,
+  distance_miles DOUBLE PRECISION,
+  closest_location TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH heads AS (
+    SELECT DISTINCT staff.user_id AS trainer_id
+    FROM public.training_staff staff
+    WHERE staff.role = 'head_trainer'
+  ),
+  trainer_rows AS (
+    SELECT
+      heads.trainer_id,
+      COALESCE(public.user_display_name(heads.trainer_id), 'TeamTango user') AS display_name,
+      public.user_avatar_url(heads.trainer_id) AS avatar_url,
+      COALESCE((
+        SELECT COUNT(*)
+        FROM public.follows
+        WHERE follows.target_kind = 'trainer'
+          AND follows.target_id = heads.trainer_id
+          AND follows.is_assignment = FALSE
+      ), 0)::BIGINT AS follower_count,
+      (
+        SELECT COUNT(*)::INTEGER
+        FROM public.training_staff staff
+        WHERE staff.user_id = heads.trainer_id
+          AND staff.role = 'head_trainer'
+      ) AS training_count,
+      (
+        SELECT COUNT(*)::INTEGER
+        FROM public.training_staff staff
+        JOIN public.training_events event ON event.training_id = staff.training_id
+        WHERE staff.user_id = heads.trainer_id
+          AND staff.role = 'head_trainer'
+          AND event.event_date >= CURRENT_DATE
+      ) AS upcoming_count,
+      (
+        SELECT MIN(public.training_event_miles(p_lat, p_lng, event.latitude, event.longitude))
+        FROM public.training_staff staff
+        JOIN public.training_events event ON event.training_id = staff.training_id
+        WHERE staff.user_id = heads.trainer_id
+          AND staff.role = 'head_trainer'
+          AND event.event_date >= CURRENT_DATE
+      ) AS distance_miles,
+      (
+        SELECT event.location::TEXT
+        FROM public.training_staff staff
+        JOIN public.training_events event ON event.training_id = staff.training_id
+        WHERE staff.user_id = heads.trainer_id
+          AND staff.role = 'head_trainer'
+          AND event.event_date >= CURRENT_DATE
+        ORDER BY
+          public.training_event_miles(p_lat, p_lng, event.latitude, event.longitude) NULLS LAST,
+          event.event_date,
+          event.event_time
+        LIMIT 1
+      ) AS closest_location
+    FROM heads
+  )
+  SELECT
+    trainer_rows.trainer_id,
+    trainer_rows.display_name,
+    trainer_rows.avatar_url,
+    trainer_rows.follower_count,
+    trainer_rows.training_count,
+    trainer_rows.upcoming_count,
+    trainer_rows.distance_miles,
+    trainer_rows.closest_location
+  FROM trainer_rows
+  WHERE (
+    p_name IS NULL OR btrim(p_name) = ''
+    OR trainer_rows.display_name ILIKE '%' || btrim(p_name) || '%'
+    OR EXISTS (
+      SELECT 1
+      FROM public.training_staff staff
+      JOIN public.trainings training ON training.id = staff.training_id
+      WHERE staff.user_id = trainer_rows.trainer_id
+        AND staff.role = 'head_trainer'
+        AND training.name ILIKE '%' || btrim(p_name) || '%'
+    )
+  )
+  ORDER BY
+    CASE WHEN p_lat IS NULL OR p_lng IS NULL THEN 1 ELSE 0 END,
+    trainer_rows.distance_miles NULLS LAST,
+    trainer_rows.follower_count DESC,
+    trainer_rows.display_name
+  LIMIT LEAST(GREATEST(COALESCE(p_limit, 100), 1), 100);
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_followed_trainers(
+  p_lat DECIMAL DEFAULT NULL,
+  p_lng DECIMAL DEFAULT NULL
+)
+RETURNS TABLE (
+  trainer_id UUID,
+  display_name TEXT,
+  avatar_url TEXT,
+  follower_count BIGINT,
+  training_count INTEGER,
+  upcoming_count INTEGER,
+  distance_miles DOUBLE PRECISION,
+  closest_location TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    follows.target_id,
+    COALESCE(public.user_display_name(follows.target_id), 'TeamTango user'),
+    public.user_avatar_url(follows.target_id),
+    COALESCE((
+      SELECT COUNT(*)
+      FROM public.follows counted
+      WHERE counted.target_kind = 'trainer'
+        AND counted.target_id = follows.target_id
+        AND counted.is_assignment = FALSE
+    ), 0)::BIGINT,
+    (
+      SELECT COUNT(*)::INTEGER
+      FROM public.training_staff staff
+      WHERE staff.user_id = follows.target_id
+        AND staff.role = 'head_trainer'
+    ),
+    (
+      SELECT COUNT(*)::INTEGER
+      FROM public.training_staff staff
+      JOIN public.training_events event ON event.training_id = staff.training_id
+      WHERE staff.user_id = follows.target_id
+        AND staff.role = 'head_trainer'
+        AND event.event_date >= CURRENT_DATE
+    ),
+    (
+      SELECT MIN(public.training_event_miles(p_lat, p_lng, event.latitude, event.longitude))
+      FROM public.training_staff staff
+      JOIN public.training_events event ON event.training_id = staff.training_id
+      WHERE staff.user_id = follows.target_id
+        AND staff.role = 'head_trainer'
+        AND event.event_date >= CURRENT_DATE
+    ),
+    (
+      SELECT event.location::TEXT
+      FROM public.training_staff staff
+      JOIN public.training_events event ON event.training_id = staff.training_id
+      WHERE staff.user_id = follows.target_id
+        AND staff.role = 'head_trainer'
+        AND event.event_date >= CURRENT_DATE
+      ORDER BY
+        public.training_event_miles(p_lat, p_lng, event.latitude, event.longitude) NULLS LAST,
+        event.event_date,
+        event.event_time
+      LIMIT 1
+    )
+  FROM public.follows
+  WHERE follows.user_id = auth.uid()
+    AND follows.target_kind = 'trainer'
+    AND follows.is_assignment = FALSE
+    AND public.is_head_trainer(follows.target_id)
+  ORDER BY follows.created_at DESC;
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_trainer_trainings(p_trainer_id UUID)
+RETURNS TABLE (
+  id UUID,
+  name TEXT,
+  logo_url TEXT,
+  sport_name TEXT,
+  upcoming_count INTEGER
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    training.id,
+    training.name::TEXT,
+    training.logo_url,
+    sports.name::TEXT,
+    COUNT(event.id)::INTEGER
+  FROM public.trainings training
+  JOIN public.training_staff staff
+    ON staff.training_id = training.id
+   AND staff.user_id = p_trainer_id
+   AND staff.role = 'head_trainer'
+  LEFT JOIN public.sports ON sports.id = training.sport_id
+  LEFT JOIN public.training_events event
+    ON event.training_id = training.id
+   AND event.event_date >= CURRENT_DATE
+  WHERE public.is_head_trainer(p_trainer_id)
+  GROUP BY training.id, training.name, training.logo_url, sports.name
+  ORDER BY training.name;
+$$;
+
+REVOKE ALL ON FUNCTION public.is_head_trainer(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.training_event_miles(DECIMAL, DECIMAL, DECIMAL, DECIMAL) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.search_trainers(DECIMAL, DECIMAL, TEXT, INTEGER) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_followed_trainers(DECIMAL, DECIMAL) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_trainer_trainings(UUID) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.is_head_trainer(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.training_event_miles(DECIMAL, DECIMAL, DECIMAL, DECIMAL) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.search_trainers(DECIMAL, DECIMAL, TEXT, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_followed_trainers(DECIMAL, DECIMAL) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_trainer_trainings(UUID) TO authenticated;
+
 NOTIFY pgrst, 'reload schema';

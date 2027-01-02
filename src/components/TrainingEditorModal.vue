@@ -44,7 +44,7 @@ const emit = defineEmits(['close', 'saved'])
 const teamStore = useTeamStore()
 const trainingStore = useTrainingStore()
 const saving = ref(false)
-const heading = computed(() => (props.training ? 'Edit training' : 'Add training'))
+const heading = computed(() => (props.training ? 'Edit training' : 'Create training'))
 const { errors, summary, clearErrors, setError, finish } = useFormErrors()
 const form = reactive({
   name: props.training?.name || '',

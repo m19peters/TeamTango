@@ -1,5 +1,5 @@
 <template>
-  <ModalShell :title="training.name" :parents="[{ label: backLabel }]" :current="training.name" wide @close="$emit('close')">
+  <ModalShell :title="training.name" :parents="[{ label: backLabel, onClick: () => $emit('close') }]" :current="training.name" wide @close="$emit('close')">
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-3">
         <p class="text-sm text-gray-600 dark:text-gray-300">{{ training.sport_name }}</p>
