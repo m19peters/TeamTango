@@ -187,7 +187,12 @@ const signOutOfApp = async () => {
   }
 }
 
+const requestSignOut = () => {
+  showLogoutConfirmation.value = true
+}
+
 provide('signOutOfApp', signOutOfApp)
+provide('requestSignOut', requestSignOut)
 
 const goToProfile = () => {
   railOpen.value = false
@@ -359,10 +364,12 @@ onUnmounted(() => {
       confirm-label="Log Out"
       busy-label="Signing out..."
       danger
-      :parents="[
-        { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false; railOpen = false } },
-        { label: 'Notifications', onClick: () => { showLogoutConfirmation = false; railOpen = true } }
-      ]"
+      :parents="route.path === '/profile'
+        ? [{ label: 'Profile', onClick: () => { showLogoutConfirmation = false } }]
+        : [
+          { label: currentPageLabel, onClick: () => { showLogoutConfirmation = false; railOpen = false } },
+          { label: 'Notifications', onClick: () => { showLogoutConfirmation = false; railOpen = true } }
+        ]"
       current="Sign out"
       confirm-testid="confirm-sign-out"
       @cancel="showLogoutConfirmation = false"

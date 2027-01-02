@@ -107,12 +107,12 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
-  if (authStore.isAuthenticated && (to.path === '/' || to.path === '/login') && to.path !== '/login') {
+  if (authStore.isAuthenticated && to.path === '/') {
     next('/teams')
     return
   }
 
-  if (authStore.isAuthenticated && to.path === '/') {
+  if (authStore.isAuthenticated && to.path === '/login' && !authStore.passwordRecovery && to.query.mode !== 'reset') {
     next('/teams')
     return
   }
@@ -179,9 +179,6 @@ router.beforeEach(async (to, from, next) => {
     const trainingMembership = useTrainingMembershipStore()
     const tournamentStore = useTournamentStore()
     const trainingStore = useTrainingStore()
-    if (to.name === 'Discovery') {
-      viewingAsTeamStore.restoreSavedSelection()
-    }
     await ensureMemberships()
     if (isCurrent() && !viewingAsTeamStore.selectedTeamId && !viewingAsTeamStore.selectedTournamentId && !viewingAsTeamStore.selectedTrainingId) {
       viewingAsTeamStore.initializeViewingAsTeam()

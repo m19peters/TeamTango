@@ -242,6 +242,17 @@ export const HELP_ARTICLES = [
       'Open a group to see up to 100 compact team cards with Follow. A signed-in user can follow a team they do not already belong to. A signed-out Follow asks you to sign in. The team avatar or name opens the public team modal, with game schedule and outcomes, Availability, Follow, team information, rank, follower count, and the public message. Dates use a month name, and a shown time uses a 12-hour clock. The modal breadcrumb, Close, and the backdrop close it.',
       'A team page shows that team’s rank and follower count. On team Home those lines sit under See all.'
     ]
+  },
+  {
+    slug: 'profile-stripe',
+    title: 'Profile and Stripe',
+    role: 'Everyone signed in',
+    body: [
+      'Open the profile picture, then Profile. The breadcrumb returns to the page that opened Profile. First name and last name are required. Required fields are marked, and a failed save says why. A profile picture is optional and must be a JPEG, PNG, GIF, or WebP image under 5 MB. People on TeamTango see your name and photo, not your email.',
+      'Home location searches with Google Places. Choose a suggestion so Discover can sort trainings by distance. If place search is unavailable, typed text still saves. Until Profile has a home location, a linked team city is used.',
+      'Stripe lives once on Profile and is shared by every team, tournament, and training you direct or head. Before you connect, choose the country. The choice defaults to the United States. Connect Stripe, finish onboarding, and paid checkout stays off until that account can accept charges. Appearance switches light mode and dark mode. Sign out asks you to confirm.',
+      'Sign in, create an account, confirm the newest email, or reset a password from the sign-in page. Required fields are marked. A failed submit says why, including a missing email, a password that is too short, or passwords that do not match. An invite link asks for a password, then joins the player or claims the team.'
+    ]
   }
 ]
 

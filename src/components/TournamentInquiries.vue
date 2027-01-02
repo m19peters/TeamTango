@@ -36,7 +36,7 @@
             <span class="text-xs text-gray-500">{{ teamDetails(entry) }}</span>
           </span>
           <span v-if="!isOpen(entry.teamId)" class="block text-sm text-gray-600 dark:text-gray-300 truncate">{{ entry.preview }}</span>
-          <span class="block text-xs text-gray-500">{{ entry.replies }} {{ entry.replies === 1 ? 'reply' : 'replies' }} · {{ new Date(entry.latestAt).toLocaleString() }}</span>
+          <span class="block text-xs text-gray-500">{{ entry.replies }} {{ entry.replies === 1 ? 'reply' : 'replies' }} · {{ formatFeedTime(entry.latestAt) }}</span>
         </span>
         <span aria-hidden="true" class="text-gray-500 transition-transform" :class="isOpen(entry.teamId) ? 'rotate-180' : ''">▾</span>
       </button>
@@ -84,6 +84,7 @@ import { supabase } from '../config/supabase.js'
 import { getSportAgeGroups } from '../data/sportOptions.js'
 import { genderLabel, registrationGenderMismatch } from '../data/teamGender.js'
 import { feedBodyPlain } from '../utils/feedBody.js'
+import { formatFeedTime } from '../utils/feedTime.js'
 import FeedThread from './FeedThread.vue'
 
 const props = defineProps({

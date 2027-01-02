@@ -1,5 +1,5 @@
 <template>
-  <form class="card space-y-4" @submit.prevent="save">
+  <form class="card space-y-4" novalidate @submit.prevent="save">
     <div class="flex items-center gap-4">
       <UserAvatar :src="previewUrl || profileStore.profile?.avatar_url" :name="profileStore.displayName" size="lg" />
       <div>
@@ -9,17 +9,20 @@
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
       <div>
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">First name</label>
-        <input v-model="firstName" type="text" maxlength="100" class="input-field" />
+        <FormLabel html-for="profile-first-name" required>First name</FormLabel>
+        <input id="profile-first-name" v-model="firstName" type="text" maxlength="100" class="input-field" />
+        <FormError :message="errors.firstName" />
       </div>
       <div>
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Last name</label>
-        <input v-model="lastName" type="text" maxlength="100" class="input-field" />
+        <FormLabel html-for="profile-last-name" required>Last name</FormLabel>
+        <input id="profile-last-name" v-model="lastName" type="text" maxlength="100" class="input-field" />
+        <FormError :message="errors.lastName" />
       </div>
     </div>
     <div>
-      <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Profile picture</label>
-      <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block text-sm" @change="onFile" />
+      <FormLabel html-for="profile-picture">Profile picture</FormLabel>
+      <input id="profile-picture" type="file" accept="image/jpeg,image/png,image/gif,image/webp" class="block w-full text-sm text-gray-700 dark:text-gray-200 file:mr-3 file:rounded-md file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-800 dark:file:bg-slate-700 dark:file:text-gray-100" @change="onFile" />
+      <FormError :message="errors.photo" />
     </div>
     <div>
       <FormLabel html-for="profile-home-location">Home location</FormLabel>
@@ -32,8 +35,9 @@
         @unavailable="onPlacesUnavailable"
       />
       <FormError :message="homeError" testid="profile-home-error" />
-      <p class="text-xs text-gray-500 mt-1">Discover uses this to sort trainings by distance. A saved place is not an error. If place search is unavailable, typed text still saves.</p>
+      <p class="text-xs text-gray-500 mt-1">Training Discover uses this to sort by distance. Choose a place from the list. If place search is unavailable, typed text still saves.</p>
     </div>
+    <FormError :message="summary" testid="profile-save-error" />
     <button type="submit" class="btn btn-primary" :disabled="saving">
       {{ saving ? 'Saving...' : 'Save profile' }}
     </button>
@@ -46,6 +50,7 @@ import UserAvatar from './UserAvatar.vue'
 import LocationSearch from './LocationSearch.vue'
 import FormLabel from './FormLabel.vue'
 import FormError from './FormError.vue'
+import { requiredText, useFormErrors } from '../composables/useFormErrors.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useTrainingStore } from '../stores/trainings.js'
 import { supabase } from '../config/supabase.js'
@@ -77,6 +82,7 @@ const placesReady = ref(true)
 const photoFile = ref(null)
 const previewUrl = ref('')
 const saving = ref(false)
+const { errors, summary, clearErrors, setError, finish } = useFormErrors()
 
 const fill = () => {
   firstName.value = profileStore.profile?.first_name || ''
@@ -101,20 +107,38 @@ const onFile = (event) => {
 }
 
 const save = async () => {
+  clearErrors()
   homeError.value = ''
+  const firstError = requiredText(firstName.value, 'First name')
+  if (firstError) setError('firstName', firstError)
+  const lastError = requiredText(lastName.value, 'Last name')
+  if (lastError) setError('lastName', lastError)
+  if (photoFile.value) {
+    const allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+    if (!allowed.includes(photoFile.value.type)) setError('photo', 'Use a JPEG, PNG, GIF, or WebP image.')
+    else if (photoFile.value.size > 5 * 1024 * 1024) setError('photo', 'The picture must be smaller than 5 MB.')
+  }
   if (homeLocation.value.trim() && !homePlaceId.value) await probePlaces(homeLocation.value)
   if (homeLocation.value.trim() && placesReady.value && !homePlaceId.value) {
     homeError.value = 'Choose a place from the list.'
+  }
+  if (!finish() || homeError.value) {
+    if (homeError.value && !summary.value) summary.value = homeError.value
     return
   }
   saving.value = true
   const nextHome = homeLocation.value
   const nextPlaceId = homePlaceId.value === 'existing' || homePlaceId.value === 'typed' ? null : homePlaceId.value
-  await profileStore.saveOwnProfile({
+  const saved = await profileStore.saveOwnProfile({
     firstName: firstName.value,
     lastName: lastName.value,
     photoFile: photoFile.value
   })
+  if (saved.error) {
+    saving.value = false
+    summary.value = saved.error.message || 'Could not save the profile.'
+    return
+  }
   if (nextHome.trim()) {
     const coords = await trainingStore.resolveLocation(nextHome, nextPlaceId)
     await supabase.rpc('save_home_location', {

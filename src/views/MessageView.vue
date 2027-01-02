@@ -905,8 +905,14 @@ watch(() => route.query.user, async (userId) => {
       </div>
     </div>
 
-    <div v-if="showReportModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showReportModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="showReportModal = false">
       <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+        <Breadcrumbs
+          class="mb-3"
+          :parents="[{ label: 'Messages', onClick: () => { showReportModal = false } }]"
+          current="Report"
+          testid="modal-breadcrumbs"
+        />
         <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Report this conversation</h3>
         <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
           Reporting saves the complaint and blocks further messages in this conversation.

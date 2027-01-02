@@ -12,14 +12,14 @@
             {{ themeStore.isDark ? 'Light mode' : 'Dark mode' }}
           </button>
         </div>
-        <button type="button" class="btn btn-secondary" @click="signOut">Sign out</button>
+        <button type="button" class="btn btn-secondary" @click="requestSignOut">Sign out</button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
 import ProfileEditor from '../components/ProfileEditor.vue'
 import ProfileStripeSetup from '../components/ProfileStripeSetup.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
@@ -27,6 +27,7 @@ import { useThemeStore } from '../stores/theme.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 
 const themeStore = useThemeStore()
-const crumbs = usePageBreadcrumbs().profileCrumbs()
-const signOut = inject('signOutOfApp')
+const { profileCrumbs } = usePageBreadcrumbs()
+const crumbs = computed(() => profileCrumbs())
+const requestSignOut = inject('requestSignOut')
 </script>

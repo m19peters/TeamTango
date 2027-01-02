@@ -1,35 +1,35 @@
 <template>
-  <div class="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+  <div class="min-h-screen bg-gray-50 dark:bg-slate-900 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
     <div class="sm:mx-auto sm:w-full sm:max-w-md">
       <div class="flex justify-center">
-        <BrandLogo variant="lockup" surface="light" class="h-28 w-56" />
+        <BrandLogo variant="lockup" class="h-28 w-56" />
       </div>
 
-      <h2 class="mt-6 text-center text-3xl font-extrabold text-gray-900">
+      <h2 class="mt-6 text-center text-3xl font-extrabold text-gray-900 dark:text-gray-100">
         {{ heading }}
       </h2>
-      <p class="mt-2 text-center text-sm text-gray-600">
+      <p class="mt-2 text-center text-sm text-gray-600 dark:text-gray-300">
         {{ subheading }}
       </p>
     </div>
 
     <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-      <div class="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
-        <Breadcrumbs v-if="mode !== 'reset'" class="mb-5" light :parents="crumbs" :current="crumbLabel" />
-        <div v-if="errorMessage" class="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative">
+      <div class="bg-white dark:bg-slate-800 py-8 px-4 shadow sm:rounded-lg sm:px-10">
+        <Breadcrumbs class="mb-5" :parents="crumbs" :current="crumbLabel" />
+        <div v-if="errorMessage" class="mb-4 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 px-4 py-3 rounded relative" data-testid="login-error">
           <span class="block sm:inline">{{ errorMessage }}</span>
         </div>
 
-        <div v-if="successMessage" class="mb-4 bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded relative">
+        <div v-if="successMessage" class="mb-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-300 px-4 py-3 rounded relative">
           <span class="block sm:inline">{{ successMessage }}</span>
         </div>
 
         <div v-if="mode === 'check-email'" class="space-y-4">
-          <p class="text-sm text-gray-700">
+          <p class="text-sm text-gray-700 dark:text-gray-200">
             Confirm <strong>{{ pendingEmail }}</strong> before signing in.
             Open only the newest email. Older TeamTango or Supabase emails will not finish this.
           </p>
-          <p class="text-sm text-gray-600">
+          <p class="text-sm text-gray-600 dark:text-gray-300">
             If nothing new arrived, check junk mail. Then come back here and sign in after you confirm.
           </p>
           <button type="button" class="btn btn-primary w-full" :disabled="loading" @click="resendConfirmation">
@@ -37,16 +37,15 @@
           </button>
         </div>
 
-        <form v-else-if="mode === 'forgot'" class="space-y-6" @submit.prevent="sendPasswordReset">
+        <form v-else-if="mode === 'forgot'" class="space-y-6" novalidate @submit.prevent="sendPasswordReset">
           <div>
-            <label for="reset-email" class="block text-sm font-medium text-gray-700">Email address</label>
+            <FormLabel html-for="reset-email" required>Email address</FormLabel>
             <div class="mt-1">
               <input
                 id="reset-email"
                 v-model="form.email"
                 type="email"
                 autocomplete="email"
-                required
                 class="input-field"
                 placeholder="you@example.com"
               />
@@ -57,30 +56,28 @@
           </button>
         </form>
 
-        <form v-else-if="mode === 'reset'" class="space-y-6" @submit.prevent="saveNewPassword">
+        <form v-else-if="mode === 'reset'" class="space-y-6" novalidate @submit.prevent="saveNewPassword">
           <div>
-            <label for="new-password" class="block text-sm font-medium text-gray-700">New password</label>
+            <FormLabel html-for="new-password" required>New password</FormLabel>
             <div class="mt-1">
               <input
                 id="new-password"
                 v-model="form.password"
                 type="password"
                 autocomplete="new-password"
-                required
                 class="input-field"
                 placeholder="Enter a new password"
               />
             </div>
           </div>
           <div>
-            <label for="confirm-new-password" class="block text-sm font-medium text-gray-700">Confirm new password</label>
+            <FormLabel html-for="confirm-new-password" required>Confirm new password</FormLabel>
             <div class="mt-1">
               <input
                 id="confirm-new-password"
                 v-model="form.confirmPassword"
                 type="password"
                 autocomplete="new-password"
-                required
                 class="input-field"
                 placeholder="Confirm the new password"
               />
@@ -91,9 +88,9 @@
           </button>
         </form>
 
-        <form v-else class="space-y-6" @submit.prevent="handleSubmit">
+        <form v-else class="space-y-6" novalidate @submit.prevent="handleSubmit">
           <div>
-            <label for="email" class="block text-sm font-medium text-gray-700">Email address</label>
+            <FormLabel html-for="email" required>Email address</FormLabel>
             <div class="mt-1">
               <input
                 id="email"
@@ -101,7 +98,6 @@
                 type="email"
                 v-model="form.email"
                 autocomplete="email"
-                required
                 class="input-field"
                 placeholder="you@example.com"
               />
@@ -109,7 +105,7 @@
           </div>
 
           <div>
-            <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
+            <FormLabel html-for="password" required>Password</FormLabel>
             <div class="mt-1">
               <input
                 id="password"
@@ -117,7 +113,6 @@
                 type="password"
                 v-model="form.password"
                 :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
-                required
                 class="input-field"
                 placeholder="Enter your password"
               />
@@ -125,14 +120,13 @@
           </div>
 
           <div v-if="mode === 'signup'">
-            <label for="confirm-password" class="block text-sm font-medium text-gray-700">Confirm Password</label>
+            <FormLabel html-for="confirm-password" required>Confirm password</FormLabel>
             <div class="mt-1">
               <input
                 id="confirm-password"
                 name="confirm-password"
                 type="password"
                 v-model="form.confirmPassword"
-                required
                 class="input-field"
                 placeholder="Confirm your password"
               />
@@ -150,7 +144,7 @@
           <button
             v-if="mode === 'signin'"
             type="button"
-            class="w-full text-center text-sm text-primary-600 hover:text-primary-500"
+            class="w-full text-center text-sm text-primary-600 hover:text-primary-500 dark:text-primary-300 dark:hover:text-primary-200"
             @click="showForgot"
           >
             Forgot password?
@@ -160,10 +154,10 @@
         <div v-if="mode === 'signin' || mode === 'signup'" class="mt-6">
           <div class="relative">
             <div class="absolute inset-0 flex items-center">
-              <div class="w-full border-t border-gray-300" />
+              <div class="w-full border-t border-gray-300 dark:border-slate-600" />
             </div>
             <div class="relative flex justify-center text-sm">
-              <span class="px-2 bg-white text-gray-500">
+              <span class="px-2 bg-white dark:bg-slate-800 text-gray-500 dark:text-gray-300">
                 {{ mode === 'signup' ? 'Already have an account?' : "Don't have an account?" }}
               </span>
             </div>
@@ -172,7 +166,7 @@
           <div class="mt-6">
             <button
               type="button"
-              class="w-full text-center text-sm text-primary-600 hover:text-primary-500"
+              class="w-full text-center text-sm text-primary-600 hover:text-primary-500 dark:text-primary-300 dark:hover:text-primary-200"
               @click="toggleMode"
             >
               {{ mode === 'signup' ? 'Sign in instead' : 'Create a new account' }}
@@ -193,6 +187,7 @@ import { useNotificationStore } from '../stores/notifications.js'
 import { friendlyAuthError, readAuthLinkError, safeRedirectPath } from '../utils/authMessages.js'
 import BrandLogo from '../components/BrandLogo.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import FormLabel from '../components/FormLabel.vue'
 
 const PENDING_EMAIL_KEY = 'teamtango.pendingConfirmEmail'
 
@@ -252,14 +247,17 @@ const showSignIn = () => {
 
 const crumbs = computed(() => {
   const home = { label: 'Home', to: '/' }
-  return mode.value === 'signin' ? [home] : [home, { label: 'Sign in', onClick: showSignIn }]
+  if (mode.value === 'signin') return [home]
+  if (mode.value === 'reset') return [home, { label: 'Sign in', onClick: showSignIn }]
+  return [home, { label: 'Sign in', onClick: showSignIn }]
 })
 
 const crumbLabel = computed(() => ({
   signin: 'Sign in',
   signup: 'Create account',
   forgot: 'Reset password',
-  'check-email': 'Check your email'
+  'check-email': 'Check your email',
+  reset: 'New password'
 })[mode.value] || 'Sign in')
 
 const showForgot = () => {
@@ -286,17 +284,37 @@ const showCheckEmail = (email) => {
   form.confirmPassword = ''
 }
 
+const emailLooksValid = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
+
+const requireEmail = () => {
+  if (!form.email.trim()) return 'Email is required.'
+  if (!emailLooksValid(form.email)) return 'Enter a valid email address.'
+  return ''
+}
+
 const handleSubmit = async () => {
   errorMessage.value = ''
   successMessage.value = ''
 
-  if (mode.value === 'signup' && form.password !== form.confirmPassword) {
-    errorMessage.value = 'Passwords do not match'
+  const emailError = requireEmail()
+  if (emailError) {
+    errorMessage.value = emailError
     return
   }
-
+  if (!form.password) {
+    errorMessage.value = 'Password is required.'
+    return
+  }
+  if (mode.value === 'signup' && !form.confirmPassword) {
+    errorMessage.value = 'Confirm password is required.'
+    return
+  }
+  if (mode.value === 'signup' && form.password !== form.confirmPassword) {
+    errorMessage.value = 'Passwords do not match.'
+    return
+  }
   if (form.password.length < 6) {
-    errorMessage.value = 'Password must be at least 6 characters long'
+    errorMessage.value = 'Password must be at least 6 characters long.'
     return
   }
 
@@ -376,6 +394,11 @@ const resendConfirmation = async () => {
 const sendPasswordReset = async () => {
   errorMessage.value = ''
   successMessage.value = ''
+  const emailError = requireEmail()
+  if (emailError) {
+    errorMessage.value = emailError
+    return
+  }
   loading.value = true
   try {
     const { error } = await authStore.requestPasswordReset(form.email.trim())
@@ -394,12 +417,20 @@ const sendPasswordReset = async () => {
 const saveNewPassword = async () => {
   errorMessage.value = ''
   successMessage.value = ''
+  if (!form.password) {
+    errorMessage.value = 'New password is required.'
+    return
+  }
+  if (!form.confirmPassword) {
+    errorMessage.value = 'Confirm new password is required.'
+    return
+  }
   if (form.password !== form.confirmPassword) {
-    errorMessage.value = 'Passwords do not match'
+    errorMessage.value = 'Passwords do not match.'
     return
   }
   if (form.password.length < 6) {
-    errorMessage.value = 'Password must be at least 6 characters long'
+    errorMessage.value = 'Password must be at least 6 characters long.'
     return
   }
   loading.value = true
