@@ -9,7 +9,7 @@
       <input v-model="playerSearch" class="input-field" placeholder="Search private posts by player name" data-testid="training-feed-player-search" @input="reload" />
     </div>
 
-    <form v-if="canCompose" class="space-y-2" data-testid="training-feed-composer" @submit.prevent="submit">
+    <form v-if="canCompose" class="space-y-2" novalidate data-testid="training-feed-composer" @submit.prevent="submit">
       <textarea v-model="draft" class="input-field" rows="3" maxlength="2000" placeholder="Write a post" data-testid="training-feed-body"></textarea>
       <div v-if="isStaff" class="flex flex-wrap gap-3 text-sm">
         <label class="inline-flex items-center gap-2">
@@ -28,6 +28,7 @@
       <select v-else-if="!isStaff && players.length > 1" v-model="playerId" class="input-field" data-testid="training-feed-own-player">
         <option v-for="player in players" :key="player.id" :value="player.id">{{ playerName(player) }}</option>
       </select>
+      <FormError :message="postError" testid="training-feed-error" />
       <button type="submit" class="btn btn-primary text-sm" :disabled="saving" data-testid="training-feed-submit">{{ saving ? 'Posting...' : 'Post' }}</button>
     </form>
 
@@ -64,6 +65,7 @@ import { useTrainingManageStore } from '../stores/trainingManage.js'
 import { useTrainingMembershipStore } from '../stores/trainingMembership.js'
 import { useNotificationStore } from '../stores/notifications.js'
 import FeedThread from './FeedThread.vue'
+import FormError from './FormError.vue'
 
 const props = defineProps({
   trainingId: { type: String, required: true }
@@ -81,6 +83,7 @@ const saving = ref(false)
 const audience = ref('private')
 const playerId = ref('')
 const playerSearch = ref('')
+const postError = ref('')
 
 const isStaff = computed(() => membership.isStaff)
 const players = computed(() => rosterStore.myPlayers)
@@ -114,6 +117,15 @@ const reload = async () => {
 }
 
 const submit = async () => {
+  postError.value = ''
+  if (!draft.value.trim()) {
+    postError.value = 'Write a post before submitting.'
+    return
+  }
+  if (isStaff.value && audience.value === 'private' && !playerId.value) {
+    postError.value = 'Choose a player for a private post.'
+    return
+  }
   saving.value = true
   const { error } = await supabase.rpc('create_training_feed_post', {
     p_training_id: props.trainingId,
@@ -123,7 +135,7 @@ const submit = async () => {
   })
   saving.value = false
   if (error) {
-    notificationStore.error('Could Not Post', error.message)
+    postError.value = error.message || 'Could not post.'
     return
   }
   draft.value = ''

@@ -169,6 +169,46 @@ export const HELP_ARTICLES = [
       'A player on a registered team can open the tournament from Tournaments. Home shows the public card and public posts. Payment amounts stay hidden.',
       'Standings and Calendar show the tournament schedule and official results. Payments is not on the tournament pages. A pay link says You cannot open that pay link.'
     ]
+  },
+  {
+    slug: 'training-head',
+    title: 'Training for a head trainer',
+    role: 'Head trainer',
+    body: [
+      'Open Training, choose Add, and save the training. Training name and sport are required. Required fields are marked, and a failed save says why. You are the head trainer. Only a head trainer edits the training, invites staff, and creates, edits, or deletes events.',
+      'On Calendar, + Add creates an event. Date, location, at least one age, gender, skill range, max players, and at least one trainer are required. Cost is a money field. An event can select more than one age, and Discover matches any age on the event. Location searches with Google Places when place search is available. A saved place is not an error. If place search is unavailable, typed text still saves. After save, dates show as Feb 2, 2027 and times show in 12-hour form such as 3:00 PM. Edit and Delete sit in the event card three-dot menu.',
+      'Roster lists every player on the training, including a player who is not on a team. Add a player with first and last name. Trainers can roster players and register from the wait list. Staff can register a player over the event max. Removing a player from the master roster keeps upcoming registered and wait-listed spots until each event signup is cancelled.',
+      'On Payments you see one card per player, one line per training session, with a total. Edit opens a modal. You can refund a paid session. Stripe setup lives on Profile. A family is charged only for a confirmed spot.'
+    ]
+  },
+  {
+    slug: 'training-trainer',
+    title: 'Training for a trainer',
+    role: 'Trainer',
+    body: [
+      'Open the training from Training. Home shows Feed, Wait list, Followers, and Staff. You cannot edit the training, invite staff, or add, edit, or delete events. Calendar event cards show Open so you can register a rostered player.',
+      'Roster lets you add a player who is not on a team. Wait list lets you register a wait-listed player, including over the event max. Removing a player from the master roster keeps upcoming spots until each event signup is cancelled.',
+      'Payments are view only. You can see each player card. You cannot edit amounts or refund.'
+    ]
+  },
+  {
+    slug: 'training-guardian',
+    title: 'Training for a guardian',
+    role: 'Guardian',
+    body: [
+      'Search from Training opens Discover. Choose a home location with Google Places if Profile has none. Until Profile is set, a linked team city is used. Discover matches any age on the event.',
+      'Register a linked player, including a player who is not on any team. If the event is full, registering joins the wait list and is not charged. A confirmed paid spot can be paid after you register. Unfollow keeps upcoming registered and wait-listed spots until each event signup is cancelled.',
+      'Home shows Feed and Registrations. Calendar shows events your players are registered or wait-listed for. Payments shows one card per player with Copy link. Pay all in full sets each included due to 0. Families pay confirmed spots only.'
+    ]
+  },
+  {
+    slug: 'training-player',
+    title: 'Training for a player',
+    role: 'Player',
+    body: [
+      'A player account can Search from Training, open Discover, and register a linked player, including a player who is not on a team. A full event joins the wait list.',
+      'Home shows Feed and Registrations. Calendar shows your registered or wait-listed events. Payments shows your card with Copy link. A wait-list signup is not charged.'
+    ]
   }
 ]
 

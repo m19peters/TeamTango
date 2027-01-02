@@ -111,6 +111,21 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
     }
   }
 
+  const addRosterPlayer = async (trainingId, { firstName, lastName, playerId = null } = {}) => {
+    const { data, error } = await supabase.rpc('staff_add_training_roster_player', {
+      p_training_id: trainingId,
+      p_first_name: firstName || null,
+      p_last_name: lastName || null,
+      p_player_id: playerId
+    })
+    if (error) {
+      notificationStore.error('Could Not Roster Player', error.message)
+      return { error }
+    }
+    await loadRoster(trainingId)
+    return { data, error: null }
+  }
+
   const staffRegister = async (eventId, playerId) => {
     const { data, error } = await supabase.rpc('staff_register_training_player', {
       p_event_id: eventId,
@@ -179,6 +194,7 @@ export const useTrainingManageStore = defineStore('trainingManage', () => {
     loadRegistrations,
     register,
     checkoutRegistration,
+    addRosterPlayer,
     staffRegister,
     cancelRegistration,
     removeFromRoster,

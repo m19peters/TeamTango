@@ -68,6 +68,7 @@ export const paymentStatusLabel = (row) => {
   const cost = row?.event?.cost
   const paidEvent = (cost != null && Number(cost) > 0) || Number(row?.amount_cents) > 0
   if (!paidEvent) return ''
+  if (row?.status === 'waitlisted') return ''
   if (row?.payment_status === 'paid') return 'Paid'
   if (row?.payment_status === 'refunded') return 'Refunded'
   return 'Unpaid'

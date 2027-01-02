@@ -198,70 +198,52 @@
     </div>
     <CheckoutOpeningOverlay :show="Boolean(payingId)" />
 
-    <div v-if="editTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
-        <Breadcrumbs
-          class="mb-3"
-          :parents="editCrumbs"
-          current="Edit"
-          testid="modal-breadcrumbs"
-        />
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Edit amount</h3>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
-          {{ editTarget.playerName }} · {{ editTarget.eventLabel }}
-        </p>
-        <label class="block text-sm mb-6">
-          Amount for this player
-          <input
-            v-model="playerAmounts[editTarget.id]"
-            class="input-field mt-1"
-            type="number"
-            min="0"
-            step="0.01"
-            :data-testid="`training-player-amount-${editTarget.id}`"
-          />
-        </label>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" :disabled="editBusy" @click="editTarget = null">Cancel</button>
-          <button
-            type="button"
-            class="btn btn-primary flex-1"
-            :disabled="editBusy"
-            :data-testid="`training-player-amount-save-${editTarget.id}`"
-            @click="savePlayerAmount(editTarget)"
-          >
-            {{ editBusy ? 'Saving...' : 'Save amount' }}
-          </button>
-        </div>
+    <ModalShell
+      v-if="editTarget"
+      title="Edit amount"
+      :parents="editCrumbs"
+      current="Edit"
+      @close="editTarget = null"
+    >
+      <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+        {{ editTarget.playerName }} · {{ editTarget.eventLabel }}
+      </p>
+      <MoneyField
+        :id="`training-player-amount-${editTarget.id}`"
+        v-model="playerAmounts[editTarget.id]"
+        label="Amount"
+        :testid="`training-player-amount-${editTarget.id}`"
+        :error="amountError"
+      />
+      <p class="text-xs text-gray-500 mt-2 mb-6">A free amount stays unpaid.</p>
+      <div class="flex gap-3">
+        <button type="button" class="btn btn-secondary flex-1" :disabled="editBusy" @click="editTarget = null">Cancel</button>
+        <button
+          type="button"
+          class="btn btn-primary flex-1"
+          :disabled="editBusy"
+          :data-testid="`training-player-amount-save-${editTarget.id}`"
+          @click="savePlayerAmount(editTarget)"
+        >
+          {{ editBusy ? 'Saving...' : 'Save amount' }}
+        </button>
       </div>
-    </div>
+    </ModalShell>
 
-    <div v-if="refundTarget" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <div class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6">
-        <Breadcrumbs
-          class="mb-3"
-          :parents="refundCrumbs"
-          current="Refund"
-          testid="modal-breadcrumbs"
-        />
-        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">Refund this payment?</h3>
-        <p class="text-gray-600 dark:text-gray-300 mb-6">
-          {{ refundTarget.playerName }} · {{ formatDueCents(refundTarget.amountCents) }} will be refunded on the trainer Stripe account.
-        </p>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" :disabled="refundBusy" @click="refundTarget = null">Cancel</button>
-          <button
-            type="button"
-            class="btn flex-1 bg-red-600 text-white"
-            :disabled="refundBusy"
-            data-testid="training-payment-refund-confirm"
-            @click="confirmRefund"
-          >
-            {{ refundBusy ? 'Refunding...' : 'Refund' }}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      v-if="refundTarget"
+      title="Refund this payment?"
+      :message="`${refundTarget.playerName} · ${formatDueCents(refundTarget.amountCents)} will be refunded on the trainer Stripe account.`"
+      :parents="refundCrumbs"
+      current="Refund"
+      confirm-label="Refund"
+      busy-label="Refunding..."
+      :busy="refundBusy"
+      danger
+      confirm-testid="training-payment-refund-confirm"
+      @cancel="refundTarget = null"
+      @confirm="confirmRefund"
+    />
   </div>
 </template>
 
@@ -271,6 +253,10 @@ import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
 import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
+import ModalShell from '../components/ModalShell.vue'
+import MoneyField from '../components/MoneyField.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { parseMoney } from '../utils/money.js'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { confirmCheckout, loadCheckoutStatus, loadTrainerPayments, openTrainerDashboard, refundSignup, startCheckout } from '../services/trainingPayments.js'
 import { setTrainingRegistrationAmount } from '../services/assignmentPayments.js'
@@ -299,6 +285,7 @@ const openMenuId = ref(null)
 const menuOpensUp = ref(false)
 const refundTarget = ref(null)
 const editTarget = ref(null)
+const amountError = ref('')
 const status = reactive({
   connected: false,
   chargesEnabled: false,
@@ -494,14 +481,20 @@ const copyLink = async (row) => {
 }
 
 const savePlayerAmount = async (row) => {
+  amountError.value = ''
+  const parsed = parseMoney(playerAmounts[row.id], { allowBlank: true })
+  if (parsed.error) {
+    amountError.value = parsed.error
+    return
+  }
   editBusy.value = true
   try {
-    await setTrainingRegistrationAmount(row.registrationId, playerAmounts[row.id])
-    notificationStore.success('Amount saved', `${row.playerName} now owes ${formatDueCents(Math.round(Number(playerAmounts[row.id] || 0) * 100))}.`)
+    await setTrainingRegistrationAmount(row.registrationId, parsed.value == null ? 0 : parsed.value)
+    notificationStore.success('Amount saved', `${row.playerName} now owes ${formatDueCents(Math.round(Number(parsed.value || 0) * 100))}.`)
     editTarget.value = null
     await reload()
   } catch (error) {
-    notificationStore.error('Could Not Save Amount', error.message)
+    amountError.value = error.message || 'Could not save the amount.'
   } finally {
     editBusy.value = false
   }
