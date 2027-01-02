@@ -104,6 +104,7 @@ import Breadcrumbs from './Breadcrumbs.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { formatClockTime } from '../utils/clockTime.js'
 import { formatCalendarDate } from '../utils/calendarDate.js'
+import { formatFeedTime } from '../utils/feedTime.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false }
@@ -226,10 +227,7 @@ watch(() => props.open, async (isOpen) => {
   await inbox.markAllRead()
 })
 
-const formatTime = (value) => {
-  if (!value) return ''
-  return new Date(value).toLocaleString()
-}
+const formatTime = (value) => formatFeedTime(value)
 
 const notificationTitle = (item) => {
   if (item.kind !== 'follow') return item.title

@@ -17,6 +17,7 @@ const PAGE_LABELS = {
   '/profile': 'Profile',
   '/profile/stripe-return': 'Stripe',
   '/training/stripe-return': 'Stripe',
+  '/messages': 'Messages',
   '/discovery': 'Discover',
   '/roster': 'Roster',
   '/calendar': 'Calendar',
@@ -85,13 +86,21 @@ export function usePageBreadcrumbs() {
       assignmentLabel: teamId || tournamentId || trainingId ? assignmentLabel.value : null
     }
     viewingAsTeamStore.clearViewingAsTeam()
+    try { sessionStorage.setItem('profileOrigin', JSON.stringify(origin)) } catch { /* ignore quota */ }
     return router.push({ path: '/profile', state: { profileOrigin: origin } })
   }
 
   const profileCrumbs = () => {
-    const origin = router.options.history.state?.profileOrigin
+    const stored = (() => {
+      try { return JSON.parse(sessionStorage.getItem('profileOrigin') || 'null') } catch { return null }
+    })()
+    const historyOrigin = router.options.history.state?.profileOrigin || window.history.state?.profileOrigin
+    const origin = historyOrigin || stored
+    if (origin?.fullPath) {
+      try { sessionStorage.setItem('profileOrigin', JSON.stringify(origin)) } catch { /* ignore quota */ }
+    }
     const label = PAGE_LABELS[origin?.path]
-    if (!origin || origin.path === '/profile' || (!label && origin.path !== '/home')) return [teamsCrumb]
+    if (!origin || origin.path === '/profile') return [teamsCrumb]
 
     const returnTo = (to) => async () => {
       if (origin.trainingId) {
@@ -106,7 +115,7 @@ export function usePageBreadcrumbs() {
     }
 
     if (!ASSIGNMENT_PATHS.has(origin.path)) {
-      return [{ label: label || (origin.path === '/training/discover' ? 'Discover' : 'Back'), to: origin.fullPath, onClick: returnTo(origin.fullPath) }]
+      return [{ label: label || 'Back', to: origin.fullPath, onClick: returnTo(origin.fullPath) }]
     }
     if (!origin.teamId && !origin.tournamentId && !origin.trainingId) return [teamsCrumb]
     const home = origin.path === '/home' ? origin.fullPath : '/home'

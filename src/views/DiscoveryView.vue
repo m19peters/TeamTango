@@ -196,7 +196,7 @@
     </div>
 
     <!-- Send Message Modal -->
-    <div v-if="showMessageModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showMessageModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="closeMessageModal">
               <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-lg md:max-w-xl w-full h-fit max-h-[95vh] flex flex-col shadow-2xl">
         <!-- Modal Header (Fixed) -->
         <div class="flex-shrink-0 p-4 md:p-6 border-b border-gray-200 dark:border-slate-600">
@@ -302,8 +302,9 @@
     </div>
 
     <!-- Confirmation Modal -->
-    <div v-if="showConfirmation" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
+    <div v-if="showConfirmation" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4" @click.self="cancelConfirmation">
       <div class="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6">
+        <Breadcrumbs class="mb-3" :parents="[{ label: 'Discover', onClick: cancelConfirmation }]" current="Change interaction" testid="modal-breadcrumbs" />
         <div class="text-center">
           <div class="w-12 h-12 bg-yellow-100 dark:bg-yellow-900/50 rounded-full flex items-center justify-center mx-auto mb-4">
             <svg class="w-6 h-6 text-yellow-600 dark:text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">

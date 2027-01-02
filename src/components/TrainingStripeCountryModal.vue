@@ -1,41 +1,40 @@
 <template>
-  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-    <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full shadow-2xl p-6">
-      <Breadcrumbs
-        class="mb-3"
-        :parents="[{ label: backLabel, onClick: () => $emit('close') }]"
-        current="Connect Stripe"
-        testid="modal-breadcrumbs"
-      />
-      <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">Connect Stripe</h3>
-      <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Which country are you based in?</p>
-      <form class="space-y-4" @submit.prevent="confirm">
-        <div>
-          <label class="block text-sm font-medium mb-1" for="profile-stripe-country">Country</label>
-          <select
-            id="profile-stripe-country"
-            v-model="country"
-            class="input-field"
-            required
-            data-testid="profile-stripe-country"
-          >
-            <option v-for="option in countries" :key="option.code" :value="option.code">{{ option.name }}</option>
-          </select>
-        </div>
-        <div class="flex gap-3">
-          <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
-          <button type="submit" class="btn btn-primary flex-1" :disabled="busy" data-testid="profile-stripe-country-continue">
-            {{ busy ? 'Connecting...' : 'Continue' }}
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <ModalShell
+    title="Connect Stripe"
+    current="Connect Stripe"
+    :parents="[{ label: backLabel, onClick: () => $emit('close') }]"
+    @close="$emit('close')"
+  >
+    <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Which country are you based in?</p>
+    <form class="space-y-4" novalidate @submit.prevent="confirm">
+      <div>
+        <FormLabel html-for="profile-stripe-country" required>Country</FormLabel>
+        <select
+          id="profile-stripe-country"
+          v-model="country"
+          class="input-field"
+          data-testid="profile-stripe-country"
+        >
+          <option value="">Choose a country</option>
+          <option v-for="option in countries" :key="option.code" :value="option.code">{{ option.name }}</option>
+        </select>
+        <FormError :message="countryError" testid="profile-stripe-country-error" />
+      </div>
+      <div class="flex gap-3">
+        <button type="button" class="btn btn-secondary flex-1" @click="$emit('close')">Cancel</button>
+        <button type="submit" class="btn btn-primary flex-1" :disabled="busy" data-testid="profile-stripe-country-continue">
+          {{ busy ? 'Connecting...' : 'Continue' }}
+        </button>
+      </div>
+    </form>
+  </ModalShell>
 </template>
 
 <script setup>
 import { ref } from 'vue'
-import Breadcrumbs from './Breadcrumbs.vue'
+import ModalShell from './ModalShell.vue'
+import FormLabel from './FormLabel.vue'
+import FormError from './FormError.vue'
 import { DEFAULT_STRIPE_CONNECT_COUNTRY, STRIPE_CONNECT_COUNTRIES } from '../data/stripeConnectCountries.js'
 
 defineProps({
@@ -45,8 +44,14 @@ defineProps({
 const emit = defineEmits(['close', 'confirm'])
 const countries = STRIPE_CONNECT_COUNTRIES
 const country = ref(DEFAULT_STRIPE_CONNECT_COUNTRY)
+const countryError = ref('')
 
 const confirm = () => {
+  if (!country.value) {
+    countryError.value = 'Country is required.'
+    return
+  }
+  countryError.value = ''
   emit('confirm', country.value)
 }
 </script>

@@ -1,4 +1,5 @@
 import { formatClockTime } from './clockTime.js'
+import { formatFeedTime } from './feedTime.js'
 
 export const formatTrainingTime = (value) => formatClockTime(value)
 
@@ -30,7 +31,7 @@ export const parsePaymentInstant = (value) => {
 export const formatPaymentTime = (value) => {
   const date = parsePaymentInstant(value)
   if (!date) return value ? String(value) : ''
-  return date.toLocaleString()
+  return formatFeedTime(date)
 }
 
 export const eventAgeGroups = (event) => {

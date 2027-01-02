@@ -134,7 +134,7 @@ export const useViewingAsTeamStore = defineStore('viewingAsTeam', () => {
   const initializeViewingAsTeam = () => {
     const teams = contextTeams.value
     const savedTeam = localStorage.getItem('viewingAsTeam')
-    if (savedTeam && teams.some(team => team.id === savedTeam)) {
+    if (savedTeam && (!teams.length || teams.some(team => team.id === savedTeam))) {
       selectedTeamId.value = savedTeam
     } else {
       selectedTeamId.value = null

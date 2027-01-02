@@ -5,7 +5,7 @@
       <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">Join this player</h1>
       <p v-if="loading" class="text-gray-600 dark:text-gray-300">Loading invite...</p>
       <div v-else-if="errorMessage && !invite" class="space-y-3">
-        <p class="text-red-600">{{ errorMessage }}</p>
+        <p class="text-red-600 dark:text-red-300">{{ errorMessage }}</p>
         <router-link to="/" class="btn btn-secondary inline-flex">Back to home</router-link>
       </div>
       <div v-else-if="invite">
@@ -19,10 +19,10 @@
           This invite is {{ invite.status }}.
         </p>
 
-        <div v-if="errorMessage" class="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+        <div v-if="errorMessage" class="mb-4 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 px-4 py-3 rounded">
           {{ errorMessage }}
         </div>
-        <div v-if="successMessage" class="mb-4 bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded">
+        <div v-if="successMessage" class="mb-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-300 px-4 py-3 rounded">
           {{ successMessage }}
         </div>
 
@@ -52,33 +52,31 @@
           </button>
         </div>
 
-        <form v-else-if="invite.status === 'pending' && !authStore.isAuthenticated" class="space-y-4" @submit.prevent="submitAccount">
+        <form v-else-if="invite.status === 'pending' && !authStore.isAuthenticated" class="space-y-4" novalidate @submit.prevent="submitAccount">
           <p class="text-sm text-gray-600 dark:text-gray-300">
             {{ creatingAccount ? 'Choose a password for this email. After that, you are linked to the player.' : 'Sign in with this email and you will be linked to the player.' }}
           </p>
           <div>
-            <label for="invite-email" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Email</label>
+            <FormLabel html-for="invite-email">Email</FormLabel>
             <input id="invite-email" :value="invite.email" type="email" class="input-field mt-1" readonly />
           </div>
           <div>
-            <label for="invite-password" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Password</label>
+            <FormLabel html-for="invite-password" required>Password</FormLabel>
             <input
               id="invite-password"
               v-model="password"
               type="password"
-              required
               class="input-field mt-1"
               :autocomplete="creatingAccount ? 'new-password' : 'current-password'"
               placeholder="Enter your password"
             />
           </div>
           <div v-if="creatingAccount">
-            <label for="invite-confirm-password" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Confirm password</label>
+            <FormLabel html-for="invite-confirm-password" required>Confirm password</FormLabel>
             <input
               id="invite-confirm-password"
               v-model="confirmPassword"
               type="password"
-              required
               class="input-field mt-1"
               autocomplete="new-password"
               placeholder="Confirm your password"
@@ -87,7 +85,7 @@
           <button type="submit" class="btn btn-primary w-full" :disabled="busy">
             {{ busy ? 'Please wait...' : (creatingAccount ? 'Create account and join' : 'Sign in and join') }}
           </button>
-          <button type="button" class="w-full text-center text-sm text-primary-600" @click="creatingAccount = !creatingAccount">
+          <button type="button" class="w-full text-center text-sm text-primary-600 dark:text-primary-300" @click="creatingAccount = !creatingAccount">
             {{ creatingAccount ? 'I already have an account' : 'I need to create an account' }}
           </button>
         </form>
@@ -103,6 +101,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import FormLabel from '../components/FormLabel.vue'
 import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import { useProfileStore } from '../stores/profile.js'
 import { useRosterStore } from '../stores/roster.js'
@@ -178,12 +177,20 @@ const maybeAccept = async () => {
 const submitAccount = async () => {
   errorMessage.value = ''
   successMessage.value = ''
+  if (!password.value) {
+    errorMessage.value = 'Password is required.'
+    return
+  }
+  if (creatingAccount.value && !confirmPassword.value) {
+    errorMessage.value = 'Confirm password is required.'
+    return
+  }
   if (password.value.length < 6) {
-    errorMessage.value = 'Password must be at least 6 characters long'
+    errorMessage.value = 'Password must be at least 6 characters long.'
     return
   }
   if (creatingAccount.value && password.value !== confirmPassword.value) {
-    errorMessage.value = 'Passwords do not match'
+    errorMessage.value = 'Passwords do not match.'
     return
   }
 

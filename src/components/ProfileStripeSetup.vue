@@ -13,7 +13,7 @@
         Charges enabled: {{ status.chargesEnabled ? 'Yes' : 'No' }}
       </p>
       <p v-if="!status.configured" class="text-sm text-gray-600 dark:text-gray-300" data-testid="profile-stripe-unconfigured">
-        Stripe not configured
+        {{ status.connected ? 'Stripe keys are not available on this server. The saved account is still connected.' : 'Stripe is not configured on this server.' }}
       </p>
       <p v-else-if="!status.chargesEnabled" class="text-sm text-gray-600 dark:text-gray-300">
         Paid checkout stays off until this Stripe account can accept charges.
