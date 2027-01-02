@@ -76,6 +76,14 @@
     :ancestors="[{ label: backLabel, onClick: close }]"
     @close="selected = null"
   />
+  <PublicTrainingPageModal
+    v-else-if="selected?.kind === 'training'"
+    :training-id="selected.id"
+    :training-name="selected.name"
+    back-label="Following"
+    :ancestors="[{ label: backLabel, onClick: close }]"
+    @close="selected = null"
+  />
   <PublicTournamentPageModal
     v-else-if="selected"
     :tournament-id="selected.id"
@@ -97,6 +105,7 @@ import { eventKindLabel, isTraining } from '../utils/eventKind.js'
 import Breadcrumbs from './Breadcrumbs.vue'
 import PublicTeamPageModal from './PublicTeamPageModal.vue'
 import PublicTournamentPageModal from './PublicTournamentPageModal.vue'
+import PublicTrainingPageModal from './PublicTrainingPageModal.vue'
 
 defineProps({
   backLabel: { type: String, default: 'Feed' }

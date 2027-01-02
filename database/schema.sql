@@ -8485,7 +8485,7 @@ BEGIN
     RAISE EXCEPTION 'You cannot tag teams in a post.';
   END IF;
 
-  IF post.parent_id IS NOT NULL OR post.owner_kind = 'tournament' OR post.post_kind = 'inquiry' THEN
+  IF post.parent_id IS NOT NULL OR post.owner_kind IN ('tournament', 'training') OR post.post_kind = 'inquiry' THEN
     UPDATE public.feed_posts SET body = cleaned WHERE id = post_uuid RETURNING * INTO post;
     RETURN post;
   END IF;
@@ -8552,6 +8552,11 @@ BEGIN
   END IF;
 
   IF post.owner_kind = 'tournament' AND public.is_tournament_staff(post.owner_id) THEN
+    DELETE FROM public.feed_posts WHERE id = post_uuid;
+    RETURN;
+  END IF;
+
+  IF post.owner_kind = 'training' AND public.is_training_staff(post.owner_id) THEN
     DELETE FROM public.feed_posts WHERE id = post_uuid;
     RETURN;
   END IF;
@@ -10588,6 +10593,8 @@ BEGIN
 
   IF public.outcome_post_is_unofficial(cal.id) THEN
     body := 'Unofficial: ' || body;
+  ELSE
+    body := 'Official: ' || body;
   END IF;
 
   RETURN body;
@@ -17741,7 +17748,17 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.get_for_you_feed()
+DROP FUNCTION IF EXISTS public.get_for_you_feed(INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]);
+DROP FUNCTION IF EXISTS public.get_for_you_feed();
+
+CREATE OR REPLACE FUNCTION public.get_for_you_feed(
+  p_limit INTEGER DEFAULT NULL,
+  p_before_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_before_id UUID DEFAULT NULL,
+  p_after_created_at TIMESTAMPTZ DEFAULT NULL,
+  p_after_id UUID DEFAULT NULL,
+  p_item_ids UUID[] DEFAULT NULL
+)
 RETURNS TABLE (
   item_kind TEXT,
   item_id UUID,
@@ -17764,7 +17781,8 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  SELECT *
+  SELECT items.item_kind, items.item_id, items.owner_kind, items.owner_id, items.owner_name,
+    items.author_name, items.body, items.created_at, items.payload
   FROM (
     SELECT
       'post'::TEXT AS item_kind,
@@ -17887,10 +17905,131 @@ BEGIN
       AND slots.date >= CURRENT_DATE
       AND public.team_is_publicly_listed(slots.team_id)
   ) items
-  ORDER BY items.created_at DESC
-  LIMIT 200;
+  WHERE (p_item_ids IS NULL OR items.item_id = ANY (p_item_ids))
+    AND (
+      p_before_created_at IS NULL
+      OR (items.created_at, items.item_id) < (
+        p_before_created_at,
+        COALESCE(p_before_id, '00000000-0000-0000-0000-000000000000'::uuid)
+      )
+    )
+    AND (
+      p_after_created_at IS NULL
+      OR (items.created_at, items.item_id) > (
+        p_after_created_at,
+        COALESCE(p_after_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+      )
+    )
+  ORDER BY
+    CASE WHEN p_after_created_at IS NOT NULL THEN items.created_at END ASC,
+    CASE WHEN p_after_created_at IS NOT NULL THEN items.item_id END ASC,
+    CASE WHEN p_after_created_at IS NULL THEN items.created_at END DESC,
+    CASE WHEN p_after_created_at IS NULL THEN items.item_id END DESC
+  LIMIT CASE
+    WHEN p_item_ids IS NOT NULL OR p_limit IS NULL THEN NULL
+    ELSE GREATEST(1, LEAST(p_limit, 100))
+  END;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.get_for_you_feed(INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_for_you_feed(INTEGER, TIMESTAMPTZ, UUID, TIMESTAMPTZ, UUID, UUID[]) TO authenticated;
+
+-- Unread counts the full Feed, not the newest page. Call the paged function
+-- with explicit arguments so a leftover no-arg overload cannot make this ambiguous.
+CREATE OR REPLACE FUNCTION public.get_feed_unread_counts()
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  for_you INTEGER := 0;
+  assignments JSONB := '[]'::jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN jsonb_build_object('for_you', 0, 'assignments', '[]'::jsonb);
+  END IF;
+
+  SELECT COUNT(*)::INTEGER INTO for_you
+  FROM public.get_for_you_feed(NULL, NULL, NULL, NULL, NULL, NULL) items
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.feed_reads reads
+    WHERE reads.user_id = auth.uid()
+      AND reads.item_kind = CASE WHEN items.item_kind = 'post' THEN 'post' ELSE items.item_kind END
+      AND reads.item_id = items.item_id
+  )
+  AND NOT (
+    items.item_kind = 'post'
+    AND EXISTS (
+      SELECT 1 FROM public.feed_posts post
+      WHERE post.id = items.item_id AND post.author_id = auth.uid()
+    )
+  );
+
+  SELECT COALESCE(jsonb_agg(row_to_json(counts)), '[]'::jsonb) INTO assignments
+  FROM (
+    SELECT
+      roles.assignment_kind,
+      roles.assignment_id,
+      (
+        SELECT COUNT(*)::INTEGER
+        FROM public.feed_posts post
+        WHERE post.post_kind = 'feed'
+          AND post.owner_kind = roles.assignment_kind
+          AND post.owner_id = roles.assignment_id
+          AND public.can_select_feed_post(post.id)
+          AND post.author_id IS DISTINCT FROM auth.uid()
+          AND NOT EXISTS (
+            SELECT 1 FROM public.feed_reads reads
+            WHERE reads.user_id = auth.uid()
+              AND reads.item_kind = 'post'
+              AND reads.item_id = post.id
+          )
+      ) + (
+        SELECT COUNT(*)::INTEGER
+        FROM public.feed_posts post
+        WHERE post.post_kind = 'inquiry'
+          AND public.can_select_feed_post(post.id)
+          AND (
+            (post.owner_kind = roles.assignment_kind AND post.owner_id = roles.assignment_id)
+            OR (post.from_kind = roles.assignment_kind AND post.from_id = roles.assignment_id)
+          )
+          AND post.author_id IS DISTINCT FROM auth.uid()
+          AND NOT EXISTS (
+            SELECT 1 FROM public.feed_reads reads
+            WHERE reads.user_id = auth.uid()
+              AND reads.item_kind = 'inquiry'
+              AND reads.item_id = post.id
+          )
+          AND (
+            roles.assignment_kind <> 'tournament'
+            OR public.tournament_home_shows_inquiry(roles.assignment_id, post.id)
+          )
+      ) + (
+        SELECT COUNT(*)::INTEGER
+        FROM public.feed_posts post
+        WHERE roles.assignment_kind = 'team'
+          AND public.team_feed_role(roles.assignment_id, auth.uid()) = 'staff'
+          AND post.owner_kind = 'team'
+          AND post.owner_id = roles.assignment_id
+          AND post.promotion_status = 'pending'
+      ) AS unread_count
+    FROM public.get_my_assignment_roles() roles
+  ) counts;
+
+  RETURN jsonb_build_object('for_you', for_you, 'assignments', assignments);
+END;
+$$;
+
+UPDATE public.feed_posts post
+SET body = public.format_outcome_post_body(post.team_game_id),
+    updated_at = NOW()
+WHERE post.team_game_id IS NOT NULL
+  AND post.parent_id IS NULL
+  AND post.is_public = TRUE
+  AND public.format_outcome_post_body(post.team_game_id) IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.create_feed_reply(p_parent_id UUID, post_body TEXT)
 RETURNS public.feed_posts

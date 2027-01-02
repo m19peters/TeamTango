@@ -18,7 +18,7 @@
           v-if="avatarTo"
           :to="avatarTo"
           class="shrink-0"
-          data-testid="feed-post-tournament-avatar"
+          data-testid="feed-post-owner-avatar"
           :aria-label="`Open ${avatarName || title}`"
           @click.stop
         >
