@@ -231,6 +231,17 @@ export const HELP_ARTICLES = [
       'Posts start collapsed. Comment expands comments and the add-comment box. Reactions are thumbs up, thumbs down, and heart. Edit, unpublish, and delete sit under the three-dot menu when you can change that post. A team name in a post opens a popout with the team avatar, follower count, rating, and View.',
       'Feed loads the newest 50 items. Load older posts for earlier items, and Refresh for newer ones. A signed-out visit to Feed goes to sign in.'
     ]
+  },
+  {
+    slug: 'rankings',
+    title: 'Rankings',
+    role: 'Everyone',
+    body: [
+      'Signed-out Rankings is the public page at /. Signed-in Rankings is Rankings on the left rail, including the phone menu. Both pages show the same rank. Rankings is a searchable browse. There is no own-team block and no team switcher.',
+      'Choose a sport first. A signed-in choice is saved as your default. Each age and gender group is a card with its team count. Boys and co-ed groups are labeled by age only. Girls groups name the gender. Co-ed teams rank with boys. There are no age, gender, or level filters. Search finds teams across the chosen sport, including from an open group. Unofficial teams stay out. Teams are ranked by rating, then follower count.',
+      'Open a group to see up to 100 compact team cards with Follow. A signed-in user can follow a team they do not already belong to. A signed-out Follow asks you to sign in. The team avatar or name opens the public team modal, with game schedule and outcomes, Availability, Follow, team information, rank, follower count, and the public message. Dates use a month name, and a shown time uses a 12-hour clock. The modal breadcrumb, Close, and the backdrop close it.',
+      'A team page shows that team’s rank and follower count. On team Home those lines sit under See all.'
+    ]
   }
 ]
 
