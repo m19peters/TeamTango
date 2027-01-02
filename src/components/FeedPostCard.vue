@@ -18,7 +18,7 @@
           v-if="avatarTo"
           :to="avatarTo"
           class="shrink-0"
-          data-testid="feed-post-tournament-avatar"
+          data-testid="feed-post-owner-avatar"
           :aria-label="`Open ${avatarName || title}`"
           @click.stop
         >
@@ -70,6 +70,7 @@
 import { computed } from 'vue'
 import { audienceShade, audienceShadeClass } from '../utils/feedAudience.js'
 import { parseFeedBody } from '../utils/feedBody.js'
+import { formatFeedTime } from '../utils/feedTime.js'
 import TeamNameLink from './TeamNameLink.vue'
 import UserAvatar from './UserAvatar.vue'
 
@@ -94,14 +95,5 @@ const shade = computed(() => audienceShade(props.post))
 const shadeClass = computed(() => (props.post ? audienceShadeClass(props.post) : 'bg-white dark:bg-slate-800'))
 const bodyParts = computed(() => parseFeedBody(props.body))
 
-const timeLabel = computed(() => {
-  if (!props.createdAt) return ''
-  return new Date(props.createdAt).toLocaleString('en-US', {
-    month: 'numeric',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit'
-  })
-})
+const timeLabel = computed(() => formatFeedTime(props.createdAt))
 </script>

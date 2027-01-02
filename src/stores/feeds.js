@@ -7,9 +7,14 @@ import { useNotificationStore } from './notifications.js'
 
 export const useFeedStore = defineStore('feeds', () => {
   const forYou = ref([])
+  const forYouHasOlder = ref(false)
+  const forYouHasNewer = ref(false)
+  const forYouLoadingOlder = ref(false)
+  const forYouRefreshing = ref(false)
   const teamPosts = ref([])
   const tournamentPosts = ref([])
   const publicPosts = ref([])
+  const trainingPublicPosts = ref([])
   const inquiries = ref([])
   const promotions = ref([])
   const repliesByParent = ref({})
@@ -148,7 +153,7 @@ export const useFeedStore = defineStore('feeds', () => {
     for (const item of forYou.value) {
       if (item.item_kind === 'post') ids.push(item.item_id)
     }
-    for (const list of [teamPosts.value, tournamentPosts.value, tournamentHomePosts.value, publicPosts.value, inquiries.value, promotions.value]) {
+    for (const list of [teamPosts.value, tournamentPosts.value, tournamentHomePosts.value, publicPosts.value, trainingPublicPosts.value, inquiries.value, promotions.value]) {
       for (const post of list) ids.push(post.id)
     }
     return ids
@@ -262,14 +267,58 @@ export const useFeedStore = defineStore('feeds', () => {
     const { kind, ownerId, postId } = pinnedForYou
     const request = kind === 'tournament'
       ? supabase.rpc('get_tournament_feed', { tournament_uuid: ownerId })
-      : supabase.rpc('get_public_team_posts', { team_uuid: ownerId })
-    const { data, error } = await request.eq('id', postId)
+      : kind === 'training'
+        ? supabase.rpc('get_training_home_feed', { p_training_id: ownerId, p_limit: 100 })
+        : supabase.rpc('get_public_team_posts', { team_uuid: ownerId })
+    const { data, error } = await request
     if (error) {
       console.error('Error loading Feed post:', error)
       return null
     }
-    const post = data?.[0]
+    const post = (data || []).find(row => row.id === postId)
     return post?.is_public ? forYouItemFromPost(post) : null
+  }
+
+  const forYouKey = (item) => `${item.item_kind}:${item.item_id}`
+
+  const sortForYou = (items) => [...items].sort((left, right) => {
+    const delta = new Date(right.created_at) - new Date(left.created_at)
+    if (delta) return delta
+    return String(right.item_id).localeCompare(String(left.item_id))
+  })
+
+  const mergeForYou = (current, incoming) => {
+    const byKey = new Map(current.map(item => [forYouKey(item), item]))
+    for (const item of incoming) byKey.set(forYouKey(item), item)
+    return sortForYou([...byKey.values()])
+  }
+
+  const trimForYouWindow = (items, keep) => {
+    if (items.length <= HOME_FEED_WINDOW) return { items, trimmed: false }
+    return {
+      items: keep === 'older' ? items.slice(items.length - HOME_FEED_WINDOW) : items.slice(0, HOME_FEED_WINDOW),
+      trimmed: true
+    }
+  }
+
+  const publicForYouItems = (rows) => (rows || []).filter((item) => {
+    if (item.item_kind === 'score' || item.item_kind === 'availability') return true
+    if (item.item_kind !== 'post') return false
+    return item.payload?.is_public === true
+  })
+
+  const forYouPageArgs = ({ limit, before, after } = {}) => {
+    const args = {}
+    if (limit != null) args.p_limit = limit
+    if (before) {
+      args.p_before_created_at = before.created_at
+      args.p_before_id = before.item_id
+    }
+    if (after) {
+      args.p_after_created_at = after.created_at
+      args.p_after_id = after.item_id
+    }
+    return args
   }
 
   const withPinnedForYou = (items, pinned) => {
@@ -291,29 +340,94 @@ export const useFeedStore = defineStore('feeds', () => {
   const loadForYou = async () => {
     if (!authStore.user?.id) {
       forYou.value = []
+      forYouHasOlder.value = false
+      forYouHasNewer.value = false
       return
     }
     await trackLoad('forYou', async (isLatest) => {
       loading.value = true
-      const { data, error } = await supabase.rpc('get_for_you_feed')
+      const { data, error } = await supabase.rpc('get_for_you_feed', forYouPageArgs({ limit: HOME_FEED_PAGE_SIZE }))
       if (!isLatest()) return
       loading.value = false
       if (error) {
         console.error('Error loading Feed:', error)
         forYou.value = []
+        forYouHasOlder.value = false
+        forYouHasNewer.value = false
         return
       }
-      const items = (data || []).filter((item) => {
-        if (item.item_kind === 'score' || item.item_kind === 'availability') return true
-        if (item.item_kind !== 'post') return false
-        return item.payload?.is_public === true
-      })
+      const items = publicForYouItems(data)
       const needsPinned = pinnedForYou && !items.some(item => item.item_kind === 'post' && item.item_id === pinnedForYou.postId)
       const pinned = needsPinned ? await loadPinnedForYou() : null
       if (!isLatest()) return
       forYou.value = withPinnedForYou(items, pinned)
+      forYouHasOlder.value = (data || []).length === HOME_FEED_PAGE_SIZE
+      forYouHasNewer.value = false
       await loadDescendants(forYou.value.filter(item => item.item_kind === 'post').map(item => item.item_id))
+      pruneReplies()
     })
+  }
+
+  const loadOlderForYou = async () => {
+    if (!forYouHasOlder.value || forYouLoadingOlder.value) return
+    const oldest = forYou.value[forYou.value.length - 1]
+    if (!oldest) return
+    forYouLoadingOlder.value = true
+    const { data, error } = await supabase.rpc('get_for_you_feed', forYouPageArgs({ limit: HOME_FEED_PAGE_SIZE, before: oldest }))
+    forYouLoadingOlder.value = false
+    if (error) {
+      console.error('Error loading older Feed items:', error)
+      return
+    }
+    const incoming = publicForYouItems(data)
+    const trimmed = trimForYouWindow(mergeForYou(forYou.value, incoming), 'older')
+    forYou.value = trimmed.items
+    forYouHasOlder.value = (data || []).length === HOME_FEED_PAGE_SIZE
+    if (trimmed.trimmed) forYouHasNewer.value = true
+    await loadDescendants(incoming.filter(item => item.item_kind === 'post').map(item => item.item_id))
+    pruneReplies()
+  }
+
+  const refreshNewerForYou = async () => {
+    if (forYouRefreshing.value) return
+    const newest = forYou.value[0]
+    forYouRefreshing.value = true
+    if (!newest) {
+      forYouRefreshing.value = false
+      await loadForYou()
+      return
+    }
+    const { data, error } = await supabase.rpc('get_for_you_feed', forYouPageArgs({ limit: HOME_FEED_PAGE_SIZE, after: newest }))
+    forYouRefreshing.value = false
+    if (error) {
+      console.error('Error loading newer Feed items:', error)
+      return
+    }
+    const incoming = [...publicForYouItems(data)].reverse()
+    const trimmed = trimForYouWindow(mergeForYou(forYou.value, incoming), 'newer')
+    forYou.value = trimmed.items
+    forYouHasNewer.value = (data || []).length === HOME_FEED_PAGE_SIZE
+    if (trimmed.trimmed) forYouHasOlder.value = true
+    await loadDescendants(incoming.filter(item => item.item_kind === 'post').map(item => item.item_id))
+    pruneReplies()
+  }
+
+  const loadPublicTrainingPosts = async (trainingId) => {
+    if (!trainingId) {
+      trainingPublicPosts.value = []
+      return
+    }
+    const { data, error } = await supabase.rpc('get_training_home_feed', {
+      p_training_id: trainingId,
+      p_limit: 50
+    })
+    if (error) {
+      console.error('Error loading training posts:', error)
+      trainingPublicPosts.value = []
+      return
+    }
+    trainingPublicPosts.value = (data || []).filter(post => post.is_public === true)
+    await loadDescendants(trainingPublicPosts.value.map(post => post.id))
   }
 
   const clearTeamHomeFeed = () => {
@@ -765,6 +879,7 @@ export const useFeedStore = defineStore('feeds', () => {
       return { error }
     }
     await loadTeamFeed(teamId)
+    await loadForYou()
     return { error: null }
   }
 
@@ -822,9 +937,12 @@ export const useFeedStore = defineStore('feeds', () => {
 
   const clearPrivate = () => {
     forYou.value = []
+    forYouHasOlder.value = false
+    forYouHasNewer.value = false
     clearTeamHomeFeed()
     clearTournamentHomeFeed()
     tournamentPosts.value = []
+    trainingPublicPosts.value = []
     inquiries.value = []
     promotions.value = []
     unread.value = { forYou: 0, assignments: {} }
@@ -842,10 +960,15 @@ export const useFeedStore = defineStore('feeds', () => {
     tournamentHomeLoadingOlder.value = false
     tournamentHomeRefreshing.value = false
     forYou.value = []
+    forYouHasOlder.value = false
+    forYouHasNewer.value = false
+    forYouLoadingOlder.value = false
+    forYouRefreshing.value = false
     teamPosts.value = []
     tournamentPosts.value = []
     tournamentHomePosts.value = []
     publicPosts.value = []
+    trainingPublicPosts.value = []
     inquiries.value = []
     promotions.value = []
     repliesByParent.value = {}
@@ -864,6 +987,10 @@ export const useFeedStore = defineStore('feeds', () => {
 
   return {
     forYou,
+    forYouHasOlder,
+    forYouHasNewer,
+    forYouLoadingOlder,
+    forYouRefreshing,
     teamPosts,
     tournamentPosts,
     tournamentHomePosts,
@@ -880,6 +1007,7 @@ export const useFeedStore = defineStore('feeds', () => {
     tournamentHomeFilter,
     setTournamentHomeFilter,
     publicPosts,
+    trainingPublicPosts,
     inquiries,
     promotions,
     repliesByParent,
@@ -901,6 +1029,9 @@ export const useFeedStore = defineStore('feeds', () => {
     loadUnread,
     markRead,
     loadForYou,
+    loadOlderForYou,
+    refreshNewerForYou,
+    loadPublicTrainingPosts,
     loadTeamFeed,
     syncTeamFeed,
     loadOlderTeamFeed,

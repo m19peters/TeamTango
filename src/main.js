@@ -17,6 +17,7 @@ import TeamPayView from './views/TeamPayView.vue'
 import TournamentPayView from './views/TournamentPayView.vue'
 import HomeGate from './views/HomeGate.vue'
 import TournamentHomeView from './views/TournamentHomeView.vue'
+import TrainingHomeView from './views/TrainingHomeView.vue'
 import ProfileView from './views/ProfileView.vue'
 import CalendarGate from './views/CalendarGate.vue'
 import StandingsView from './views/StandingsView.vue'
@@ -76,6 +77,7 @@ const router = createRouter({
     { path: '/tournaments/:tournamentId/home', name: 'TournamentHomeLink', component: TournamentHomeView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/standings', name: 'TournamentStandingsLink', component: StandingsView, meta: { requiresAuth: true } },
     { path: '/tournaments/:tournamentId/calendar', name: 'TournamentCalendarLink', component: CalendarGate, meta: { requiresAuth: true } },
+    { path: '/trainings/:trainingId', name: 'TrainingLink', component: TrainingHomeView, meta: { requiresAuth: true } },
     { path: '/dashboard', redirect: '/teams', meta: { requiresAuth: true } },
     { path: '/requests', redirect: '/feed', meta: { requiresAuth: true } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -118,6 +120,30 @@ router.beforeEach(async (to, from, next) => {
   // Signed-in users can open Rankings to follow teams.
   if (to.path === '/rankings') {
     next()
+    return
+  }
+
+  const trainingLink = to.path.match(/^\/trainings\/([0-9a-fA-F-]{36})$/)
+  if (trainingLink) {
+    if (!authStore.isAuthenticated) {
+      next(`/login?redirect=${encodeURIComponent(to.fullPath)}`)
+      return
+    }
+    const viewingAsTeamStore = useViewingAsTeamStore()
+    const trainingStore = useTrainingStore()
+    await ensureMemberships()
+    const loaded = isCurrent() ? await trainingStore.loadTraining(trainingLink[1]) : null
+    if (!isCurrent()) {
+      next(authStore.isAuthenticated ? '/training' : '/')
+      return
+    }
+    if (!loaded.data) {
+      next('/training')
+      return
+    }
+    viewingAsTeamStore.setViewingAsTeam(null)
+    viewingAsTeamStore.setViewingAsTraining(loaded.data.id)
+    next('/home')
     return
   }
 

@@ -220,6 +220,17 @@ export const HELP_ARTICLES = [
       'A player account uses Training to search for a trainer, follow a trainer, and open a training to attend. Show all lists at most 100 trainers for the chosen location, closest first, then most follows. Register a linked player, including a player who is not on a team. A full event joins the wait list.',
       'Home shows Feed and Registrations. Calendar shows your registered or wait-listed events. Payments shows your card with Copy link. A wait-list signup is not charged.'
     ]
+  },
+  {
+    slug: 'feed',
+    title: 'Feed',
+    role: 'Everyone signed in',
+    body: [
+      'Open Feed from the left rail. Feed shows public posts, scores, and availability from teams, tournaments, and trainings you follow, including your own assignments. Feed cannot create posts. Posting happens on the team, tournament, or training Home.',
+      'Private team, tournament, and training posts stay off Feed. Following lists the teams, tournaments, and trainings you follow. A new public item can show a badge on Feed until you open the page.',
+      'Posts start collapsed. Comment expands comments and the add-comment box. Reactions are thumbs up, thumbs down, and heart. Edit, unpublish, and delete sit under the three-dot menu when you can change that post. A team name in a post opens a popout with the team avatar, follower count, rating, and View.',
+      'Feed loads the newest 50 items. Load older posts for earlier items, and Refresh for newer ones. A signed-out visit to Feed goes to sign in.'
+    ]
   }
 ]
 
