@@ -99,7 +99,7 @@ export function usePageBreadcrumbs() {
     if (origin?.fullPath) {
       try { sessionStorage.setItem('profileOrigin', JSON.stringify(origin)) } catch { /* ignore quota */ }
     }
-    const label = PAGE_LABELS[origin?.path]
+    const label = PAGE_LABELS[origin?.path] || (String(origin?.path || '').startsWith('/help') ? 'Help' : '')
     if (!origin || origin.path === '/profile') return [teamsCrumb]
 
     const returnTo = (to) => async () => {
