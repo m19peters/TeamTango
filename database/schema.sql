@@ -16740,14 +16740,10 @@ BEGIN
   IF NOT FOUND OR NOT public.is_training_staff(event_row.training_id) THEN
     RAISE EXCEPTION 'Only training staff can register a player.';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.training_roster
-    WHERE training_id = event_row.training_id AND player_id = p_player_id
-  ) AND NOT EXISTS (
-    SELECT 1 FROM public.training_registrations
-    WHERE event_id = p_event_id AND player_id = p_player_id
+  IF p_player_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.players WHERE id = p_player_id
   ) THEN
-    RAISE EXCEPTION 'That player is not on this training.';
+    RAISE EXCEPTION 'Choose a player.';
   END IF;
 
   INSERT INTO public.training_registrations (
@@ -16795,6 +16791,44 @@ BEGIN
 
   PERFORM public.add_training_roster_player(event_row.training_id, p_player_id);
   RETURN saved;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.staff_add_training_roster_player(
+  p_training_id UUID,
+  p_first_name TEXT,
+  p_last_name TEXT,
+  p_player_id UUID DEFAULT NULL
+)
+RETURNS public.players
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  player_row public.players%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Sign in to roster a player.';
+  END IF;
+  IF NOT public.is_training_staff(p_training_id) THEN
+    RAISE EXCEPTION 'Only training staff can roster a player.';
+  END IF;
+  IF p_player_id IS NOT NULL THEN
+    SELECT * INTO player_row FROM public.players WHERE id = p_player_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Choose a player.';
+    END IF;
+  ELSE
+    IF btrim(COALESCE(p_first_name, '')) = '' OR btrim(COALESCE(p_last_name, '')) = '' THEN
+      RAISE EXCEPTION 'Enter the player name.';
+    END IF;
+    INSERT INTO public.players (first_name, last_name, created_by)
+    VALUES (btrim(p_first_name), btrim(p_last_name), auth.uid())
+    RETURNING * INTO player_row;
+  END IF;
+  PERFORM public.add_training_roster_player(p_training_id, player_row.id);
+  RETURN player_row;
 END;
 $$;
 
@@ -17395,6 +17429,7 @@ REVOKE ALL ON FUNCTION public.delete_training_event(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_training(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.register_training_event(UUID, UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.staff_register_training_player(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.staff_add_training_roster_player(UUID, TEXT, TEXT, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.cancel_training_registration(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.remove_training_roster_player(UUID, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.unfollow_training(UUID) FROM PUBLIC, anon;
@@ -17414,6 +17449,7 @@ GRANT EXECUTE ON FUNCTION public.delete_training_event(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_training(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.register_training_event(UUID, UUID, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.staff_register_training_player(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.staff_add_training_roster_player(UUID, TEXT, TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.cancel_training_registration(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.remove_training_roster_player(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.unfollow_training(UUID) TO authenticated;

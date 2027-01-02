@@ -1,12 +1,8 @@
 <template>
-  <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-    <div class="bg-white dark:bg-slate-800 rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-3">
-      <Breadcrumbs :parents="[{ label: backLabel, onClick: () => $emit('close') }]" :current="training.name" testid="modal-breadcrumbs" />
+  <ModalShell :title="training.name" :parents="[{ label: backLabel }]" :current="training.name" wide @close="$emit('close')">
+    <div class="space-y-3">
       <div class="flex items-start justify-between gap-3">
-        <div>
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ training.name }}</h3>
-          <p class="text-sm text-gray-600 dark:text-gray-300">{{ training.sport_name }}</p>
-        </div>
+        <p class="text-sm text-gray-600 dark:text-gray-300">{{ training.sport_name }}</p>
         <FollowButton kind="training" :target-id="training.id" />
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -56,12 +52,12 @@
       @close="registerEvent = null"
       @saved="onRegistered"
     />
-  </div>
+  </ModalShell>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import Breadcrumbs from './Breadcrumbs.vue'
+import ModalShell from './ModalShell.vue'
 import FollowButton from './FollowButton.vue'
 import TrainingEventCard from './TrainingEventCard.vue'
 import TrainingRegisterModal from './TrainingRegisterModal.vue'

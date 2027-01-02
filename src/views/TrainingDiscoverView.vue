@@ -34,17 +34,31 @@
       <p v-if="!loading && !results.length" class="card text-sm text-gray-600 dark:text-gray-300">No trainings match this search.</p>
     </div>
 
-    <div v-if="askHome" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10000] p-4">
-      <form class="bg-white dark:bg-slate-800 rounded-lg max-w-md w-full p-6 space-y-3" @submit.prevent="saveHome">
-        <Breadcrumbs :parents="[{ label: 'Discover', onClick: skipHome }]" current="Home location" testid="modal-breadcrumbs" />
+    <ModalShell
+      v-if="askHome"
+      title="Home location"
+      :parents="[{ label: 'Discover', onClick: skipHome }]"
+      current="Home location"
+      @close="skipHome"
+    >
+      <form class="space-y-3" novalidate @submit.prevent="saveHome">
         <p class="text-sm text-gray-700 dark:text-gray-200">Choose a home location so Discover can sort trainings by distance.</p>
-        <LocationSearch v-model="homeLabel" @place="onHomePlace" />
+        <FormLabel html-for="training-home-location" required>Home location</FormLabel>
+        <LocationSearch
+          id="training-home-location"
+          v-model="homeLabel"
+          require-place
+          placeholder="Search a city or address"
+          @place="onHomePlace"
+          @unavailable="onPlacesUnavailable"
+        />
+        <FormError :message="homeError" testid="training-home-error" />
         <div class="flex gap-2">
           <button type="button" class="btn btn-secondary flex-1" @click="skipHome">Use a linked team for now</button>
           <button type="submit" class="btn btn-primary flex-1" data-testid="training-home-save">Save</button>
         </div>
       </form>
-    </div>
+    </ModalShell>
 
     <TrainingDiscoverCardModal
       v-if="selected"
@@ -67,6 +81,9 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import FollowButton from '../components/FollowButton.vue'
 import LocationSearch from '../components/LocationSearch.vue'
 import TrainingDiscoverCardModal from '../components/TrainingDiscoverCardModal.vue'
+import ModalShell from '../components/ModalShell.vue'
+import FormLabel from '../components/FormLabel.vue'
+import FormError from '../components/FormError.vue'
 
 const route = useRoute()
 const viewingAsTeamStore = useViewingAsTeamStore()
@@ -81,6 +98,8 @@ const origin = ref(null)
 const askHome = ref(false)
 const homeLabel = ref('')
 const homePlaceId = ref(null)
+const homeError = ref('')
+const placesReady = ref(true)
 const filters = reactive({ name: '', age: '', gender: '' })
 
 const fromList = computed(() => route.path === '/training/discover')
@@ -89,7 +108,7 @@ const backLabel = computed(() => 'Discover')
 const originLabel = computed(() => origin.value?.label || '')
 
 const loadOrigin = async () => {
-  if (!profileStore.profile) await profileStore.loadProfile()
+  await profileStore.loadProfile()
   const { data } = await supabase.rpc('training_discover_origin')
   origin.value = Array.isArray(data) ? data[0] : data
   if (!profileStore.profile?.home_location_label) askHome.value = true
@@ -108,18 +127,52 @@ const load = async () => {
   results.value = error ? [] : (data || [])
 }
 
+const onPlacesUnavailable = () => {
+  placesReady.value = false
+  if (homeLabel.value && !homePlaceId.value) homePlaceId.value = 'typed'
+}
+
 const onHomePlace = (place) => {
-  homePlaceId.value = place.placeId
+  homePlaceId.value = place?.placeId || (placesReady.value ? null : 'typed')
 }
 
 const saveHome = async () => {
-  const coords = await trainingStore.resolveLocation(homeLabel.value, homePlaceId.value)
-  await supabase.rpc('save_home_location', {
+  homeError.value = ''
+  if (!homeLabel.value.trim()) {
+    homeError.value = 'Home location is required.'
+    return
+  }
+  if (!homePlaceId.value) {
+    try {
+      const { data } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (token) {
+        const response = await fetch('/api/places', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ query: homeLabel.value })
+        })
+        if (response.status === 503) onPlacesUnavailable()
+      }
+    } catch {
+      onPlacesUnavailable()
+    }
+  }
+  if (placesReady.value && !homePlaceId.value) {
+    homeError.value = 'Choose a place from the list.'
+    return
+  }
+  const coords = await trainingStore.resolveLocation(homeLabel.value, homePlaceId.value === 'typed' ? null : homePlaceId.value)
+  const { error } = await supabase.rpc('save_home_location', {
     p_label: coords.location,
     p_place_id: coords.placeId,
     p_latitude: coords.latitude,
     p_longitude: coords.longitude
   })
+  if (error) {
+    homeError.value = error.message || 'Could not save the home location.'
+    return
+  }
   await profileStore.loadProfile()
   askHome.value = false
   await loadOrigin()

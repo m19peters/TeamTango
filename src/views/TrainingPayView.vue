@@ -9,7 +9,7 @@
         <template v-else-if="offer">
           <p class="font-medium">{{ offer.training_name }}</p>
           <p class="text-sm">{{ offer.player_name }}</p>
-          <p class="text-sm">{{ offer.event_date }} {{ formatTrainingTime(offer.event_time) }}</p>
+          <p class="text-sm">{{ formatTrainingDate(offer.event_date) }} {{ formatTrainingTime(offer.event_time) }}</p>
           <p class="text-sm text-gray-600 dark:text-gray-300">{{ offer.location }}</p>
           <p class="text-sm" data-testid="training-pay-cost">Cost: {{ costLabel(offer.cost) }}</p>
           <p class="text-sm" data-testid="training-pay-status">{{ statusLabel(offer.status) }} · {{ offer.payment_status === 'paid' ? 'Paid' : 'Unpaid' }}</p>
@@ -41,7 +41,7 @@ import { useRoute } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import CheckoutOpeningLabel from '../components/CheckoutOpeningLabel.vue'
 import CheckoutOpeningOverlay from '../components/CheckoutOpeningOverlay.vue'
-import { costLabel, formatTrainingTime, statusLabel } from '../utils/trainingFormat.js'
+import { costLabel, formatTrainingDate, formatTrainingTime, statusLabel } from '../utils/trainingFormat.js'
 import { confirmCheckout, loadPayOffer, startCheckout } from '../services/trainingPayments.js'
 import { leaveForCheckout } from '../utils/checkoutLeave.js'
 

@@ -78,6 +78,7 @@ const assignmentTitle = computed(() => {
 })
 
 const assignmentLogo = computed(() => viewingAsTeamStore.selectedTraining?.logo_url || viewingAsTeamStore.selectedTeam?.logo_url || null)
+const mainEl = ref(null)
 
 const assignmentNav = computed(() => {
   if (!viewingAsTeamStore.isOpen) return []
@@ -237,8 +238,10 @@ watch(() => authStore.isAuthenticated, async (isAuthenticated) => {
   }
 }, { immediate: false })
 
-watch(() => route.fullPath, () => {
+watch(() => route.fullPath, async () => {
   if (!shellBusy.value && !authStore.isAuthenticated && route.meta.requiresAuth) router.replace('/')
+  await nextTick()
+  if (mainEl.value) mainEl.value.scrollTop = 0
 })
 
 watch(() => teamStore.userTeams, () => viewingAsTeamStore.validateSelection(), { deep: true })
@@ -319,7 +322,7 @@ onUnmounted(() => {
           </div>
         </header>
 
-        <main class="min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-3 md:pb-0">
+        <main ref="mainEl" class="min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain pb-3 md:pb-0">
           <router-view />
         </main>
 

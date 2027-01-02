@@ -76,6 +76,18 @@
       @close="editorOpen = false"
       @saved="reload"
     />
+    <ConfirmDialog
+      v-if="eventToDelete"
+      title="Delete event?"
+      :message="`${formatTrainingDate(eventToDelete.event_date)} ${formatTrainingTime(eventToDelete.event_time)} will be removed.`"
+      :parents="[{ label: 'Calendar', onClick: () => { eventToDelete = null } }]"
+      current="Delete event"
+      confirm-label="Delete"
+      danger
+      confirm-testid="confirm-delete-training-event"
+      @cancel="eventToDelete = null"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>
 
@@ -88,6 +100,8 @@ import { usePageBreadcrumbs } from '../composables/usePageBreadcrumbs.js'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import TrainingEventCard from '../components/TrainingEventCard.vue'
 import TrainingEventEditor from '../components/TrainingEventEditor.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { formatTrainingDate, formatTrainingTime } from '../utils/trainingFormat.js'
 
 const viewingAsTeamStore = useViewingAsTeamStore()
 const membership = useTrainingMembershipStore()
@@ -96,6 +110,7 @@ const { assignmentCrumbs } = usePageBreadcrumbs()
 const editorOpen = ref(false)
 const editing = ref(null)
 const openMenuId = ref(null)
+const eventToDelete = ref(null)
 const training = computed(() => viewingAsTeamStore.selectedTraining)
 const visibleEvents = computed(() => {
   if (membership.isStaff) return manage.events
@@ -121,9 +136,15 @@ const editFromMenu = (event) => {
   openEditor(event)
 }
 
-const remove = async (event) => {
+const remove = (event) => {
   openMenuId.value = null
-  const result = await manage.deleteEvent(event.id)
+  eventToDelete.value = event
+}
+
+const confirmDelete = async () => {
+  if (!eventToDelete.value) return
+  const result = await manage.deleteEvent(eventToDelete.value.id)
+  eventToDelete.value = null
   if (!result.error) await reload()
 }
 
