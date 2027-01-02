@@ -119,13 +119,15 @@ export function usePageBreadcrumbs() {
     const stored = (() => {
       try { return JSON.parse(sessionStorage.getItem('helpOrigin') || 'null') } catch { return null }
     })()
-    const origin = router.options.history.state?.helpOrigin || stored
+    const historyOrigin = router.options.history.state?.helpOrigin || window.history.state?.helpOrigin
+    const origin = historyOrigin || stored
     if (origin?.fullPath) {
       try { sessionStorage.setItem('helpOrigin', JSON.stringify(origin)) } catch { /* ignore quota */ }
     }
     const label = PAGE_LABELS[origin?.path]
+    const trainingHelp = String(route.params.slug || '').startsWith('training-')
     if (!origin || origin.path === '/help' || String(origin.path || '').startsWith('/help/') || (!label && origin.path !== '/home')) {
-      return [teamsCrumb]
+      return [trainingHelp ? trainingCrumb : teamsCrumb]
     }
 
     const returnTo = (to) => async () => {

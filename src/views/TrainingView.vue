@@ -11,6 +11,57 @@
 
       <p v-if="membership.loading" class="text-gray-600 dark:text-gray-300">Loading trainings...</p>
 
+      <section class="card space-y-3" data-testid="training-search-panel">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Search</h2>
+        <p class="text-sm text-gray-600 dark:text-gray-300">Find a trainer to follow, or a training to attend.</p>
+        <p v-if="originLabel" class="text-xs text-gray-500">Searching from {{ originLabel }}</p>
+        <form class="flex flex-wrap items-start gap-2" @submit.prevent="runSearch">
+          <label class="sr-only" for="training-search">Search trainers</label>
+          <input
+            id="training-search"
+            v-model="searchName"
+            type="search"
+            class="input-field flex-1 min-w-[12rem]"
+            placeholder="Trainer or training name"
+            data-testid="training-search"
+          />
+          <button type="submit" class="btn btn-primary text-sm" data-testid="training-search-submit">Search</button>
+          <button
+            type="button"
+            class="btn btn-secondary text-sm"
+            data-testid="training-show-all"
+            @click="showAllTrainers"
+          >
+            Show all
+          </button>
+        </form>
+      </section>
+
+      <p v-if="searching" class="text-sm text-gray-600 dark:text-gray-300">Searching trainers...</p>
+      <p v-if="showResults && searchResults.length" class="text-sm text-gray-600 dark:text-gray-300" data-testid="training-search-limit">
+        Showing {{ searchResults.length === 1 ? '1 trainer' : `${searchResults.length} trainers` }}{{ showAll && !searchName.trim() ? ', closest first, then most follows' : '' }}. At most 100 trainers are listed.
+      </p>
+      <article
+        v-for="trainer in searchResults"
+        :key="`search-${trainer.trainer_id}`"
+        class="card flex items-center gap-3"
+        :data-testid="`training-trainer-${trainer.trainer_id}`"
+      >
+        <button type="button" class="min-w-0 flex-1 text-left flex items-center gap-3" @click="openTrainer(trainer)">
+          <UserAvatar :src="trainer.avatar_url || ''" :name="trainer.display_name" size="lg" />
+          <div class="min-w-0">
+            <p class="font-semibold truncate">{{ trainer.display_name }}</p>
+            <p class="text-sm text-gray-500">{{ trainerSummary(trainer) }}</p>
+            <p v-if="trainer.follower_count != null" class="text-xs text-gray-400">{{ trainer.follower_count === 1 ? '1 follower' : `${trainer.follower_count} followers` }}</p>
+            <p v-if="trainer.distance_miles != null" class="text-xs text-gray-400">{{ Number(trainer.distance_miles).toFixed(1) }} miles</p>
+          </div>
+        </button>
+        <FollowButton kind="trainer" :target-id="trainer.trainer_id" testid="training-follow-trainer" @changed="reloadFollowed" />
+      </article>
+      <p v-if="showResults && !searching && !searchResults.length" class="card text-sm text-gray-600 dark:text-gray-300" data-testid="training-search-empty">
+        No trainers match this search.
+      </p>
+
       <section v-if="ownHeadTrainings.length" class="space-y-3" data-testid="training-own-cards">
         <h2 class="text-sm font-semibold text-gray-700 dark:text-gray-200">Your trainings</h2>
         <MembershipRow
@@ -85,57 +136,6 @@
       >
         {{ showHidden ? 'Hide hidden trainings' : `Show hidden trainings (${hiddenMembershipCount})` }}
       </button>
-
-      <section class="card space-y-3" data-testid="training-search-panel">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Search</h2>
-        <p class="text-sm text-gray-600 dark:text-gray-300">Find a trainer to follow, or a training to attend.</p>
-        <p v-if="originLabel" class="text-xs text-gray-500">Searching from {{ originLabel }}</p>
-        <form class="flex flex-wrap items-start gap-2" @submit.prevent="runSearch">
-          <label class="sr-only" for="training-search">Search trainers</label>
-          <input
-            id="training-search"
-            v-model="searchName"
-            type="search"
-            class="input-field flex-1 min-w-[12rem]"
-            placeholder="Trainer or training name"
-            data-testid="training-search"
-          />
-          <button type="submit" class="btn btn-primary text-sm" data-testid="training-search-submit">Search</button>
-          <button
-            type="button"
-            class="btn btn-secondary text-sm"
-            data-testid="training-show-all"
-            @click="toggleShowAll"
-          >
-            {{ showAll ? 'Show current' : 'Show all' }}
-          </button>
-        </form>
-      </section>
-
-      <p v-if="searching" class="text-sm text-gray-600 dark:text-gray-300">Searching trainers...</p>
-      <p v-if="showResults && searchResults.length" class="text-sm text-gray-600 dark:text-gray-300" data-testid="training-search-limit">
-        Showing {{ searchResults.length === 1 ? '1 trainer' : `${searchResults.length} trainers` }}{{ showAll && !searchName.trim() ? ', closest first, then most follows' : '' }}. At most 100 trainers are listed.
-      </p>
-      <article
-        v-for="trainer in searchResults"
-        :key="`search-${trainer.trainer_id}`"
-        class="card flex items-center gap-3"
-        :data-testid="`training-trainer-${trainer.trainer_id}`"
-      >
-        <button type="button" class="min-w-0 flex-1 text-left flex items-center gap-3" @click="openTrainer(trainer)">
-          <UserAvatar :src="trainer.avatar_url || ''" :name="trainer.display_name" size="lg" />
-          <div class="min-w-0">
-            <p class="font-semibold truncate">{{ trainer.display_name }}</p>
-            <p class="text-sm text-gray-500">{{ trainerSummary(trainer) }}</p>
-            <p v-if="trainer.follower_count != null" class="text-xs text-gray-400">{{ trainer.follower_count === 1 ? '1 follower' : `${trainer.follower_count} followers` }}</p>
-            <p v-if="trainer.distance_miles != null" class="text-xs text-gray-400">{{ Number(trainer.distance_miles).toFixed(1) }} miles</p>
-          </div>
-        </button>
-        <FollowButton kind="trainer" :target-id="trainer.trainer_id" testid="training-follow-trainer" @changed="reloadFollowed" />
-      </article>
-      <p v-if="showResults && !searching && !searchResults.length" class="card text-sm text-gray-600 dark:text-gray-300" data-testid="training-search-empty">
-        No trainers match this search.
-      </p>
 
       <div v-if="!membership.loading && !ownHeadTrainings.length && !otherTrainings.length && !followedTrainers.length && !showResults" class="text-center py-6">
         <p class="text-gray-700 dark:text-gray-200 font-medium">No trainings or followed trainers yet</p>
@@ -413,13 +413,9 @@ const runSearch = async () => {
   await beginSearch()
 }
 
-const toggleShowAll = async () => {
-  showAll.value = !showAll.value
-  if (showAll.value) searchName.value = ''
-  if (!showAll.value && !searchName.value.trim()) {
-    searchResults.value = []
-    return
-  }
+const showAllTrainers = async () => {
+  showAll.value = true
+  searchName.value = ''
   await beginSearch()
 }
 
