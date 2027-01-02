@@ -108,7 +108,16 @@ export const useFollowStore = defineStore('follows', () => {
     const current = followerCount(kind, id)
     if (current != null) setFollowerCount(kind, id, current + 1)
     else await loadFollowCounts(kind, [id])
-    notificationStore.success('Following', kind === 'trainer' ? 'This trainer is pinned on Training.' : 'You will get updates from this assignment.')
+    const followMessage = kind === 'trainer'
+      ? 'This trainer is pinned on Training.'
+      : kind === 'team'
+        ? 'You will get updates from this team.'
+        : kind === 'tournament'
+          ? 'You will get updates from this tournament.'
+          : kind === 'training'
+            ? 'You will get updates from this training.'
+            : 'You will get updates from this follow.'
+    notificationStore.success('Following', followMessage)
     return { data, error: null }
   }
 

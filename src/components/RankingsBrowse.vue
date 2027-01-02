@@ -1,13 +1,13 @@
 <template>
   <section class="space-y-4" data-testid="browse-rankings">
     <Breadcrumbs
-      v-if="openGroup"
+      v-if="openGroup || searchTerm"
       :parents="[rankingsCrumb]"
-      :current="openGroup.label"
+      :current="searchTerm ? 'Search' : openGroup.label"
       testid="rankings-group-breadcrumbs"
     />
 
-    <div v-if="!openGroup" class="flex flex-wrap gap-2" data-testid="sport-browse">
+    <div v-if="!openGroup || searchTerm" class="flex flex-wrap gap-2" data-testid="sport-browse">
       <button
         v-for="sport in sportChoices"
         :key="sport.id"
@@ -116,8 +116,8 @@
       v-if="selectedPublicTeam"
       :team-id="selectedPublicTeam.id"
       :team-name="selectedPublicTeam.name"
-      :back-label="openGroup ? openGroup.label : 'Rankings'"
-      :ancestors="openGroup ? [{ label: 'Rankings', onClick: closeGroup }] : []"
+      :back-label="searchTerm ? 'Search' : (openGroup ? openGroup.label : 'Rankings')"
+      :ancestors="searchTerm || openGroup ? [{ label: 'Rankings', onClick: closeGroup }] : []"
       @close="selectedPublicTeam = null"
     />
   </section>
@@ -204,8 +204,18 @@ const groups = computed(() => {
     }))
 })
 
-const rankingsCrumb = { label: 'Rankings', to: { path: pagePath } }
-const closeGroup = () => router.push({ path: pagePath })
+const rankingsCrumb = {
+  label: 'Rankings',
+  to: { path: pagePath },
+  onClick: () => {
+    clearSearch()
+    router.push({ path: pagePath })
+  }
+}
+const closeGroup = () => {
+  clearSearch()
+  router.push({ path: pagePath })
+}
 
 const ownTeamIds = computed(() => new Set(
   viewingAsTeamStore.contextTeams
@@ -287,6 +297,10 @@ const onNameInput = () => {
     const next = browseName.value.trim()
     if (next === searchTerm.value) return
     searchTerm.value = next
+    if (next && (route.query.age || route.query.gender)) {
+      router.replace({ path: pagePath, query: browseSportId.value ? { sport: browseSportId.value } : {} })
+      return
+    }
     loadBrowse()
   }, 250)
 }
@@ -301,6 +315,13 @@ const selectSport = async (sportId) => {
 watch(() => [route.query.sport, route.query.age, route.query.gender].join('|'), () => {
   if (!ready.value || route.path !== pagePath) return
   if (openGroup.value) browseSportId.value = openGroup.value.sportId
+  else if (typeof route.query.sport === 'string' && sportChoices.value.some(sport => sport.id === route.query.sport)) {
+    browseSportId.value = route.query.sport
+  }
+  if (searchTerm.value && !openGroup.value) {
+    loadBrowse()
+    return
+  }
   clearSearch()
   loadBrowse()
 })
